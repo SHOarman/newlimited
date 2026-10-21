@@ -1,4 +1,6 @@
 
+import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+
 abstract class ProfileEvent {}
 
 class FetchProfileData extends ProfileEvent {
@@ -26,6 +28,9 @@ class UpdateProfileSubmitted extends ProfileEvent {
   final String? country;
   final String? gender;
   final String? relationshipStatus;
+  final String? familyMembers;
+  final List<WorkExperienceModel>? workExperience;
+  final List<EducationDetailModel>? educationDetails;
   final bool? isProfileLocked;
   final DateTime? dob;
   final dynamic profilePicture;
@@ -42,6 +47,9 @@ class UpdateProfileSubmitted extends ProfileEvent {
     this.country,
     this.gender,
     this.relationshipStatus,
+    this.familyMembers,
+    this.workExperience,
+    this.educationDetails,
     this.isProfileLocked,
     this.dob,
     this.profilePicture,
@@ -95,5 +103,6 @@ class LoadMoreTabMedia extends ProfileEvent {
   LoadMoreTabMedia({required this.userId, required this.tabType});
 }
 
-class DeleteAccount extends ProfileEvent {
-}
+class DeleteAccount extends ProfileEvent {}
+
+class ResetProfileRequested extends ProfileEvent {}

@@ -28,6 +28,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_ac
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_highlights.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
+import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_album_tab.dart';
 import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
 
@@ -46,6 +47,79 @@ class ProfilePage extends StatelessWidget {
   static const Color verifiedBadgeColor = Colors.blue;
 
   String? get _currentUserId => getIt<AuthLocalDataSource>().getUserIdSync();
+
+  bool _isLockedForViewer(ProfileModel user) {
+    final currentId = _currentUserId;
+    final isOwn = userId.isEmpty ||
+        (currentId != null && currentId.isNotEmpty && currentId == user.id);
+    if (isOwn || !user.isProfileLocked) return false;
+    final status = user.friendshipStatus.toUpperCase();
+    return status != 'ACCEPTED' && status != 'FRIENDS';
+  }
+
+  Widget _buildLockedProfileCard(ProfileModel user) {
+    final displayName = user.fullName.isNotEmpty
+        ? user.fullName
+        : (user.username.isNotEmpty ? user.username : 'This user');
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: primaryColor.withValues(alpha: 0.15)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: primaryColor.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.shield_outlined,
+              color: primaryColor,
+              size: 28,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "$displayName locked their profile",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  "Only friends can see what they share on their profile, including posts, photos, stories, and highlights.",
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.grey[600],
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _fetchInitialData(ProfileBloc bloc) {
     final currentUserId = _currentUserId;
@@ -96,6 +170,7 @@ class ProfilePage extends StatelessWidget {
 
   Widget _buildWebBody(BuildContext context, ProfileLoaded state) {
     final user = state.user;
+    final isLocked = _isLockedForViewer(user);
     return Scaffold(
       backgroundColor: Colors.white,
       body: _WebShellWithLoggedInUser(
@@ -105,60 +180,75 @@ class ProfilePage extends StatelessWidget {
           child: SingleChildScrollView(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
+              child: isLocked
+                  ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         ProfileWebCoverAndHeader(
-                          user: user, 
-                          primaryColor: primaryColor,
-                          userId: userId,
-                          currentUserId: _currentUserId,
-                          state: state,
-                        ),
-                        const SizedBox(height: 20),
-                        ProfileWebHighlights(
-                          userId: userId,
-                          currentUserId: _currentUserId,
-                          state: state,
                           user: user,
                           primaryColor: primaryColor,
+                          userId: userId,
+                          currentUserId: _currentUserId,
+                          state: state,
                         ),
                         const SizedBox(height: 20),
-                        _buildWebTabBar(context),
-                        const SizedBox(height: 20),
-                        AnimatedBuilder(
-                          animation: DefaultTabController.of(context),
-                          builder: (context, _) {
-                            return _buildWebSelectedTabContent(context, state);
-                          },
-                        ),
+                        _buildLockedProfileCard(user),
                       ],
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                  SizedBox(
-                    width: 320,
-                    child: Column(
+                    )
+                  : Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ProfileWebAboutCard(user: user, primaryColor: primaryColor),
-                        const SizedBox(height: 20),
-                        ProfileWebConnectionsCard(
-                          state: state,
-                          primaryColor: primaryColor,
-                          onViewAll: () {
-                            DefaultTabController.of(context).animateTo(6);
-                          },
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ProfileWebCoverAndHeader(
+                                user: user,
+                                primaryColor: primaryColor,
+                                userId: userId,
+                                currentUserId: _currentUserId,
+                                state: state,
+                              ),
+                              const SizedBox(height: 20),
+                              ProfileWebHighlights(
+                                userId: userId,
+                                currentUserId: _currentUserId,
+                                state: state,
+                                user: user,
+                                primaryColor: primaryColor,
+                              ),
+                              const SizedBox(height: 20),
+                              _buildWebTabBar(context),
+                              const SizedBox(height: 20),
+                              AnimatedBuilder(
+                                animation: DefaultTabController.of(context),
+                                builder: (context, _) {
+                                  return _buildWebSelectedTabContent(context, state);
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        SizedBox(
+                          width: 320,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ProfileWebAboutCard(user: user, primaryColor: primaryColor),
+                              const SizedBox(height: 20),
+                              ProfileWebConnectionsCard(
+                                state: state,
+                                primaryColor: primaryColor,
+                                onViewAll: () {
+                                  DefaultTabController.of(context).animateTo(6);
+                                },
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
             ),
           ),
         ),
@@ -236,7 +326,7 @@ class ProfilePage extends StatelessWidget {
         child = ProfileFriendsTab(user: user, state: state, physics: const NeverScrollableScrollPhysics(), shrinkWrap: true);
         break;
       case 7:
-        child = _buildJobsTab();
+        child = _buildJobsTab(context, user);
         break;
       default:
         child = _buildActivityTab(user, state, shrinkWrap: true);
@@ -412,142 +502,161 @@ class ProfilePage extends StatelessWidget {
 
   Widget _buildBody(BuildContext context, ProfileLoaded state) {
     final user = state.user;
+    final isLocked = _isLockedForViewer(user);
     const double avatarRadius = 60.0;
 
-    return NestedScrollView(
-      headerSliverBuilder: (context, innerBoxIsScrolled) {
-        return [
-          SliverToBoxAdapter(
+    final Widget coverAndAvatar = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: () {
+            if (!isLocked && user.coverPhoto.isNotEmpty) {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => FullScreenImageViewer(
+                    imageUrl: user.coverPhoto,
+                    title: "Cover Photo",
+                  ),
+                ),
+              );
+            }
+          },
+          child: Container(
+            height: 170.0,
+            color: Colors.grey[300],
             child: Stack(
-              clipBehavior: Clip.none,
+              fit: StackFit.expand,
               children: [
-                GestureDetector(
-                  onTap: () {
-                    if (user.coverPhoto.isNotEmpty) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => FullScreenImageViewer(
-                            imageUrl: user.coverPhoto,
-                            title: "Cover Photo",
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  child: Container(
-                    height: 170.0,
-                    color: Colors.grey[300],
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (user.coverPhoto.isNotEmpty)
-                          CachedNetworkImage(
-                            imageUrl: user.coverPhoto,
-                            memCacheWidth: 800,
-                            fadeInDuration: const Duration(milliseconds: 100),
-                            fadeOutDuration: const Duration(milliseconds: 100),
-                            fit: BoxFit.cover,
-                            placeholder: (context, url) => const Center(
-                              child: CircularProgressIndicator(color: Colors.white),
-                            ),
-                            errorWidget: (context, url, error) => const Center(
-                              child: Icon(Icons.broken_image, color: Colors.grey),
-                            ),
-                          ),
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Colors.black.withValues(alpha: 0.4), Colors.transparent],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                        ),
-                      ],
+                if (user.coverPhoto.isNotEmpty)
+                  CachedNetworkImage(
+                    imageUrl: user.coverPhoto,
+                    memCacheWidth: 800,
+                    fadeInDuration: const Duration(milliseconds: 100),
+                    fadeOutDuration: const Duration(milliseconds: 100),
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) => const Center(
+                      child: Icon(Icons.broken_image, color: Colors.grey),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 10,
-                  left: 10,
-                  child: IconButton(
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new,
-                      color: Colors.white,
-                      size: 25,
-                    ),
-                    onPressed: () => Navigator.maybePop(context),
-                  ),
-                ),
-                if (_currentUserId != user.id)
-                  Positioned(
-                    top: MediaQuery.of(context).padding.top + 10,
-                    right: 10,
-                    child: PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert, color: Colors.white, size: 28),
-                      onSelected: (val) {
-                        if (val == 'report') {
-                          _showReportDialog(context, user.id);
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        const PopupMenuItem(
-                          value: 'report',
-                          child: Text('Report Profile'),
-                        ),
-                      ],
-                    ),
-                  ),
-                Positioned(
-                  top: 100,
-                  left: 24,
-                  child: GestureDetector(
-                    onTap: () {
-                      if (user.profilePicture.isNotEmpty) {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => FullScreenImageViewer(
-                              imageUrl: user.profilePicture,
-                              title: "Profile Picture",
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    child: CircleAvatar(
-                      radius: avatarRadius,
-                      backgroundColor: Colors.white,
-                      child: ClipOval(
-                        child: SizedBox(
-                          width: (avatarRadius - 3) * 2,
-                          height: (avatarRadius - 3) * 2,
-                          child: user.profilePicture.isNotEmpty
-                              ? CachedNetworkImage(
-                                  imageUrl: user.profilePicture,
-                                  memCacheWidth: 300,
-                                  fadeInDuration: const Duration(milliseconds: 100),
-                                  fadeOutDuration: const Duration(milliseconds: 100),
-                                  fit: BoxFit.cover,
-                                  placeholder: (context, url) => const Center(
-                                    child: CircularProgressIndicator(color: primaryColor),
-                                  ),
-                                  errorWidget: (context, url, error) => Container(
-                                    color: Colors.grey[300],
-                                    child: const Icon(Icons.person, color: Colors.white, size: 40),
-                                  ),
-                                )
-                              : Container(
-                                  color: Colors.grey[300],
-                                  child: const Icon(Icons.person, color: Colors.white, size: 40),
-                                ),
-                        ),
-                      ),
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.black.withValues(alpha: 0.4), Colors.transparent],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
                     ),
                   ),
                 ),
               ],
             ),
           ),
+        ),
+        Positioned(
+          top: MediaQuery.of(context).padding.top + 10,
+          left: 10,
+          child: IconButton(
+            icon: const Icon(
+              Icons.arrow_back_ios_new,
+              color: Colors.white,
+              size: 25,
+            ),
+            onPressed: () => Navigator.maybePop(context),
+          ),
+        ),
+        if (_currentUserId != user.id)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 10,
+            right: 10,
+            child: PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert, color: Colors.white, size: 28),
+              onSelected: (val) {
+                if (val == 'report') {
+                  _showReportDialog(context, user.id);
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'report',
+                  child: Text('Report Profile'),
+                ),
+              ],
+            ),
+          ),
+        Positioned(
+          top: 100,
+          left: 24,
+          child: GestureDetector(
+            onTap: () {
+              if (!isLocked && user.profilePicture.isNotEmpty) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => FullScreenImageViewer(
+                      imageUrl: user.profilePicture,
+                      title: "Profile Picture",
+                    ),
+                  ),
+                );
+              }
+            },
+            child: CircleAvatar(
+              radius: avatarRadius,
+              backgroundColor: Colors.white,
+              child: ClipOval(
+                child: SizedBox(
+                  width: (avatarRadius - 3) * 2,
+                  height: (avatarRadius - 3) * 2,
+                  child: user.profilePicture.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: user.profilePicture,
+                          memCacheWidth: 300,
+                          fadeInDuration: const Duration(milliseconds: 100),
+                          fadeOutDuration: const Duration(milliseconds: 100),
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) => const Center(
+                            child: CircularProgressIndicator(color: primaryColor),
+                          ),
+                          errorWidget: (context, url, error) => Container(
+                            color: Colors.grey[300],
+                            child: const Icon(Icons.person, color: Colors.white, size: 40),
+                          ),
+                        )
+                      : Container(
+                          color: Colors.grey[300],
+                          child: const Icon(Icons.person, color: Colors.white, size: 40),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (isLocked) {
+      return SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            coverAndAvatar,
+            const SizedBox(height: 55),
+            ProfileHeader(user: user, state: state),
+            ProfileActions(userId: userId, currentUserId: _currentUserId, state: state),
+            if (user.latestReview != null)
+              _buildReviewPreview(context, user),
+            const SizedBox(height: 8),
+            _buildLockedProfileCard(user),
+          ],
+        ),
+      );
+    }
+
+    return NestedScrollView(
+      headerSliverBuilder: (context, innerBoxIsScrolled) {
+        return [
+          SliverToBoxAdapter(child: coverAndAvatar),
           SliverToBoxAdapter(
             child: Column(
               children: [
@@ -580,7 +689,7 @@ class ProfilePage extends StatelessWidget {
             _buildAlbumTab(user),
             _buildSavedTab(user),
             ProfileFriendsTab(user: user, state: state),
-            _buildJobsTab(),
+            _buildJobsTab(context, user),
           ],
         ),
       ),
@@ -1328,16 +1437,157 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildJobsTab() {
-    return const Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.work_off_outlined, size: 50, color: Colors.grey),
-          SizedBox(height: 10),
-          Text("No active job listings", style: TextStyle(color: Colors.grey)),
-        ],
-      ),
+  Widget _buildJobsTab(BuildContext context, ProfileModel user) {
+    final isOwn = _currentUserId == user.id;
+    final isLockedForViewer = user.isProfileLocked &&
+        !isOwn &&
+        user.friendshipStatus.toUpperCase() != 'ACCEPTED';
+
+    if (isLockedForViewer) {
+      return const Padding(
+        padding: EdgeInsets.all(32),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.lock_outline, size: 42, color: Colors.grey),
+              SizedBox(height: 10),
+              Text("This profile is locked", style: TextStyle(color: Colors.grey)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (user.workExperience.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(32),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.work_outline, size: 48, color: Colors.grey),
+              const SizedBox(height: 10),
+              const Text(
+                "No work experience added yet",
+                style: TextStyle(color: Colors.grey, fontSize: 14),
+              ),
+              if (isOwn) ...[
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final updated = await Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => EditProfilePage(user: user)),
+                    );
+                    if (context.mounted && (updated == true || updated == null)) {
+                      context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text("Add Work Experience"),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              "Work Experience",
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            ),
+            if (isOwn)
+              TextButton.icon(
+                onPressed: () async {
+                  final updated = await Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => EditProfilePage(user: user)),
+                  );
+                  if (context.mounted && (updated == true || updated == null)) {
+                    context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+                  }
+                },
+                icon: const Icon(Icons.edit_note, color: primaryColor, size: 20),
+                label: const Text(
+                  "Edit",
+                  style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ...user.workExperience.map((job) {
+          final dates = [
+            if (job.startDate.isNotEmpty) job.startDate,
+            if (job.endDate.isNotEmpty) job.endDate,
+          ].join(' - ');
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: primaryColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.work_outline, color: primaryColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        job.role.isNotEmpty ? job.role : "Role",
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      if (job.company.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          job.company,
+                          style: const TextStyle(fontSize: 13, color: Colors.black87),
+                        ),
+                      ],
+                      if (dates.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          dates,
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 

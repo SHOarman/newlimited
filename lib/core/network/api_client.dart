@@ -1994,12 +1994,55 @@ class ApiClient {
     dynamic profilePicture,
     dynamic coverPhoto,
     String? email,
-    String? phone,
-  ) async {
+    String? phone, {
+    String? familyMembers,
+    List<Map<String, dynamic>>? workExperience,
+    List<Map<String, dynamic>>? educationDetails,
+  }) async {
     final uri = Uri.parse("$baseUrl/auth/user/edit-profile");
+    final String? dobStr = dob != null
+        ? "${dob.year.toString().padLeft(4, '0')}-${dob.month.toString().padLeft(2, '0')}-${dob.day.toString().padLeft(2, '0')}"
+        : null;
 
     try {
+      final bool hasFiles = profilePicture != null || coverPhoto != null;
       final response = await _executeWithRetry((t) async {
+        if (!hasFiles) {
+          final Map<String, dynamic> body = {};
+          if (fullName != null) body["full_name"] = fullName;
+          if (username != null) body["username"] = username;
+          if (bio != null) body["bio"] = bio;
+          if (about != null) body["about"] = about;
+          if (city != null) body["city"] = city;
+          if (country != null) body["country"] = country;
+          if (gender != null) body["gender"] = gender;
+          if (relationshipStatus != null) {
+            body["relationship_status"] = relationshipStatus;
+          }
+          if (familyMembers != null) body["family_members"] = familyMembers;
+          if (workExperience != null) body["work_experience"] = workExperience;
+          if (educationDetails != null) {
+            body["education_details"] = educationDetails;
+          }
+          if (isProfileLocked != null) {
+            body["is_profile_locked"] = isProfileLocked;
+          }
+          if (dobStr != null) body["dob"] = dobStr;
+          if (email != null) body["email"] = email;
+          if (phone != null) body["phone"] = phone;
+
+          print("Sending Edit Profile JSON request: $body");
+          return http.put(
+            uri,
+            headers: {
+              "Authorization": "Bearer $t",
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+            },
+            body: jsonEncode(body),
+          );
+        }
+
         final request = pkg_http.MultipartRequest("PUT", uri);
 
         // Headers
@@ -2019,11 +2062,20 @@ class ApiClient {
         if (relationshipStatus != null) {
           request.fields["relationship_status"] = relationshipStatus;
         }
+        if (familyMembers != null) {
+          request.fields["family_members"] = familyMembers;
+        }
+        if (workExperience != null) {
+          request.fields["work_experience"] = jsonEncode(workExperience);
+        }
+        if (educationDetails != null) {
+          request.fields["education_details"] = jsonEncode(educationDetails);
+        }
         if (isProfileLocked != null) {
           request.fields["is_profile_locked"] = isProfileLocked.toString();
         }
-        if (dob != null) {
-          request.fields["dob"] = dob.toUtc().toIso8601String();
+        if (dobStr != null) {
+          request.fields["dob"] = dobStr;
         }
 
         if (email != null) request.fields["email"] = email;

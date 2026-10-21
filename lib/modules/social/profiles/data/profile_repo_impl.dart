@@ -94,6 +94,9 @@ class ProfileRepoImpl implements ProfileRepository {
     String? country,
     String? gender,
     String? relationshipStatus,
+    String? familyMembers,
+    List<WorkExperienceModel>? workExperience,
+    List<EducationDetailModel>? educationDetails,
     bool? isProfileLocked,
     DateTime? dob,
     dynamic profilePicture,
@@ -101,7 +104,6 @@ class ProfileRepoImpl implements ProfileRepository {
     String? email,
     String? phone,
   }) async {
-    // TODO: implement editProfile
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDs.editProfile(
@@ -120,6 +122,9 @@ class ProfileRepoImpl implements ProfileRepository {
         coverPhoto,
         email,
         phone,
+        familyMembers: familyMembers,
+        workExperience: workExperience,
+        educationDetails: educationDetails,
       );
     } else {
       throw Exception('No access token found');

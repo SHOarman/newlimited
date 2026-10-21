@@ -65,8 +65,11 @@ class ProfileRemoteDs {
     dynamic profilePicture,
     dynamic coverPhoto,
     String? email,
-    String? phone,
-  ) {
+    String? phone, {
+    String? familyMembers,
+    List<WorkExperienceModel>? workExperience,
+    List<EducationDetailModel>? educationDetails,
+  }) {
     return apiClient.editProfile(
       token,
       fullName,
@@ -83,6 +86,9 @@ class ProfileRemoteDs {
       coverPhoto,
       email,
       phone,
+      familyMembers: familyMembers,
+      workExperience: workExperience?.map((e) => e.toJson()).toList(),
+      educationDetails: educationDetails?.map((e) => e.toJson()).toList(),
     );
   }
 

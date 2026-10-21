@@ -1,4 +1,65 @@
+import 'dart:convert';
 import 'package:limlit_new/modules/social/profiles/data/model/review_model.dart';
+
+class WorkExperienceModel {
+  final String company;
+  final String role;
+  final String startDate;
+  final String endDate;
+
+  const WorkExperienceModel({
+    this.company = '',
+    this.role = '',
+    this.startDate = '',
+    this.endDate = '',
+  });
+
+  factory WorkExperienceModel.fromJson(Map<String, dynamic> json) {
+    return WorkExperienceModel(
+      company: (json['company'] ?? '').toString(),
+      role: (json['role'] ?? '').toString(),
+      startDate: (json['start_date'] ?? json['startDate'] ?? '').toString(),
+      endDate: (json['end_date'] ?? json['endDate'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'company': company,
+        'role': role,
+        'start_date': startDate,
+        'end_date': endDate,
+      };
+}
+
+class EducationDetailModel {
+  final String school;
+  final String college;
+  final String startDate;
+  final String endDate;
+
+  const EducationDetailModel({
+    this.school = '',
+    this.college = '',
+    this.startDate = '',
+    this.endDate = '',
+  });
+
+  factory EducationDetailModel.fromJson(Map<String, dynamic> json) {
+    return EducationDetailModel(
+      school: (json['school'] ?? '').toString(),
+      college: (json['college'] ?? '').toString(),
+      startDate: (json['start_date'] ?? json['startDate'] ?? '').toString(),
+      endDate: (json['end_date'] ?? json['endDate'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'school': school,
+        'college': college,
+        'start_date': startDate,
+        'end_date': endDate,
+      };
+}
 
 class ProfileModel {
   final String id;
@@ -8,6 +69,12 @@ class ProfileModel {
   final String about;
   final String city;
   final String country;
+  final String gender;
+  final String relationshipStatus;
+  final String familyMembers;
+  final String resume;
+  final List<WorkExperienceModel> workExperience;
+  final List<EducationDetailModel> educationDetails;
   final String profilePicture;
   final String coverPhoto;
   final int profileViews;
@@ -38,6 +105,12 @@ class ProfileModel {
     required this.about,
     required this.city,
     required this.country,
+    this.gender = '',
+    this.relationshipStatus = '',
+    this.familyMembers = '',
+    this.resume = '',
+    this.workExperience = const [],
+    this.educationDetails = const [],
     required this.profilePicture,
     required this.coverPhoto,
     required this.profileViews,
@@ -69,6 +142,12 @@ class ProfileModel {
     String? about,
     String? city,
     String? country,
+    String? gender,
+    String? relationshipStatus,
+    String? familyMembers,
+    String? resume,
+    List<WorkExperienceModel>? workExperience,
+    List<EducationDetailModel>? educationDetails,
     String? profilePicture,
     String? coverPhoto,
     int? profileViews,
@@ -99,6 +178,12 @@ class ProfileModel {
       about: about ?? this.about,
       city: city ?? this.city,
       country: country ?? this.country,
+      gender: gender ?? this.gender,
+      relationshipStatus: relationshipStatus ?? this.relationshipStatus,
+      familyMembers: familyMembers ?? this.familyMembers,
+      resume: resume ?? this.resume,
+      workExperience: workExperience ?? this.workExperience,
+      educationDetails: educationDetails ?? this.educationDetails,
       profilePicture: profilePicture ?? this.profilePicture,
       coverPhoto: coverPhoto ?? this.coverPhoto,
       profileViews: profileViews ?? this.profileViews,
@@ -123,22 +208,49 @@ class ProfileModel {
     );
   }
 
+  static List<dynamic> _decodeList(dynamic raw) {
+    if (raw == null) return const [];
+    if (raw is List) return raw;
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) return decoded;
+      } catch (_) {}
+    }
+    return const [];
+  }
+
   factory ProfileModel.fromJson(Map<String, dynamic> json) {
+    final workList = _decodeList(json['work_experience'] ?? json['workExperience'])
+        .whereType<Map<String, dynamic>>()
+        .map(WorkExperienceModel.fromJson)
+        .toList();
+    final eduList = _decodeList(json['education_details'] ?? json['educationDetails'])
+        .whereType<Map<String, dynamic>>()
+        .map(EducationDetailModel.fromJson)
+        .toList();
+
     return ProfileModel(
-      id: json['id'] ?? '',
-      fullName: json['full_name'] ?? '',
-      username: json['username'] ?? '',
-      bio: json['bio'] ?? '',
-      about: json['about'] ?? '',
-      city: json['city'] ?? '',
-      country: json['country'] ?? '',
-      profilePicture: json['profile_picture'] ?? '',
-      coverPhoto: json['cover_photo'] ?? '',
+      id: (json['id'] ?? '').toString(),
+      fullName: (json['full_name'] ?? '').toString(),
+      username: (json['username'] ?? '').toString(),
+      bio: (json['bio'] ?? '').toString(),
+      about: (json['about'] ?? '').toString(),
+      city: (json['city'] ?? '').toString(),
+      country: (json['country'] ?? '').toString(),
+      gender: (json['gender'] ?? '').toString(),
+      relationshipStatus: (json['relationship_status'] ?? json['relationshipStatus'] ?? '').toString(),
+      familyMembers: (json['family_members'] ?? json['familyMembers'] ?? '').toString(),
+      resume: (json['resume'] ?? '').toString(),
+      workExperience: workList,
+      educationDetails: eduList,
+      profilePicture: (json['profile_picture'] ?? '').toString(),
+      coverPhoto: (json['cover_photo'] ?? '').toString(),
       profileViews: json['profile_views'] ?? 0,
       isProfileLocked: json['is_profile_locked'] ?? false,
       isActive: json['is_active'] ?? false,
       isVerified: json['is_verified'] ?? false,
-      friendshipStatus: json['friendship_status'] ?? '',
+      friendshipStatus: (json['friendship_status'] ?? '').toString(),
       isFollowing: json['is_following'] ?? false,
       isFollowedBy: json['is_followed_by'] ?? false,
       followRequested: json['follow_requested'] ?? false,
@@ -149,20 +261,21 @@ class ProfileModel {
 
       // Safe DOB parsing
       dob: (json['dob'] != null &&
+              json['dob'].toString().isNotEmpty &&
               json['dob'] != "0001-01-01T00:00:00Z")
-          ? DateTime.tryParse(json['dob'])
+          ? DateTime.tryParse(json['dob'].toString())
           : null,
-      email: json['email'] ?? '',
-      phone: json['phone'] ?? '',
-      friendRequestId: json['friend_request_id'] ?? '',
-      role: json['role'] ?? json['Role'] ?? 'user',
+      email: (json['email'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      friendRequestId: (json['friend_request_id'] ?? '').toString(),
+      role: (json['role'] ?? json['Role'] ?? 'user').toString(),
       isAdmin: json['isAdmin'] ?? json['is_admin'] ?? (
         json['role'] == 'admin' || json['Role'] == 'admin' ||
         json['role'] == 'super_admin' || json['Role'] == 'super_admin' ||
         json['role'] == 'superadmin' || json['Role'] == 'superadmin'
       ),
-      latestReview: json['latest_review'] != null 
-          ? ReviewModel.fromJson(json['latest_review']) 
+      latestReview: json['latest_review'] != null
+          ? ReviewModel.fromJson(json['latest_review'])
           : (json['review'] != null ? ReviewModel.fromJson(json['review']) : null),
     );
   }
@@ -176,6 +289,12 @@ class ProfileModel {
       'about': about,
       'city': city,
       'country': country,
+      'gender': gender,
+      'relationship_status': relationshipStatus,
+      'family_members': familyMembers,
+      'resume': resume,
+      'work_experience': workExperience.map((e) => e.toJson()).toList(),
+      'education_details': educationDetails.map((e) => e.toJson()).toList(),
       'profile_picture': profilePicture,
       'cover_photo': coverPhoto,
       'profile_views': profileViews,

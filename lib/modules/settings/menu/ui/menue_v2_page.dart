@@ -24,7 +24,6 @@ class MenuPageV2 extends StatelessWidget {
   String? get _cachedUserId => getIt<AuthLocalDataSource>().getUserIdSync();
 
   Future<String?> _getUserId(String? stateUserId) async {
-    if (stateUserId != null && stateUserId.isNotEmpty) return stateUserId;
     if (_cachedUserId != null && _cachedUserId!.isNotEmpty) return _cachedUserId;
     try {
       final id = await getIt<AuthLocalDataSource>().getUserId();
@@ -32,6 +31,7 @@ class MenuPageV2 extends StatelessWidget {
     } catch (e) {
       print("Error fetching user ID: $e");
     }
+    if (stateUserId != null && stateUserId.isNotEmpty) return stateUserId;
     return null;
   }
 
@@ -303,14 +303,12 @@ class MenuPageV2 extends StatelessWidget {
         Fluttertoast.showToast(msg: "Please wait for profile to load");
       }
     } else if (route == "/my-account") {
-      final userId = await _getUserId(stateUserId);
-      if (!context.mounted) return;
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => ProfilePage(userId: userId ?? "")),
+        MaterialPageRoute(builder: (_) => const ProfilePage()),
       );
       if (context.mounted) {
-        context.read<ProfileBloc>().add(FetchProfileData());
+        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
       }
     } else if (route == "/groups") {
       Navigator.push(
@@ -346,6 +344,7 @@ class MenuPageV2 extends StatelessWidget {
               try {
                 if (parentContext.mounted) {
                   parentContext.read<FeedBloc>().add(ResetFeedRequested());
+                  parentContext.read<ProfileBloc>().add(ResetProfileRequested());
                 }
               } catch (_) {}
               if (parentContext.mounted) {

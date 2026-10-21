@@ -327,8 +327,26 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       String userName = await repository.getUserName();
       String userId = await repository.getUserId();
 
-      List<StoryModel?>? userStories = await repository.getUserStories(userId);
-      UserDetails details = await repository.getAuthUserDetails();
+      List<StoryModel?>? userStories = <StoryModel?>[];
+      try {
+        userStories = await repository.getUserStories(userId);
+      } catch (e) {
+        print("Error fetching user stories: $e");
+      }
+
+      UserDetails details;
+      try {
+        details = await repository.getAuthUserDetails();
+      } catch (e) {
+        print("Error fetching /auth/user/me (using fallback): $e");
+        details = UserDetails(
+          id: userId,
+          username: userName,
+          fullName: userName,
+          profilePicture: '',
+          isVerified: false,
+        );
+      }
       final savedPollSelections = await _loadPollSelections(userId, posts);
 
       final allTabKey = FeedLoaded.tabKey('all', isReels: false);
@@ -357,7 +375,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
           userName: userName,
           userId: userId,
           stories: stories,
-          userStories: userStories.whereType<StoryModel>().toList(),
+          userStories: (userStories ?? const []).whereType<StoryModel>().toList(),
           currentPage: 1,
           hasReachedMax: !pageRes.hasNextPage,
           isLoadingMore: false,

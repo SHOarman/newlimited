@@ -20,8 +20,65 @@ class ProfileDetailedAboutTab extends StatelessWidget {
     this.physics,
   });
 
+  String _formatEnum(String raw, String fallback) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return fallback;
+    return trimmed
+        .split('_')
+        .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
+        .join(' ');
+  }
+
+  String _formatDob(DateTime? dob) {
+    if (dob == null) return "Not specified";
+    return "${dob.year.toString().padLeft(4, '0')}-${dob.month.toString().padLeft(2, '0')}-${dob.day.toString().padLeft(2, '0')}";
+  }
+
+  String _formatLocation(String city, String country) {
+    final parts = [city.trim(), country.trim()].where((e) => e.isNotEmpty).toList();
+    return parts.isEmpty ? "Not specified" : parts.join(", ");
+  }
+
   @override
   Widget build(BuildContext context) {
+    final currentUserId = getIt<AuthLocalDataSource>().getUserIdSync();
+    final isOwn = currentUserId == user.id;
+    final isLockedForViewer = user.isProfileLocked &&
+        !isOwn &&
+        user.friendshipStatus.toUpperCase() != 'ACCEPTED';
+
+    if (isLockedForViewer) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.pinkAccent.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.lock_outline, size: 36, color: Colors.pinkAccent),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                "This profile is locked",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                "Only accepted friends can view full profile details.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.black54, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return SingleChildScrollView(
       physics: physics,
       padding: const EdgeInsets.symmetric(horizontal: 25.0, vertical: 15),
@@ -35,27 +92,45 @@ class ProfileDetailedAboutTab extends StatelessWidget {
                 "About Me",
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
               ),
-              if (getIt<AuthLocalDataSource>().getUserIdSync() == user.id)
-                IconButton(
+              if (isOwn)
+                TextButton.icon(
                   onPressed: () async {
-                    await Navigator.of(context).push(
+                    final updated = await Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => EditProfilePage(user: user),
                       ),
                     );
-                    if (context.mounted) {
-                      context.read<ProfileBloc>().add(FetchProfileData());
+                    if (context.mounted && (updated == true || updated == null)) {
+                      context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
                     }
                   },
-                  icon: const Icon(Icons.edit_note, color: Colors.pinkAccent),
+                  icon: const Icon(Icons.edit_note, color: Colors.pinkAccent, size: 20),
+                  label: const Text(
+                    "Edit",
+                    style: TextStyle(color: Colors.pinkAccent, fontWeight: FontWeight.bold),
+                  ),
                 ),
             ],
           ),
           const SizedBox(height: 10),
           _buildSectionHeader("Personal Details"),
           _buildInfoTile(Icons.person_outline, "Username", "@${user.username}"),
-          _buildInfoTile(Icons.transgender, "Gender", "Not specified"),
-          _buildInfoTile(Icons.favorite_border, "Relationship", "Single"),
+          if (user.dob != null || isOwn)
+            _buildInfoTile(Icons.cake_outlined, "Date of Birth", _formatDob(user.dob)),
+          _buildInfoTile(Icons.transgender, "Gender", _formatEnum(user.gender, "Not specified")),
+          _buildInfoTile(
+            Icons.favorite_border,
+            "Relationship",
+            _formatEnum(user.relationshipStatus, "Not specified"),
+          ),
+          if (user.familyMembers.isNotEmpty || isOwn)
+            _buildInfoTile(
+              Icons.family_restroom_outlined,
+              "Family Members",
+              user.familyMembers.isNotEmpty ? user.familyMembers : "Not specified",
+            ),
+          if (user.phone.isNotEmpty)
+            _buildInfoTile(Icons.phone_outlined, "Phone", user.phone),
           _buildInfoTile(
             user.isProfileLocked ? Icons.lock_outline : Icons.lock_open_outlined,
             "Privacy",
@@ -66,8 +141,43 @@ class ProfileDetailedAboutTab extends StatelessWidget {
           _buildInfoTile(
             Icons.location_on_outlined,
             "Address",
-            "${user.city}, ${user.country}",
+            _formatLocation(user.city, user.country),
           ),
+          if (user.workExperience.isNotEmpty) ...[
+            const Divider(height: 30),
+            _buildSectionHeader("Work Experience"),
+            ...user.workExperience.map((w) {
+              final subtitle = [
+                if (w.company.isNotEmpty) w.company,
+                if (w.startDate.isNotEmpty || w.endDate.isNotEmpty)
+                  "${w.startDate}${w.endDate.isNotEmpty ? ' - ${w.endDate}' : ''}",
+              ].join(" • ");
+              return _buildInfoTile(
+                Icons.work_outline,
+                w.role.isNotEmpty ? w.role : "Work",
+                subtitle.isNotEmpty ? subtitle : "Not specified",
+              );
+            }),
+          ],
+          if (user.educationDetails.isNotEmpty) ...[
+            const Divider(height: 30),
+            _buildSectionHeader("Education"),
+            ...user.educationDetails.map((e) {
+              final title = e.college.isNotEmpty
+                  ? e.college
+                  : (e.school.isNotEmpty ? e.school : "Education");
+              final subtitle = [
+                if (e.college.isNotEmpty && e.school.isNotEmpty) e.school,
+                if (e.startDate.isNotEmpty || e.endDate.isNotEmpty)
+                  "${e.startDate}${e.endDate.isNotEmpty ? ' - ${e.endDate}' : ''}",
+              ].join(" • ");
+              return _buildInfoTile(
+                Icons.school_outlined,
+                title,
+                subtitle.isNotEmpty ? subtitle : "Completed",
+              );
+            }),
+          ],
           const Divider(height: 30),
           const Text(
             "About",

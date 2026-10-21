@@ -38,7 +38,6 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<UpdateProfileSubmitted>((event, emit) async {
       emit(UpdateProfileLoading());
       try {
-        // Assuming you have access to accessToken from your Auth state or storage
         final response = await repository.editProfile(
           fullName: event.fullName,
           username: event.username,
@@ -48,6 +47,9 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           country: event.country,
           gender: event.gender,
           relationshipStatus: event.relationshipStatus,
+          familyMembers: event.familyMembers,
+          workExperience: event.workExperience,
+          educationDetails: event.educationDetails,
           isProfileLocked: event.isProfileLocked,
           dob: event.dob,
           profilePicture: event.profilePicture,
@@ -56,6 +58,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           phone: event.phone,
         );
         print("Profile update response: $response");
+        ProfileBloc.clearCache();
         emit(UpdateProfileSuccess("Profile updated successfully"));
       } catch (e) {
         emit(UpdateProfileFailure(e.toString()));
@@ -107,6 +110,10 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
     // 🔥 2. ADD THIS LINE TO REGISTER THE DELETE HANDLER
     on<DeleteAccount>(_onDeleteAccount);
+    on<ResetProfileRequested>((event, emit) {
+      ProfileBloc.clearCache();
+      emit(ProfileInitial());
+    });
 
     on<ToggleFollowUser>(_onToggleFollowUser);
     on<AddFriendRequest>(_onAddFriendRequest);
@@ -235,17 +242,29 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       if (profile == null) throw Exception("Profile not found");
       print('Fetched data of profile object: ${profile.username}');
 
-      final results = await Future.wait([
-        repository.getUserStories(profile.id).catchError((_) => <StoryModel?>[]),
-        repository.getUserFeeds(profile.id).catchError((_) => <PostModel>[]),
-        repository.getFriends().catchError((_) => <Friend>[]),
-        repository.getHighlights(profile.id).catchError((_) => <HighlightData>[]),
-      ]).timeout(const Duration(seconds: 15));
+      final isLockedForViewer = profile.isProfileLocked &&
+          profile.id != viewerId &&
+          profile.friendshipStatus.toUpperCase() != 'ACCEPTED' &&
+          profile.friendshipStatus.toUpperCase() != 'FRIENDS';
 
-      final userStories = results[0] as List<StoryModel?>?;
-      final userPosts = results[1] as List<PostModel?>?;
-      final friends = results[2] as List<Friend>?;
-      final highlights = (results[3] as List<HighlightData>?) ?? [];
+      List<StoryModel?>? userStories = const [];
+      List<PostModel?>? userPosts = const [];
+      List<Friend>? friends = const [];
+      List<HighlightData> highlights = const [];
+
+      if (!isLockedForViewer) {
+        final results = await Future.wait([
+          repository.getUserStories(profile.id).catchError((_) => <StoryModel?>[]),
+          repository.getUserFeeds(profile.id).catchError((_) => <PostModel>[]),
+          repository.getFriends().catchError((_) => <Friend>[]),
+          repository.getHighlights(profile.id).catchError((_) => <HighlightData>[]),
+        ]).timeout(const Duration(seconds: 15));
+
+        userStories = results[0] as List<StoryModel?>?;
+        userPosts = results[1] as List<PostModel?>?;
+        friends = results[2] as List<Friend>?;
+        highlights = (results[3] as List<HighlightData>?) ?? [];
+      }
 
       List<FriendRequest>? incomingRequests;
       try {
