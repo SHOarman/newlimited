@@ -233,7 +233,9 @@ class ApiClient {
       print('║       📨 SENDING VERIFY OTP          ║');
       print('╠══════════════════════════════════════╣');
       print('║ URL    : $uri');
-      print('║ Headers: $headers');
+      final safeHeaders = Map<String, String>.from(headers);
+      safeHeaders.updateAll((key, value) => key.toLowerCase() == 'authorization' ? 'Bearer [REDACTED]' : value);
+      print("Headers: $safeHeaders");
       print('║ Body   : $bodyData');
       print('╚══════════════════════════════════════╝');
       return http.post(uri, headers: headers, body: bodyData);
@@ -426,18 +428,21 @@ class ApiClient {
 
       print('🚀 Sending Profile Verification Multipart Request:');
       print('URL: $uri');
-      print('Headers: ${request.headers}');
       print('Fields: ${request.fields}');
       print(
         'Files: ${request.files.map((f) => '${f.field}: ${f.filename}')}',
       );
 
+      debugPrint('[Profile Verification API] POST $uri');
+      debugPrint('[Profile Verification API] Content-Type: multipart/form-data');
+      debugPrint('[Profile Verification API] Fields: ${request.fields}');
+      debugPrint('[Profile Verification API] Files: ${request.files.map((f) => '${f.field}: ${f.filename}').join(', ')}');
       final streamedResponse = await request.send();
       return pkg_http.Response.fromStream(streamedResponse);
     }, accessToken);
 
-    print('📥 Profile verification response status: ${response.statusCode}');
-    print('📥 Profile verification response body: ${response.body}');
+    debugPrint('[Profile Verification API] Response status: ${response.statusCode}');
+    debugPrint('[Profile Verification API] Response body: ${response.body}');
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response.statusCode;
@@ -1221,19 +1226,15 @@ class ApiClient {
       },
     );
     ProfileModel? body;
-    print("the profiel resposne for id: ${response.body}");
     try {
       final decoded = jsonDecode(response.body);
       body = ProfileModel.fromJson(decoded['data']);
-      print(
-        "the profile data is parsed in api client and the username is: ${body.username} decod: ${decoded['data']}",
-      );
     } catch (e) {
-      print("the error of profile ids: $e");
+      debugPrint('[Admin profile lookup] user_id=$userId parse failed: $e');
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      print("the role: ${body?.fullName}");
+      debugPrint('[Admin profile lookup] GET /auth/user/get-profile-by-id/$userId -> ${response.statusCode}; found=${body != null}');
       return body;
     } else {
       throw ApiException(
@@ -4014,6 +4015,8 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
       },
     );
+    debugPrint('[Admin API] POST /admin/verification/$id -> ${response.statusCode}');
+    debugPrint('[Admin API] approve response: ${_adminResponseSummary(response.body)}');
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
         return jsonDecode(response.body);
@@ -4040,6 +4043,8 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
       },
     );
+    debugPrint('[Admin API] POST /admin/verification-rejection/$id -> ${response.statusCode}');
+    debugPrint('[Admin API] rejection response: ${_adminResponseSummary(response.body)}');
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
         return jsonDecode(response.body);
@@ -4051,6 +4056,16 @@ class ApiClient {
       message: response.body,
       statusCode: response.statusCode,
     );
+  }
+
+  String _adminResponseSummary(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map) return 'status=${decoded['status'] ?? ''}; message=${decoded['message'] ?? ''}';
+      return 'response received (${body.length} characters)';
+    } catch (_) {
+      return body.isEmpty ? '(empty response)' : 'response received (${body.length} characters)';
+    }
   }
 
   Future<dynamic> adminUnsuspendUser({
@@ -4194,6 +4209,20 @@ class ApiClient {
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
+        final decoded = jsonDecode(response.body);
+        final requests = decoded is Map && decoded['data'] is List ? decoded['data'] as List : (decoded is List ? decoded : const []);
+        debugPrint('[Admin API] GET /admin/profile-verification-requests -> ${response.statusCode}; ${requests.length} request(s)');
+        for (final item in requests) {
+          if (item is Map) debugPrint('[Admin API] verification request id=${item['id']} user_id=${item['user_id']} status=${item['status']}');
+        }
+      } catch (error) {
+        debugPrint('[Admin API] verification list JSON parse failed: $error');
+      }
+    } else {
+      debugPrint('[Admin API] GET /admin/profile-verification-requests -> ${response.statusCode}; ${_adminResponseSummary(response.body)}');
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
         return jsonDecode(response.body);
       } catch (_) {
         return [];
@@ -4284,7 +4313,9 @@ class AuthenticatedHttpClient {
     print("➡️ Method: $method");
     print("➡️ URL: $url");
     if (headers != null) {
-      print("➡️ Headers: $headers");
+      final safeHeaders = Map<String, String>.from(headers);
+      safeHeaders.updateAll((key, value) => key.toLowerCase() == 'authorization' ? 'Bearer [REDACTED]' : value);
+      print("Headers: $safeHeaders");
     }
     if (body != null) {
       print("➡️ Body: $body");

@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
@@ -1033,12 +1033,18 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                 final id = (req['id'] ?? req['ID'] ?? req['_id'] ?? index.toString()).toString();
                 final profileId = _verificationUserId(req);
                 final profile = _verificationProfiles[profileId];
-                final name = (req['full_name'] ?? req['fullName'] ?? req['name'] ?? profile?.fullName ?? '').toString().trim();
-                final username = (req['username'] ?? profile?.username ?? '').toString().trim();
+                final applicant = req['User'] is Map
+                    ? Map<String, dynamic>.from(req['User'] as Map)
+                    : (req['user'] is Map ? Map<String, dynamic>.from(req['user'] as Map) : <String, dynamic>{});
+                final name = (applicant['full_name'] ?? req['full_name'] ?? req['fullName'] ?? req['name'] ?? profile?.fullName ?? '').toString().trim();
+                final username = (applicant['username'] ?? req['username'] ?? profile?.username ?? '').toString().trim();
                 final displayName = name.isNotEmpty ? name : (username.isNotEmpty ? '@$username' : 'User details unavailable');
-                final avatarUrl = (req['profile_picture'] ?? req['avatar_url'] ?? profile?.profilePicture ?? '').toString();
+                final avatarUrl = (applicant['profile_picture'] ?? req['profile_picture'] ?? req['avatar_url'] ?? profile?.profilePicture ?? '').toString();
+                final frontUrl = _normalizeVerificationUrl(req['document_front']);
+                final backUrl = _normalizeVerificationUrl(req['document_back']);
+                final selfieUrl = _normalizeVerificationUrl(req['selfie_url']);
 
-                return ListTile(
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   leading: CircleAvatar(
                     backgroundColor: Colors.blue.withValues(alpha: 0.1),
@@ -1049,7 +1055,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   ),
                   title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   subtitle: Text(
-                    '${username.isNotEmpty ? '@$username  •  ' : ''}Request ID: $id  •  Status: ${req['status'] ?? 'pending'}',
+                    '${username.isNotEmpty ? '@$username  â€¢  ' : ''}Request ID: $id  â€¢  Status: ${req['status'] ?? 'pending'}',
                     style: const TextStyle(fontSize: 11),
                   ),
                   trailing: Row(
@@ -1089,12 +1095,97 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                       ),
                     ],
                   ),
-                );
+                ),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Wrap(spacing: 10, runSpacing: 10, children: [
+                    _buildVerificationImage('Document front', frontUrl),
+                    _buildVerificationImage('Document back', backUrl),
+                    _buildVerificationImage('Selfie', selfieUrl),
+                  ])),
+                  ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                    title: const Text('Applicant profile details', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    children: [_buildVerificationProfileDetails(req, applicant, profile)],
+                  ),
+                ]);
               },
             ),
         ],
       ),
     );
+  }
+
+  Widget _buildVerificationImage(String label, String url) {
+    return InkWell(
+      onTap: url.isEmpty ? null : () => showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(padding: const EdgeInsets.all(12), child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold))),
+          Flexible(child: InteractiveViewer(child: Image.network(url, fit: BoxFit.contain,
+            errorBuilder: (_, error, ___) {
+              debugPrint('[Profile Verification] $label image failed: $url ($error)');
+              return const Padding(padding: EdgeInsets.all(24), child: Text('Could not load image'));
+            }))),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+        ])),
+      ),
+      child: Container(width: 130, height: 92, clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE5E7EB)), borderRadius: BorderRadius.circular(8)),
+        child: url.isEmpty
+            ? Center(child: Text('$label\nNot provided', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11)))
+            : Stack(fit: StackFit.expand, children: [
+                Image.network(url, fit: BoxFit.cover, errorBuilder: (_, error, ___) {
+                  debugPrint('[Profile Verification] $label image failed: $url ($error)');
+                  return const Icon(Icons.broken_image_outlined);
+                }),
+                Align(alignment: Alignment.bottomCenter, child: Container(color: Colors.black54, padding: const EdgeInsets.all(4),
+                    child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 10)))),
+              ]),
+      ),
+    );
+  }
+
+  String _normalizeVerificationUrl(dynamic value) {
+    var url = (value ?? '').toString().trim();
+    // Accept URLs pasted as Markdown links as well as raw API URLs.
+    final markdownUrl = RegExp(r'\]\((https?://[^)]+)\)').firstMatch(url)?.group(1);
+    if (markdownUrl != null) url = markdownUrl;
+    url = url.replaceAll(RegExp(r'\s'), '%20');
+    return url;
+  }
+
+  Widget _buildVerificationProfileDetails(Map<String, dynamic> req, Map<String, dynamic> user, ProfileModel? profile) {
+    final values = <String, dynamic>{
+      'User ID': user['id'] ?? req['user_id'], 'Email': user['email'] ?? profile?.email,
+      'Phone': user['phone'] ?? profile?.phone, 'Document type': req['document_type'],
+      'Request status': req['status'], 'Rejection reason': req['rejection_reason'],
+      'Date of birth': user['dob'], 'Gender': user['gender'],
+      'City': user['city'] ?? profile?.city, 'Country': user['country'] ?? profile?.country,
+      'Bio': user['bio'] ?? profile?.bio, 'About': user['about'] ?? profile?.about,
+      'Family members': user['family_members'], 'Cover photo': user['cover_photo'],
+      'Resume': user['resume'], 'Provider': user['provider'],
+      'Relationship status': user['relationship_status'], 'Profile locked': user['is_profile_locked'],
+      'Super admin': user['is_super_admin'], 'Active': user['is_active'], 'Verified': user['is_verified'],
+      'Email verified': user['email_verified'], 'Suspended reason': user['suspended_reason'],
+      'Suspended until': user['suspended_until'], 'Profile views': user['profile_views'],
+      'Followers': user['follower_count'], 'Following': user['following_count'],
+      'Review count': user['total_review_count'], 'Overall rating': user['overall_rating'],
+      'User created': user['created_at'], 'User updated': user['updated_at'],
+      'Request created': req['created_at'], 'Request updated': req['updated_at'],
+    };
+    final work = user['work_experience'];
+    final education = user['education_details'];
+    return Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ...values.entries.where((e) => e.value != null && e.value.toString().trim().isNotEmpty).map((e) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2), child: Text('${e.key}: ${e.value}', style: const TextStyle(fontSize: 12)))),
+      if (work is List && work.isNotEmpty) ...[
+        const SizedBox(height: 6), const Text('Work experience', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        ...work.whereType<Map>().map((e) => Text('${e['role'] ?? ''} â€¢ ${e['company'] ?? ''} (${e['start_date'] ?? ''} â€“ ${e['end_date'] ?? ''})', style: const TextStyle(fontSize: 12))),
+      ],
+      if (education is List && education.isNotEmpty) ...[
+        const SizedBox(height: 6), const Text('Education', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        ...education.whereType<Map>().map((e) => Text('${e['school'] ?? ''}${(e['college'] ?? '').toString().isNotEmpty ? ' â€¢ ${e['college']}' : ''} (${e['start_date'] ?? ''} â€“ ${e['end_date'] ?? ''})', style: const TextStyle(fontSize: 12))),
+      ],
+    ]));
   }
 
   // =========================================================================
@@ -1138,22 +1229,43 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
               itemCount: _userReports.length,
               separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE5E7EB)),
               itemBuilder: (context, index) {
-                final rep = _userReports[index] as Map<String, dynamic>;
-                final id = (rep['id'] ?? rep['ID'] ?? rep['_id'] ?? 'REP-$index').toString();
-                final user = (rep['reported_user'] ?? rep['user_id'] ?? '').toString();
-                final reason = (rep['reason'] ?? rep['Reason'] ?? 'N/A').toString();
+                final rep = Map<String, dynamic>.from(_userReports[index] as Map);
+                final id = (rep['ID'] ?? rep['id'] ?? rep['_id'] ?? 'REP-$index').toString();
+                final reportedId = (rep['ReportedProfileID'] ?? rep['reported_profile_id'] ?? rep['reported_user'] ?? '').toString();
+                final reporterId = (rep['ReporterID'] ?? rep['reporter_id'] ?? rep['user_id'] ?? '').toString();
+                final reason = (rep['Reason'] ?? rep['reason'] ?? 'Other').toString();
+                final status = (rep['Status'] ?? rep['status'] ?? 'pending').toString();
+                final description = (rep['Description'] ?? rep['description'] ?? '').toString().trim();
+                final shortId = id.length > 12 ? '${id.substring(0, 8)}...${id.substring(id.length - 4)}' : id;
+                final statusColor = status.toLowerCase() == 'done' || status.toLowerCase() == 'resolved'
+                    ? Colors.green : (status.toLowerCase() == 'rejected' ? Colors.red : Colors.orange);
 
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                return Card(
+                  elevation: 1,
+                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE7E9EF))),
+                  child: ListTile(
+                  isThreeLine: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   leading: CircleAvatar(
                     backgroundColor: Colors.orange.withValues(alpha: 0.1),
                     child: const Icon(Icons.flag_outlined, color: Colors.orange, size: 20),
                   ),
-                  title: Text("Report $id: $user", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text("Reason: $reason • Status: ${rep['status'] ?? 'pending'}", style: const TextStyle(fontSize: 11)),
+                  title: Row(children: [
+                    Expanded(child: Text("${_formatReportReason(reason)}  |  #$shortId", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), overflow: TextOverflow.ellipsis)),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(color: statusColor.withValues(alpha: .10), borderRadius: BorderRadius.circular(20)),
+                      child: Text(status.toUpperCase(), style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold))),
+                  ]),
+                  subtitle: Text("${description.isNotEmpty ? "$description\n" : ""}Target: ${_shortReportId(reportedId)}  |  Reporter: ${_shortReportId(reporterId)}", maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, height: 1.4)),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      IconButton(
+                        tooltip: 'View report details',
+                        icon: const Icon(Icons.open_in_new, size: 18, color: Colors.blueGrey),
+                        onPressed: () => _showReportDetails(rep),
+                      ),
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: purpleColor, foregroundColor: Colors.white),
                         onPressed: () => _showUpdateReportStatusDialog(id),
@@ -1176,10 +1288,59 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                       ),
                     ],
                   ),
+                  ),
                 );
               },
             ),
         ],
+      ),
+    );
+  }
+
+  String _formatReportReason(String reason) {
+    final words = reason.replaceAll('_', ' ').replaceAll('-', ' ').trim().split(RegExp(r'\s+'));
+    return words.map((word) => word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1)}').join(' ');
+  }
+
+  String _shortReportId(String value) {
+    if (value.isEmpty) return '—';
+    if (value.length <= 16) return value;
+    return '${value.substring(0, 8)}...${value.substring(value.length - 4)}';
+  }
+
+  void _showReportDetails(Map<String, dynamic> report) {
+    final fields = <String, dynamic>{
+      'Report ID': report['ID'] ?? report['id'] ?? report['_id'],
+      'Reason': report['Reason'] ?? report['reason'],
+      'Description': report['Description'] ?? report['description'],
+      'Status': report['Status'] ?? report['status'],
+      'Reported profile ID': report['ReportedProfileID'] ?? report['reported_profile_id'],
+      'Reporter ID': report['ReporterID'] ?? report['reporter_id'],
+      'Created': report['CreatedAt'] ?? report['created_at'],
+      'Updated': report['UpdatedAt'] ?? report['updated_at'],
+      'Evidence': report['Evidence'] ?? report['evidence'],
+    };
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Report details'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: fields.entries
+                  .where((entry) => entry.value != null && entry.value.toString().trim().isNotEmpty)
+                  .map((entry) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: SelectableText('${entry.key}: ${entry.value}', style: const TextStyle(fontSize: 13)),
+                      ))
+                  .toList(),
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
       ),
     );
   }
@@ -1361,7 +1522,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   ),
                   title: Text(prod['title']?.toString() ?? prod['name']?.toString() ?? 'Product $index',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text("Category: ${prod['category'] ?? 'Marketplace'} • Status: ${prod['status'] ?? 'rejected'}",
+                  subtitle: Text("Category: ${prod['category'] ?? 'Marketplace'} â€¢ Status: ${prod['status'] ?? 'rejected'}",
                       style: const TextStyle(fontSize: 11)),
                 );
               },
