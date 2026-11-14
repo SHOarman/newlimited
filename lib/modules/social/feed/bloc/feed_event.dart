@@ -1,0 +1,105 @@
+abstract class FeedEvent {}
+
+class FeedRequested extends FeedEvent {}
+
+class LoadMoreFeedRequested extends FeedEvent {}
+
+class FeedSearchRequested extends FeedEvent {
+  final String query;
+
+  FeedSearchRequested(this.query);
+}
+
+class FilterChanged extends FeedEvent {
+  final String filter;
+
+  FilterChanged(this.filter);
+}
+
+class PollOptionSelected extends FeedEvent {
+  final String postId;
+  final String pollId;
+  final String optionId;
+
+  PollOptionSelected({
+    required this.postId,
+    required this.pollId,
+    required this.optionId,
+  });
+}
+
+class StoryRequested extends FeedEvent {}
+
+class PostReactionToggled extends FeedEvent {
+  final String postId;
+  final String reaction;
+  final bool isRemoving;
+
+  PostReactionToggled({
+    required this.postId,
+    required this.reaction,
+    this.isRemoving = false,
+  });
+}
+
+class UpdatePostCommentCount extends FeedEvent {
+  final String postId;
+  final int delta;
+  UpdatePostCommentCount(this.postId, this.delta);
+}
+
+class SetPostCommentCount extends FeedEvent {
+  final String postId;
+  final int count;
+  SetPostCommentCount(this.postId, this.count);
+}
+
+class LoadCommentsRequested extends FeedEvent {
+  final String postId;
+  LoadCommentsRequested(this.postId);
+}
+
+class CommentSubmitted extends FeedEvent {
+  final String postId;
+  final String message;
+  CommentSubmitted({required this.postId, required this.message});
+}
+
+class FetchFriendsData extends FeedEvent {}
+
+class SavePostById extends FeedEvent {
+  final String postId;
+  SavePostById(this.postId);
+}
+
+class DeleteStoryRequested extends FeedEvent {
+  final String storyId;
+  DeleteStoryRequested(this.storyId);
+}
+
+class CommentCountIncremented extends FeedEvent {
+  final String postId;
+  CommentCountIncremented(this.postId);
+}
+
+class CommentCountDecremented extends FeedEvent {
+  final String postId;
+  CommentCountDecremented(this.postId);
+}
+
+class FollowUserRequested extends FeedEvent {
+  final String userId;
+  FollowUserRequested(this.userId);
+}
+
+class UnfollowUserRequested extends FeedEvent {
+  final String userId;
+  UnfollowUserRequested(this.userId);
+}
+
+class SharePostInternalEvent extends FeedEvent {
+  final String postId;
+  final String caption;
+  final String visibility;
+  SharePostInternalEvent(this.postId, this.caption, this.visibility);
+}

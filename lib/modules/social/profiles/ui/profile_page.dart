@@ -1,0 +1,1241 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fluttertoast/fluttertoast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/core/utils/time_ago.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
+import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_web_widgets.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_tabs_widgets.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_header.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_actions.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_highlights.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
+import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_album_tab.dart';
+import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
+
+import '../../../../shared/widgets/app_shell_view.dart';
+
+class ProfilePage extends StatelessWidget {
+  final String userId;
+  const ProfilePage({super.key, this.userId = ""});
+
+  static const Color primaryColor = Color(0xfff50083);
+  static const Color pageBackgroundColor = Color(0xFFFAFAFA);
+  static const Color headerBackgroundColor = Color(0xFFE0E0E0);
+  static const Color primaryTextColor = Colors.black87;
+  static const Color secondaryTextColor = Colors.black54;
+  static const Color iconColor = Colors.black54;
+  static const Color verifiedBadgeColor = Colors.blue;
+
+  String? get _currentUserId => getIt<AuthLocalDataSource>().getUserIdSync();
+
+  void _fetchInitialData(ProfileBloc bloc) async {
+    try {
+      final currentUserId = await getIt<AuthLocalDataSource>().getUserId();
+      final isOwn = userId.isEmpty || userId == currentUserId;
+      if (isOwn) {
+        bloc.add(FetchProfileData());
+      } else {
+        bloc.add(FetchProfileDataById(userId));
+      }
+    } catch (e) {
+      if (userId.isNotEmpty) {
+        bloc.add(FetchProfileDataById(userId));
+      } else {
+        bloc.add(FetchProfileData());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 8,
+      child: BlocProvider(
+        create: (context) {
+          final bloc = ProfileBloc(getIt());
+          _fetchInitialData(bloc);
+          return bloc;
+        },
+        child: Scaffold(
+          backgroundColor: pageBackgroundColor,
+          body: BlocBuilder<ProfileBloc, ProfileState>(
+            builder: (context, state) {
+              if (state is ProfileLoading) {
+                return const Center(
+                  child: CircularProgressIndicator(color: primaryColor),
+                );
+              }
+              if (state is ProfileError) {
+                return Center(child: Text(state.message));
+              }
+              if (state is ProfileLoaded) {
+                if (MediaQuery.of(context).size.width > 900) {
+                  return _buildWebBody(context, state);
+                }
+                return _buildBody(context, state);
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWebBody(BuildContext context, ProfileLoaded state) {
+    final user = state.user;
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: _WebShellWithLoggedInUser(
+        viewedUser: user,
+        child: Container(
+          color: const Color(0xFFFAFAFA),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ProfileWebCoverAndHeader(
+                          user: user, 
+                          primaryColor: primaryColor,
+                          userId: userId,
+                          currentUserId: _currentUserId,
+                          state: state,
+                        ),
+                        const SizedBox(height: 20),
+                        ProfileWebHighlights(
+                          userId: userId,
+                          currentUserId: _currentUserId,
+                          state: state,
+                          user: user,
+                          primaryColor: primaryColor,
+                        ),
+                        const SizedBox(height: 20),
+                        _buildWebTabBar(context),
+                        const SizedBox(height: 20),
+                        AnimatedBuilder(
+                          animation: DefaultTabController.of(context),
+                          builder: (context, _) {
+                            return _buildWebSelectedTabContent(context, state);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 24),
+                  SizedBox(
+                    width: 320,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ProfileWebAboutCard(user: user, primaryColor: primaryColor),
+                        const SizedBox(height: 20),
+                        ProfileWebConnectionsCard(
+                          state: state,
+                          primaryColor: primaryColor,
+                          onViewAll: () {
+                            DefaultTabController.of(context).animateTo(6);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWebTabBar(BuildContext context) {
+    final List<Map<String, dynamic>> tabs = [
+      {'title': 'Post', 'icon': Icons.timeline},
+      {'title': 'About', 'icon': Icons.person_outline},
+      {'title': 'Photo', 'icon': Icons.image_outlined},
+      {'title': 'Clip', 'icon': Icons.videocam_outlined},
+      {'title': 'Album', 'icon': Icons.photo_album_outlined},
+      {'title': 'Saved', 'icon': Icons.bookmark_border},
+      {'title': 'Connections', 'icon': Icons.people_outline},
+      {'title': 'Job', 'icon': Icons.work_outline},
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      child: TabBar(
+        isScrollable: true,
+        labelColor: primaryColor,
+        unselectedLabelColor: Colors.grey[600],
+        indicatorColor: primaryColor,
+        indicatorWeight: 3.0,
+        indicatorPadding: const EdgeInsets.symmetric(horizontal: 8),
+        tabs: tabs.map((tab) {
+          return Tab(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(tab['icon'], size: 18),
+                const SizedBox(width: 8),
+                Text(tab['title'], style: const TextStyle(fontWeight: FontWeight.w600)),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildWebSelectedTabContent(BuildContext context, ProfileLoaded state) {
+    final user = state.user;
+    final tabIndex = DefaultTabController.of(context).index;
+
+    Widget child;
+    switch (tabIndex) {
+      case 0:
+        child = _buildActivityTab(user, state);
+        break;
+      case 1:
+        child = ProfileDetailedAboutTab(user: user, physics: const NeverScrollableScrollPhysics());
+        break;
+      case 2:
+        child = _buildMediaGridTab(state, "image");
+        break;
+      case 3:
+        child = _buildMediaGridTab(state, "video");
+        break;
+      case 4:
+        child = _buildAlbumTab(user);
+        break;
+      case 5:
+        child = _buildSavedTab(user);
+        break;
+      case 6:
+        child = ProfileFriendsTab(user: user, state: state, physics: const NeverScrollableScrollPhysics(), shrinkWrap: true);
+        break;
+      case 7:
+        child = _buildJobsTab();
+        break;
+      default:
+        child = _buildActivityTab(user, state);
+    }
+
+    return Container(
+      key: ValueKey<int>(tabIndex),
+      child: child,
+    );
+  }
+
+  void _showReportDialog(BuildContext context, String reportedUserId) {
+    final reasonController = TextEditingController();
+    final descriptionController = TextEditingController();
+    bool isSubmitting = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (bottomSheetContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+                top: 20,
+                left: 20,
+                right: 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Report Profile',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(bottomSheetContext),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  const Text('Reason', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: reasonController,
+                    decoration: InputDecoration(
+                      hintText: 'Enter reason...',
+                      hintStyle: TextStyle(color: Colors.grey[400]),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Description', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: descriptionController,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      hintText: 'Provide more details...',
+                      hintStyle: TextStyle(color: Colors.grey[400]),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: isSubmitting
+                          ? null
+                          : () async {
+                              if (reasonController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Please provide a reason')),
+                                );
+                                return;
+                              }
+                              if (descriptionController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Please provide a description')),
+                                );
+                                return;
+                              }
+                              setState(() {
+                                isSubmitting = true;
+                              });
+                              try {
+                                final repo = getIt<ProfileRepository>();
+                                await repo.reportUser(
+                                  reportedProfileId: reportedUserId,
+                                  reason: reasonController.text.trim(),
+                                  description: descriptionController.text.trim(),
+                                );
+                                if (bottomSheetContext.mounted) {
+                                  Navigator.pop(bottomSheetContext);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Report submitted successfully')),
+                                  );
+                                }
+                              } catch (e) {
+                                if (bottomSheetContext.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Failed to submit report. Please try again.')),
+                                  );
+                                }
+                              } finally {
+                                if (bottomSheetContext.mounted) {
+                                  setState(() {
+                                    isSubmitting = false;
+                                  });
+                                }
+                              }
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xfff50083),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 0,
+                      ),
+                      child: isSubmitting
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                          : const Text(
+                              'Submit',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildBody(BuildContext context, ProfileLoaded state) {
+    final user = state.user;
+    const double avatarRadius = 60.0;
+
+    return NestedScrollView(
+      headerSliverBuilder: (context, innerBoxIsScrolled) {
+        return [
+          SliverToBoxAdapter(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                GestureDetector(
+                  onTap: () {
+                    if (user.coverPhoto.isNotEmpty) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => FullScreenImageViewer(
+                            imageUrl: user.coverPhoto,
+                            title: "Cover Photo",
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  child: Container(
+                    height: 170.0,
+                    color: Colors.grey[300],
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (user.coverPhoto.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: user.coverPhoto,
+                            fit: BoxFit.cover,
+                            placeholder: (context, url) => const Center(
+                              child: CircularProgressIndicator(color: Colors.white),
+                            ),
+                            errorWidget: (context, url, error) => const Center(
+                              child: Icon(Icons.broken_image, color: Colors.grey),
+                            ),
+                          ),
+                        Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.black.withValues(alpha: 0.4), Colors.transparent],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 10,
+                  left: 10,
+                  child: IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new,
+                      color: Colors.white,
+                      size: 25,
+                    ),
+                    onPressed: () => Navigator.maybePop(context),
+                  ),
+                ),
+                if (_currentUserId != user.id)
+                  Positioned(
+                    top: MediaQuery.of(context).padding.top + 10,
+                    right: 10,
+                    child: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert, color: Colors.white, size: 28),
+                      onSelected: (val) {
+                        if (val == 'report') {
+                          _showReportDialog(context, user.id);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'report',
+                          child: Text('Report Profile'),
+                        ),
+                      ],
+                    ),
+                  ),
+                Positioned(
+                  top: 100,
+                  left: 24,
+                  child: GestureDetector(
+                    onTap: () {
+                      if (user.profilePicture.isNotEmpty) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => FullScreenImageViewer(
+                              imageUrl: user.profilePicture,
+                              title: "Profile Picture",
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    child: CircleAvatar(
+                      radius: avatarRadius,
+                      backgroundColor: Colors.white,
+                      child: ClipOval(
+                        child: SizedBox(
+                          width: (avatarRadius - 3) * 2,
+                          height: (avatarRadius - 3) * 2,
+                          child: user.profilePicture.isNotEmpty
+                              ? CachedNetworkImage(
+                                  imageUrl: user.profilePicture,
+                                  fit: BoxFit.cover,
+                                  placeholder: (context, url) => const Center(
+                                    child: CircularProgressIndicator(color: primaryColor),
+                                  ),
+                                  errorWidget: (context, url, error) => Container(
+                                    color: Colors.grey[300],
+                                    child: const Icon(Icons.person, color: Colors.white, size: 40),
+                                  ),
+                                )
+                              : Container(
+                                  color: Colors.grey[300],
+                                  child: const Icon(Icons.person, color: Colors.white, size: 40),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                const SizedBox(height: 55),
+                ProfileHeader(user: user, state: state),
+                ProfileActions(userId: userId, currentUserId: _currentUserId, state: state),
+                const SizedBox(height: 5),
+                ProfileHighlights(userId: userId, currentUserId: _currentUserId, state: state, user: user),
+                if (user.latestReview != null)
+                  _buildReviewPreview(context, user),
+              ],
+            ),
+          ),
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _SliverAppBarDelegate(
+              child: _buildTabBar(context),
+            ),
+          ),
+        ];
+      },
+      body: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: TabBarView(
+          children: [
+            _buildActivityTab(user, state),
+            ProfileDetailedAboutTab(user: user),
+            _buildMediaGridTab(state, "image"),
+            _buildMediaGridTab(state, "video"),
+            _buildAlbumTab(user),
+            _buildSavedTab(user),
+            ProfileFriendsTab(user: user, state: state),
+            _buildJobsTab(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabBar(BuildContext context) {
+    final List<Map<String, dynamic>> tabs = [
+      {'title': 'Post', 'icon': Icons.timeline},
+      {'title': 'About', 'icon': Icons.person_outline},
+      {'title': 'Photo', 'icon': Icons.image_outlined},
+      {'title': 'Clip', 'icon': Icons.videocam_outlined},
+      {'title': 'Album', 'icon': Icons.photo_album_outlined},
+      {'title': 'Saved', 'icon': Icons.bookmark_border},
+      {'title': 'Connections', 'icon': Icons.people_outline},
+      {'title': 'Job', 'icon': Icons.work_outline},
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: Colors.grey[200]!, width: 1.0),
+        ),
+      ),
+      child: TabBar(
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        padding: const EdgeInsets.only(left: 25.0),
+        labelColor: primaryColor,
+        unselectedLabelColor: secondaryTextColor,
+        indicatorColor: primaryColor,
+        indicatorWeight: 2.0,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+        tabs: tabs.map((tab) {
+          return Tab(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(tab['icon'], size: 18),
+                const SizedBox(width: 6),
+                Text(tab['title']),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildSavedTab(ProfileModel user) {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _loadSavedStories(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.all(50.0),
+            child: Center(
+              child: CircularProgressIndicator(color: Color(0xfff50083)),
+            ),
+          );
+        }
+        
+        final savedStories = snapshot.data ?? [];
+        if (savedStories.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+            child: Center(
+              child: Text(
+                "No saved stories.\nYou can save stories from the three-dots menu when viewing a story.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey, fontSize: 14),
+              ),
+            ),
+          );
+        }
+        
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(2),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 3,
+            mainAxisSpacing: 3,
+          ),
+          itemCount: savedStories.length,
+          itemBuilder: (context, index) {
+            final Map<String, dynamic> item = savedStories[index];
+            final mediaUrl = item['media_url'] as String? ?? '';
+            final type = item['type'] as String? ?? 'text';
+            final textMetadata = item['text_metadata'] as String? ?? '';
+            
+            return GestureDetector(
+              onTap: () {
+                final story = StoryModel(
+                  id: item['id'] ?? '',
+                  type: type,
+                  mediaUrl: mediaUrl,
+                  textMetadata: textMetadata,
+                  thumbnailUrl: item['thumbnail_url'] ?? '',
+                  isViewed: item['is_viewed'] ?? true,
+                  allowComments: item['allow_comments'] ?? true,
+                  allowReactions: item['allow_reactions'] ?? true,
+                  hasReacted: item['has_reacted'] ?? false,
+                  reactionType: item['reaction_type'],
+                  totalComments: item['total_comments'] ?? 0,
+                  totalReactions: item['total_reactions'] ?? 0,
+                  totalViews: item['total_views'] ?? 0,
+                  videoDuration: item['video_duration'] ?? 0,
+                  createdAt: DateTime.parse(item['created_at']),
+                  expiredAt: DateTime.parse(item['expired_at']),
+                );
+                
+                final group = UserStoryGroup(
+                  user: StoryUser(
+                    id: user.id,
+                    username: item['username'] ?? user.username,
+                    fullName: item['full_name'] ?? user.fullName,
+                    avatarUrl: item['avatar_url'] ?? user.profilePicture,
+                  ),
+                  latestStory: Story(
+                    id: story.id,
+                    isViewed: story.isViewed,
+                    thumbnailUrl: story.thumbnailUrl,
+                    type: story.type,
+                  ),
+                );
+                
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => StoryPlayerPage(
+                      stories: [story],
+                      group: group,
+                      isHighlight: true,
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                color: Colors.grey[200],
+                child: type == 'text'
+                    ? Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF833ab4), Color(0xFFfd1d1d), Color(0xFFfcb045)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          textMetadata,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : mediaUrl.isNotEmpty
+                        ? Image.network(
+                            mediaUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Center(
+                              child: Icon(Icons.broken_image, color: Colors.grey),
+                            ),
+                          )
+                        : const Center(
+                            child: Icon(Icons.image, color: Colors.grey),
+                          ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _loadSavedStories() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final List<String> list = prefs.getStringList('saved_stories') ?? [];
+      return list.map((item) => jsonDecode(item) as Map<String, dynamic>).toList();
+    } catch (e) {
+      print("Error loading saved stories: $e");
+      return [];
+    }
+  }
+
+  Widget _buildMediaGridTab(ProfileState state, String type) {
+    if (state is! ProfileLoaded) return const SizedBox.shrink();
+
+    if (state.isMediaLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(50.0),
+        child: Center(
+          child: CircularProgressIndicator(color: Color(0xfff50083)),
+        ),
+      );
+    }
+
+    final allPosts = state.userPosts?.whereType<PostModel>().toList() ?? [];
+    final List<PostModel> posts = allPosts.where((post) {
+      if (post.audienceType.toLowerCase() == 'group' || GroupPostsStorage.isGroupPostSync(post.id)) {
+        return false;
+      }
+      if (post.media.isEmpty) return false;
+      final mediaType = post.media.first.mediaType;
+      if (type == "image") {
+        return post.type == "image" || mediaType == "image" || post.media.first.url.endsWith(".png") || post.media.first.url.endsWith(".jpg") || post.media.first.url.endsWith(".jpeg");
+      } else if (type == "video") {
+        return post.type == "video" || mediaType == "video";
+      }
+      return false;
+    }).toList();
+
+    if (posts.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(40.0),
+        child: Center(child: Text("No ${type}s found")),
+      );
+    }
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(2),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 2,
+        mainAxisSpacing: 2,
+      ),
+      itemCount: posts.length,
+      itemBuilder: (context, index) {
+        final post = posts[index];
+
+        final String? displayUrl = (type == "video")
+            ? (post.media.first.url)
+            : post.media.firstOrNull?.url;
+
+        return GestureDetector(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => PostDetailsPage(post: post)),
+            );
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (displayUrl != null)
+                CachedNetworkImage(
+                  imageUrl: displayUrl,
+                  fit: BoxFit.cover,
+                  placeholder: (context, url) =>
+                      Container(color: Colors.grey[200]),
+                  errorWidget: (context, url, error) => Container(
+                    color: Colors.grey[300],
+                    child: const Icon(Icons.videocam, color: Colors.white),
+                  ),
+                )
+              else
+                Container(
+                  color: Colors.black12,
+                  child: const Icon(Icons.image_not_supported),
+                ),
+
+              if (type == "video")
+                Positioned(
+                  top: 5,
+                  right: 5,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildActivityTab(ProfileModel user, ProfileState state) {
+    if (state is! ProfileLoaded ||
+        state.userPosts == null ||
+        state.userPosts!.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: Text("No posts yet")),
+      );
+    }
+
+    final List<PostModel> validPosts = state.userPosts!
+        .whereType<PostModel>()
+        .where((p) =>
+            (p.user?.id == user.id || p.userId == user.id) &&
+            p.audienceType.toLowerCase() != 'group' &&
+            !GroupPostsStorage.isGroupPostSync(p.id))
+        .toList();
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 5, bottom: 20),
+      itemCount: validPosts.length,
+      itemBuilder: (context, index) {
+        return _buildEnhancedFeedCard(context, validPosts[index], primaryColor);
+      },
+    );
+  }
+
+  Widget _buildEnhancedFeedCard(
+    BuildContext context,
+    PostModel post,
+    Color color,
+  ) {
+    final user = post.user ?? UserModel(
+      id: post.userId,
+      username: '',
+      fullName: '',
+    );
+    final List hashtags = post.hashtags;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => ProfilePage(userId: user.id),
+                  ),
+                );
+              },
+              leading: CircleAvatar(
+                backgroundImage: user.profilePicture.isNotEmpty
+                    ? NetworkImage(user.profilePicture)
+                    : null,
+                child: user.profilePicture.isEmpty
+                    ? const Icon(Icons.person, size: 30, color: Colors.grey)
+                    : null,
+              ),
+              title: Text(
+                user.fullName,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                (user.username.isNotEmpty)
+                    ? "@${user.username} • ${timeAgo(post.createdAt ?? DateTime.now())}"
+                    : timeAgo(post.createdAt ?? DateTime.now()),
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.more_horiz),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
+                    text: TextSpan(
+                      style: const TextStyle(color: Colors.black),
+                      children: [
+                        TextSpan(
+                          text: "${user.fullName} ",
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        TextSpan(text: post.caption),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: hashtags
+                        .map(
+                          (h) => Text(
+                            "#${h.name}",
+                            style: TextStyle(
+                              color: color,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ),
+            ),
+            PostContentSelector(post: post),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
+              child: Row(
+                children: [
+                  _actionIcon(
+                    "assets/icons/newcomment.png",
+                    post.totalCommentCount.toString(),
+                    "comment",
+                  ),
+                  const SizedBox(width: 25),
+                  _actionIcon(
+                    "assets/icons/newview.png",
+                    post.totalViewCount.toString(),
+                    "view",
+                  ),
+                  const SizedBox(width: 25),
+                  _actionIcon(
+                    "assets/icons/newshear.png",
+                    post.totalShareCount.toString(),
+                    "share",
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _actionIcon(String assetPath, String count, String action) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: () {
+            switch (action) {
+              case "comment":
+                Fluttertoast.showToast(msg: 'Comment action triggered');
+                break;
+              case "share":
+                Fluttertoast.showToast(msg: 'Share action triggered');
+                break;
+              case "view":
+                Fluttertoast.showToast(msg: 'View action triggered');
+                break;
+              default:
+                Fluttertoast.showToast(msg: 'Unknown action');
+            }
+          },
+          child: ImageIcon(
+            AssetImage(assetPath),
+            color: const Color(0xfff50083),
+            size: 22,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          count,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+            color: Colors.grey[700],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReviewPreview(BuildContext context, ProfileModel user) {
+    final review = user.latestReview!;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey[300]!),
+        ),
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Review',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ProfileReviewsPage(user: user),
+                      ),
+                    );
+                  },
+                  child: const Text(
+                    'See All',
+                    style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: Colors.grey[200],
+                  radius: 14,
+                  backgroundImage: review.author.profilePicture.isNotEmpty 
+                      ? NetworkImage(review.author.profilePicture) : null,
+                  child: review.author.profilePicture.isEmpty 
+                      ? const Icon(Icons.person, color: Colors.grey, size: 16) : null,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    review.author.fullName,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Row(
+                  children: List.generate(5, (index) {
+                    return Icon(
+                      index < review.rating ? Icons.star : Icons.star_border,
+                      color: Colors.amber,
+                      size: 14,
+                    );
+                  }),
+                )
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              review.reviewText,
+              style: const TextStyle(color: Colors.black87, fontSize: 13),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildJobsTab() {
+    return const Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.work_off_outlined, size: 50, color: Colors.grey),
+          SizedBox(height: 10),
+          Text("No active job listings", style: TextStyle(color: Colors.grey)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAlbumTab(ProfileModel user, {ScrollPhysics? physics}) {
+    final currentUserId = getIt<AuthLocalDataSource>().getUserIdSync();
+    final isOwn = currentUserId == user.id;
+    return ProfileAlbumTab(
+      userId: user.id,
+      isOwnProfile: isOwn,
+      physics: physics,
+    );
+  }
+}
+
+class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
+  final Widget child;
+
+  _SliverAppBarDelegate({required this.child});
+
+  @override
+  double get minExtent => 48.0;
+  @override
+  double get maxExtent => 48.0;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      color: Colors.white,
+      child: child,
+    );
+  }
+
+  @override
+  bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
+    return false;
+  }
+}
+
+class _WebShellWithLoggedInUser extends StatefulWidget {
+  final ProfileModel viewedUser;
+  final Widget child;
+
+  const _WebShellWithLoggedInUser({required this.viewedUser, required this.child});
+
+  @override
+  State<_WebShellWithLoggedInUser> createState() => _WebShellWithLoggedInUserState();
+}
+
+class _WebShellWithLoggedInUserState extends State<_WebShellWithLoggedInUser> {
+  Future<ProfileModel?>? _loggedInUserFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loggedInUserFuture = getIt<ProfileRepository>().getProfileData();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ProfileModel?>(
+      future: _loggedInUserFuture,
+      builder: (context, snapshot) {
+        final loggedInUser = snapshot.data ?? widget.viewedUser;
+        return Row(
+         crossAxisAlignment: CrossAxisAlignment.start,
+         children: [
+          ProfileWebSidebar(user: loggedInUser, primaryColor: ProfilePage.primaryColor),
+          const VerticalDivider(width: 1, color: Color(0xFFE5E7EB)),
+          Expanded(
+            child: Column(
+              children: [
+                ProfileWebTopBar(
+                  user: loggedInUser,
+                  primaryColor: ProfilePage.primaryColor,
+                  onHomePressed: () {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => AppShellView()),
+                      (route) => false,
+                    );
+                  },
+                ),
+                const Divider(height: 1, color: Color(0xFFE5E7EB)),
+                Expanded(
+                  child: widget.child,
+                ),
+              ],
+            ),
+          ),
+        ]);
+      }
+    );
+  }
+}

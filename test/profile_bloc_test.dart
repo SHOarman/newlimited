@@ -1,0 +1,156 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
+import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
+import 'package:limlit_new/modules/social/stories/highlight/data/model/story_highlight.dart';
+
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
+import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
+
+class MockProfileRepository implements ProfileRepository {
+  bool throwError = false;
+
+  @override
+  Future<ProfileModel?> getProfileData() async {
+    if (throwError) throw Exception("Failed to fetch profile");
+    return ProfileModel.fromJson({
+      "id": "123",
+      "full_name": "Test User",
+      "username": "testuser",
+    });
+  }
+
+  @override
+  Future<ProfileModel?> getProfileDataById(String userId) async {
+    return getProfileData();
+  }
+
+  @override
+  Future<List<PostModel>?> getUserFeeds(String userId) async => [];
+
+  @override
+  Future<List<StoryModel?>> getUserStories(String userId) async => [];
+
+  @override
+  Future<List<Friend>?> getFriends() async => [];
+
+  @override
+  Future<List<HighlightData>> getHighlights(String userId) async => [];
+
+  @override
+  Future<List<StoryHighlight>> fetchHighlightDetails(String id) async => [];
+
+  @override
+  Future<Object?> editProfile({
+    String? fullName,
+    String? username,
+    String? bio,
+    String? about,
+    String? city,
+    String? country,
+    String? gender,
+    String? relationshipStatus,
+    bool? isProfileLocked,
+    DateTime? dob,
+    dynamic profilePicture,
+    dynamic coverPhoto,
+    String? email,
+    String? phone,
+  }) async => true;
+
+  @override
+  Future<dynamic> remAccount() async => true;
+
+  @override
+  Future<dynamic> getProfilePosts({required String userId, required String tabType}) async => null;
+
+  @override
+  Future<dynamic> recordProfileView(String profileId, {required bool isGuest}) async => true;
+
+  @override
+  Future<dynamic> getReviews({
+    required String entityId,
+    int page = 1,
+    int limit = 10,
+    String? sort,
+  }) async => null;
+
+  @override
+  Future<dynamic> submitReview({
+    required String entityId,
+    required int rating,
+    required String reviewText,
+  }) async {
+    return {"data": {}};
+  }
+
+  @override
+  Future<dynamic> likeReview(String reviewId) async {
+    return {"data": {}};
+  }
+
+  @override
+  Future<dynamic> deleteReview(String reviewId) async {
+    return {"data": {}};
+  }
+
+  @override
+  Future<dynamic> reportUser({
+    required String reportedProfileId,
+    required String reason,
+    required String description,
+  }) async {
+    return {"data": {}};
+  }
+}
+
+
+void main() {
+  group('ProfileBloc Logic & Fetch Diagnosis Test', () {
+    late ProfileBloc profileBloc;
+    late MockProfileRepository mockRepository;
+
+    setUp(() {
+      mockRepository = MockProfileRepository();
+      profileBloc = ProfileBloc(mockRepository);
+    });
+
+    tearDown(() {
+      profileBloc.close();
+    });
+
+    test('Initial state MUST be ProfileInitial before calling FetchProfileData', () {
+      expect(profileBloc.state, isA<ProfileInitial>());
+    });
+
+    test('Correctly transitions when FetchProfileData is invoked', () async {
+      final expectedResponse = [
+        isA<ProfileLoading>(),
+        isA<ProfileLoaded>(),
+      ];
+
+      expectLater(profileBloc.stream, emitsInOrder(expectedResponse));
+
+      // Trigger the missing event
+      profileBloc.add(FetchProfileData());
+    });
+
+    test('Transitions into ProfileError on fetch failure', () async {
+      mockRepository.throwError = true;
+
+      final expectedResponse = [
+        isA<ProfileLoading>(),
+        isA<ProfileError>(),
+      ];
+
+      expectLater(profileBloc.stream, emitsInOrder(expectedResponse));
+
+      profileBloc.add(FetchProfileData());
+    });
+  });
+}

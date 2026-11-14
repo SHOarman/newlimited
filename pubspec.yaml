@@ -1,0 +1,62 @@
+#https://fahimsarker0805-9096535:
+#  postman:
+#    co/workspace/Fahim-Sarker's-Workspace~545e6f3d-ae14-4c78-826c-7187e4289867/request/50757421-b6667cd7-d62d-4f26-a573-20ddd4a60958?live=pqy4hqat4a:
+name: limlit_new
+description: "A new Flutter project."
+publish_to: 'none'
+
+version: 1.0.0+5
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  shared_preferences: ^2.5.4
+  bloc: ^9.1.0
+  flutter_bloc: ^9.1.1
+  get: ^4.6.6
+  get_it: ^9.2.0
+  flutter_secure_storage: ^10.0.0
+  http: ^1.6.0
+  fluttertoast: ^9.0.0
+  video_player: ^2.10.1
+  image_picker: ^1.2.1
+  cached_network_image: ^3.4.1
+  audioplayers: ^6.6.0
+  intl: ^0.20.2
+  google_fonts: ^6.2.1
+  flutter_svg: ^2.3.0
+  firebase_crashlytics: ^5.2.6
+  firebase_core: ^4.12.1
+  pointer_interceptor: ^0.10.1+2
+
+  http_parser: any
+  visibility_detector: ^0.4.0+2
+  flutter_image_compress: ^2.5.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^5.0.0
+  device_preview: ^1.3.1
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

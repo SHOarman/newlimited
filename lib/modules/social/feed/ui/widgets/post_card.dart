@@ -1,0 +1,887 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fluttertoast/fluttertoast.dart';
+import 'package:intl/intl.dart';
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/utils/base_bloc.dart';
+import 'package:limlit_new/core/utils/deferred_widget.dart';
+import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart' deferred as comments;
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
+
+import '../../../profiles/ui/profile_page.dart';
+
+class PostCard extends StatelessWidget {
+  final PostModel post;
+  final Color primaryColor;
+  final FeedState state;
+
+  const PostCard({
+    super.key,
+    required this.post,
+    required this.primaryColor,
+    required this.state,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final user = post.user!;
+    final bool isWeb = MediaQuery.of(context).size.width > 600;
+
+    return Container(
+      margin: EdgeInsets.symmetric(
+        horizontal: isWeb ? 16 : 0,
+        vertical: isWeb ? 8 : 4,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: isWeb ? BorderRadius.circular(12) : BorderRadius.zero,
+        border: isWeb
+            ? Border.all(
+                color: const Color(0xFFE5E7EB),
+                width: 1,
+              )
+            : Border(
+                bottom: BorderSide(
+                  color: Colors.grey[200]!,
+                  width: 1,
+                ),
+              ),
+        boxShadow: isWeb
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.025),
+                  blurRadius: 8,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: const Color(0xFFFFF5F8),
+        borderRadius: isWeb ? BorderRadius.circular(12) : BorderRadius.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
+              onTap: () {
+                FeedMediaView.pauseAll();
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
+                );
+              },
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.grey,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: user.profilePicture.isNotEmpty
+                        ? Image.network(
+                            user.profilePicture,
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return const Center(
+                                child: SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xfff50083),
+                                  ),
+                                ),
+                              );
+                            },
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.person, color: Colors.white),
+                          )
+                        : const Icon(Icons.person, color: Colors.white),
+                  ),
+                  title: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          user.fullName,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      if (user.isVerified) const SizedBox(width: 4),
+                      if (user.isVerified)
+                        const Icon(Icons.verified, color: Colors.blue, size: 16),
+                      _buildInlineFollowButton(context, user, (state as FeedLoaded).userId ?? ''),
+                    ],
+                  ),
+                  subtitle: Text(
+                    post.createdAt != null
+                        ? DateFormat('MMM dd, yyyy, hh:mm a').format(post.createdAt!.toLocal())
+                        : '',
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: TextStyle(color: Colors.grey[600], fontSize: 10),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.more_vert, color: Colors.black87),
+                        onPressed: () => _showPostOptions(context, post, state),
+                      ),
+                    ],
+                  ),
+                ),
+
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 5,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (post.caption.isNotEmpty)
+                          Text(
+                            post.caption,
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              fontSize: 15,
+                            ),
+                          ),
+                        if (post.hashtags.isNotEmpty) const SizedBox(height: 4),
+                        if (post.hashtags.isNotEmpty)
+                          Wrap(
+                            spacing: 4,
+                            children: post.hashtags
+                                .map(
+                                  (h) => Text(
+                                    "#${h.name}",
+                                    style: const TextStyle(
+                                      color: Color(0xFFE0316E),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (post.type == 'share' && post.sharedPost != null)
+                    _buildNestedSharedPost(context, post.sharedPost!)
+                  else
+                    PostContentSelector(post: post),
+                ],
+              ),
+
+              // Actions Row
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16.0,
+                  vertical: 4.0,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    PostReactionButton(
+                      post: post,
+                      textColor: Colors.black,
+                    ),
+                    _buildActionItem(
+                      imagePath: 'assets/icons/newcomment.png',
+                      count: post.totalCommentCount.toString(),
+                      textColor: Colors.black,
+                      onTap: () {
+                        print("💬 Total Comments on this post: ${post.totalCommentCount}");
+                        final parentContext = context;
+                        showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (context) => DeferredWidget(
+                            loader: comments.loadLibrary,
+                            builder: () => BlocProvider(
+                              create: (context) => CommentInteractionBloc(getIt()),
+                              child: comments.CommentBottomSheet(
+                                postId: post.id,
+                                onCommentAdded: () {
+                                  parentContext.read<FeedBloc>().add(
+                                    CommentCountIncremented(post.id),
+                                  );
+                                },
+                                onTotalCommentsFetched: (totalCount) {
+                                  parentContext.read<FeedBloc>().add(
+                                    SetPostCommentCount(post.id, totalCount),
+                                  );
+                                },
+                                onCommentDeleted: () {
+                                  parentContext.read<FeedBloc>().add(
+                                    CommentCountDecremented(post.id),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildActionItem(
+                      imagePath: 'assets/icons/newview.png',
+                      count: post.totalViewCount.toInt().toString(),
+                      textColor: Colors.black,
+                      onTap: () {},
+                    ),
+                    _buildActionItem(
+                      imagePath: 'assets/icons/newshear.png',
+                      count: post.totalShareCount.toString(),
+                      textColor: Colors.black,
+                      onTap: () {
+                        context.read<FeedBloc>().add(FetchFriendsData());
+                        _showShareSheet(context, post.id);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+    );
+  }
+
+  Widget _buildInlineFollowButton(BuildContext context, UserModel user, String currentUserId) {
+    if (user.id == currentUserId) {
+      return const SizedBox.shrink();
+    }
+
+    String buttonText = 'Follow';
+    if (user.isFollowing) {
+      buttonText = 'Following';
+    } else if (user.isFollowedBy && !user.isFollowing) {
+      buttonText = 'Follow Back';
+    } else if (user.followRequested) {
+      buttonText = 'Requested';
+    } else {
+      buttonText = 'Follow';
+    }
+
+    return GestureDetector(
+      onTap: () {
+        final bloc = context.read<FeedBloc>();
+        if (user.isFollowing) {
+          bloc.add(UnfollowUserRequested(user.id));
+        } else if (user.followRequested) {
+          bloc.add(UnfollowUserRequested(user.id));
+        } else {
+          bloc.add(FollowUserRequested(user.id));
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4.0),
+        child: Text(
+          " • $buttonText",
+          style: TextStyle(
+            color: primaryColor,
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showPostOptions(BuildContext context, PostModel post, FeedState state) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: const EdgeInsets.only(top: 12, bottom: 20),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Handle Bar
+            Container(
+              height: 4,
+              width: 40,
+              margin: const EdgeInsets.only(bottom: 15),
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+
+            // 🚩 Report (Destructive Action)
+            _optionTile(
+              Icons.info_outline,
+              "Report",
+              isDestructive: true,
+              onTap: () {
+                Navigator.pop(sheetContext); // Close the menu
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ReportUserPage(
+                      reportedProfileId: state is FeedLoaded
+                          ? state.userId!
+                          : "",
+                      accessToken: "", // Get this from your Auth/Feed state
+                    ),
+                  ),
+                );
+              },
+            ),
+
+            // 👤 Unfollow
+            _optionTile(
+              Icons.person_remove_outlined,
+              "Unfollow",
+              onTap: () {
+                Navigator.pop(sheetContext);
+                // context.read<FeedBloc>().add(UnfollowUser(post.user.id));
+              },
+            ),
+
+            // 🔗 Copy Link
+            _optionTile(
+              Icons.link,
+              "Copy link",
+              onTap: () {
+                Navigator.pop(sheetContext);
+                Fluttertoast.showToast(msg: "Link copied to clipboard");
+              },
+            ),
+
+            // 📤 Share to...
+            _optionTile(
+              Icons.share_outlined,
+              "Share to...",
+              onTap: () {
+                Navigator.pop(context);
+                // Handle system share
+              },
+            ),
+
+            // 👁️ Not Interested
+            _optionTile(
+              Icons.visibility_off_outlined,
+              "Not interested",
+              onTap: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _optionTile(
+    IconData icon,
+    String label, {
+    bool isDestructive = false,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: isDestructive ? Colors.red : Colors.black87),
+      title: Text(
+        label,
+        style: TextStyle(
+          color: isDestructive ? Colors.red : Colors.black87,
+          fontWeight: isDestructive ? FontWeight.bold : FontWeight.normal,
+        ),
+      ),
+      onTap: onTap,
+    );
+  }
+
+  void _showShareSheet(BuildContext context, String postId) {
+    FeedBloc? feedBloc;
+    try {
+      feedBloc = context.read<FeedBloc>();
+    } catch (_) {}
+
+    Widget sheetChild = BlocBuilder<FeedBloc, FeedState>(
+      builder: (context, state) {
+        return Container(
+          height: MediaQuery.of(context).size.height * 0.7,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            children: [
+              // Handle Bar
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                height: 4,
+                width: 40,
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+
+              const Text(
+                "Share Post",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+
+              // Search Bar
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[200],
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const TextField(
+                    decoration: InputDecoration(
+                      icon: Icon(Icons.search, color: Colors.grey),
+                      hintText: "Search friends...",
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+              ),
+
+              // Quick Actions
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _shareActionIcon(Icons.feed_outlined, "Feed", () {
+                      Navigator.pop(context); // close bottom sheet
+                      _showShareComposerBottomSheet(context, feedBloc!, state, postId);
+                    }),
+                    _shareActionIcon(Icons.link, "Copy link", () {
+                      Fluttertoast.showToast(msg: "Link copied!");
+                    }),
+                    _shareActionIcon(Icons.share, "External", () {
+                      // Logic for system share
+                    }),
+                    _shareActionIcon(Icons.add_box_outlined, "Story", () {
+                      // Logic for add to story
+                    }),
+                  ],
+                ),
+              ),
+              const Divider(),
+
+              // Friend List Logic
+              Expanded(child: _buildFriendShareList(context, state, postId)),
+            ],
+          ),
+        );
+      },
+    );
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => (feedBloc != null)
+          ? BlocProvider<FeedBloc>.value(
+              value: feedBloc,
+              child: sheetChild,
+            )
+          : sheetChild,
+    );
+  }
+
+  Widget _shareActionIcon(IconData icon, String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.grey[300]!),
+            ),
+            child: Icon(icon, size: 24),
+          ),
+          const SizedBox(height: 8),
+          Text(label, style: const TextStyle(fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFriendShareList(
+    BuildContext context,
+    FeedState state,
+    String postId,
+  ) {
+    if (state is FeedLoaded) {
+      final friends = state.friends;
+      return ListView.builder(
+        itemCount: friends.length,
+        itemBuilder: (context, index) {
+          final friend = friends[index];
+          return ListTile(
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.grey,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: friend.avatarUrl.isNotEmpty
+                  ? Image.network(
+                      friend.avatarUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.person, color: Colors.white),
+                    )
+                  : const Icon(Icons.person, color: Colors.white),
+            ),
+            title: Text(friend.name),
+            subtitle: Text("@${friend.username}"),
+            trailing: ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Fluttertoast.showToast(msg: "Sent to ${friend.name}");
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xfff50083),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text("Send", style: TextStyle(color: Colors.white)),
+            ),
+          );
+        },
+      );
+    }
+
+    return const Center(child: CircularProgressIndicator());
+  }
+
+  Widget _buildActionItem({
+    required String imagePath,
+    required String count,
+    required Color textColor,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              imagePath,
+              width: 24,
+              height: 24,
+              color: const Color(0xfff50083),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              count,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: textColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNestedSharedPost(BuildContext context, PostModel innerPost) {
+    return Container(
+      margin: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey[300]!),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            onTap: () {
+              if (innerPost.user != null) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
+                );
+              }
+            },
+            leading: CircleAvatar(
+              backgroundColor: Colors.grey[200],
+              backgroundImage: innerPost.user?.profilePicture.isNotEmpty == true 
+                  ? NetworkImage(innerPost.user!.profilePicture) 
+                  : null,
+              child: (innerPost.user?.profilePicture.isEmpty ?? true)
+                  ? const Icon(Icons.person, color: Colors.grey) 
+                  : null,
+            ),
+            title: Text(
+              innerPost.user?.fullName ?? '',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+            ),
+            subtitle: Text(
+              innerPost.createdAt != null
+                  ? DateFormat('MMM dd, yyyy').format(innerPost.createdAt!.toLocal())
+                  : '',
+              style: TextStyle(color: Colors.grey[600], fontSize: 10),
+            ),
+          ),
+          if (innerPost.caption.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+              child: Text(
+                innerPost.caption,
+                style: const TextStyle(color: Colors.black87, fontSize: 14),
+              ),
+            ),
+          PostContentSelector(post: innerPost),
+        ],
+      ),
+    );
+  }
+
+  void _showShareComposerBottomSheet(BuildContext context, FeedBloc feedBloc, FeedState currentState, String postId) {
+    if (currentState is! FeedLoaded) return;
+    
+    final userDetails = currentState.userDetails;
+    if (userDetails == null) return;
+    
+    final TextEditingController captionController = TextEditingController();
+    
+    // Visibility options map nicely to icons
+    final List<Map<String, dynamic>> visibilityOptions = [
+      {'label': 'Public', 'value': 'public', 'icon': Icons.public},
+      {'label': 'Friends', 'value': 'friends', 'icon': Icons.group},
+      {'label': 'Private', 'value': 'private', 'icon': Icons.lock},
+    ];
+    
+    String selectedVisibility = 'public';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+            return Container(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Handle
+                      Container(
+                        height: 4,
+                        width: 40,
+                        margin: const EdgeInsets.only(bottom: 15),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[300],
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      
+                      // User Info Row
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Colors.grey[200],
+                            backgroundImage: userDetails.profilePicture.isNotEmpty
+                                ? NetworkImage(userDetails.profilePicture)
+                                : null,
+                            child: userDetails.profilePicture.isEmpty
+                                ? const Icon(Icons.person, color: Colors.grey, size: 28)
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  userDetails.fullName.isNotEmpty ? userDetails.fullName : userDetails.username,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    // Static "Feed" button (mocked)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey[200],
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: const [
+                                          Icon(Icons.feed, size: 16, color: Colors.black54),
+                                          SizedBox(width: 6),
+                                          Text("Feed", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                                          SizedBox(width: 2),
+                                          Icon(Icons.arrow_drop_down, size: 18, color: Colors.black54),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    
+                                    // Visibility Dropdown
+                                    GestureDetector(
+                                      onTap: () {
+                                        showModalBottomSheet(
+                                          context: context,
+                                          backgroundColor: Colors.white,
+                                          builder: (vc) => SafeArea(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: visibilityOptions.map((opt) {
+                                                return ListTile(
+                                                  leading: Icon(opt['icon']),
+                                                  title: Text(opt['label']),
+                                                  onTap: () {
+                                                    setState(() {
+                                                      selectedVisibility = opt['value'];
+                                                    });
+                                                    Navigator.pop(vc);
+                                                  },
+                                                );
+                                              }).toList(),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey[200],
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              visibilityOptions.firstWhere((o) => o['value'] == selectedVisibility)['icon'],
+                                              size: 16,
+                                              color: Colors.black54,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              visibilityOptions.firstWhere((o) => o['value'] == selectedVisibility)['label'],
+                                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                            ),
+                                            const SizedBox(width: 2),
+                                            const Icon(Icons.arrow_drop_down, size: 18, color: Colors.black54),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      
+                      const SizedBox(height: 24),
+                      
+                      // Caption Input
+                      TextField(
+                        controller: captionController,
+                        maxLines: 6,
+                        minLines: 4,
+                        style: const TextStyle(fontSize: 18),
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          hintText: "Say something...",
+                          hintStyle: TextStyle(fontSize: 18, color: Colors.black54),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      
+                      const SizedBox(height: 24),
+                      
+                      // Bottom Actions (Smiley, Tag, Share Button)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.emoji_emotions_outlined, color: Colors.grey),
+                                onPressed: () {},
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.person_add_alt_1_outlined, color: Colors.grey),
+                                onPressed: () {},
+                              ),
+                            ],
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xfff50083),
+                              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            onPressed: () {
+                              final caption = captionController.text.trim();
+                              feedBloc.add(SharePostInternalEvent(postId, caption, selectedVisibility));
+                              Navigator.pop(sheetContext);
+                            },
+                            child: const Text("Share now", style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}

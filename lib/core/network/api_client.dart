@@ -1,0 +1,4454 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as pkg_http;
+import 'package:http_parser/http_parser.dart';
+import 'package:limlit_new/modules/social/moderation/block/data/model/blocked_user.dart';
+import 'package:limlit_new/modules/social/posts/create/data/models/create_post_request.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
+import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
+import 'package:limlit_new/modules/social/connections/friend/data/model/friend_request.dart';
+import 'package:limlit_new/modules/social/connections/friend/data/model/friend_suggestion.dart';
+import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_post_response.dart';
+import 'package:limlit_new/modules/social/sound/data/model/sound_model.dart';
+import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
+
+typedef Response = pkg_http.Response;
+typedef MultipartRequest = pkg_http.MultipartRequest;
+typedef MultipartFile = pkg_http.MultipartFile;
+typedef StreamedResponse = pkg_http.StreamedResponse;
+
+class ApiClient {
+  final String baseUrl;
+  static const String refreshTokenEndpoint = "/auth/user/refresh";
+
+  Future<String?> Function()? getRefreshToken;
+  Future<void> Function(String accessToken, String? refreshToken)?
+      onTokenRefreshed;
+
+  late final AuthenticatedHttpClient http = AuthenticatedHttpClient(this);
+
+  ApiClient(this.baseUrl);
+
+  bool _isTokenExpired(pkg_http.Response response) {
+    if (response.statusCode == 401) {
+      return true;
+    }
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded.containsKey('error')) {
+        final errMsg = decoded['error'].toString().toLowerCase();
+        if (errMsg.contains('token is expired') || errMsg.contains('expired')) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<pkg_http.Response> _executeWithRetry(
+    Future<pkg_http.Response> Function(String token) requestBuilder,
+    String initialToken,
+  ) async {
+    var response = await requestBuilder(initialToken);
+
+    if (_isTokenExpired(response)) {
+      print("⚠️ Token is expired. Attempting automated token refresh...");
+      print("🔍 getRefreshToken callback is null? ${getRefreshToken == null}");
+      final rToken = getRefreshToken != null ? await getRefreshToken!() : null;
+      print("🔍 Retrieved refresh token: '$rToken'");
+      if (rToken == null || rToken.isEmpty) {
+        print("❌ No refresh token found. Aborting refresh.");
+        return response;
+      }
+
+      try {
+        final refreshResponse = await refreshAccessToken(rToken);
+        String? newAccessToken;
+        String? newRefreshToken;
+
+        if (refreshResponse.containsKey('data') &&
+            refreshResponse['data'] != null) {
+          final data = refreshResponse['data'];
+          if (data is Map &&
+              data.containsKey('token') &&
+              data['token'] != null) {
+            newAccessToken = data['token']['access_token']?.toString();
+            newRefreshToken = data['token']['refresh_token']?.toString();
+          } else if (data is Map) {
+            newAccessToken =
+                (data['access_token'] ?? refreshResponse['access_token'])
+                    ?.toString();
+            newRefreshToken =
+                (data['refresh_token'] ?? refreshResponse['refresh_token'])
+                    ?.toString();
+          }
+        }
+
+        if (newAccessToken == null || newAccessToken.isEmpty) {
+          newAccessToken = (refreshResponse['access_token'] ??
+                  refreshResponse['accessToken'])
+              ?.toString();
+          newRefreshToken = (refreshResponse['refresh_token'] ??
+                  refreshResponse['refreshToken'])
+              ?.toString();
+        }
+
+        if (newAccessToken != null && newAccessToken.isNotEmpty) {
+          print("✅ Token refresh succeeded.");
+          print("💾 Saving refreshed access token and refresh token...");
+          if (onTokenRefreshed != null) {
+            await onTokenRefreshed!(newAccessToken, newRefreshToken ?? "");
+          }
+          print("🔄 Retrying original request with new token...");
+          response = await requestBuilder(newAccessToken);
+        } else {
+          print("❌ Refreshed token payload was invalid. Structure mismatch.");
+          if (onTokenRefreshed != null) {
+            await onTokenRefreshed!("", "");
+          }
+        }
+      } catch (e) {
+        print("❌ Failed to refresh token: $e");
+        if (onTokenRefreshed != null) {
+          await onTokenRefreshed!("", "");
+        }
+      }
+    }
+
+    return response;
+  }
+
+  Future<Map<String, dynamic>> refreshAccessToken(String refreshToken) async {
+    final uri = Uri.parse(baseUrl + refreshTokenEndpoint);
+    print("🚀 ApiClient POST Refresh Token: $uri");
+    final response = await pkg_http.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({"refresh_token": refreshToken}),
+    );
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      print("❌ Refresh token failed with status code: ${response.statusCode}");
+      print("❌ Response body: ${response.body}");
+      Map<String, dynamic> error = {};
+      try {
+        error = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: error['message'] ?? 'Failed to refresh token',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> login({
+    required String identifier,
+    required String password,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/login");
+
+    final isEmail = identifier.contains('@');
+    final body = {
+      if (isEmail) "email": identifier else "username": identifier,
+      "password": password,
+    };
+
+    final response = await http.post(uri, body: body);
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      final error = jsonDecode(response.body);
+      throw ApiException(
+        message: error['message'] ?? 'Login failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> registerUser({
+    required String username,
+    required String email,
+    required String password,
+    required String fullName,
+    required String confirmPassword,
+    required String phone,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/register");
+    final response = await http.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        "full_name": fullName,
+        "email": email,
+        "username": username,
+        "phone": phone,
+        "password": password,
+        "confirm_password": confirmPassword,
+      }),
+    );
+
+    final body = jsonDecode(response.body);
+    print("Registration raw response: $body");
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      print("Registration successful: $body");
+      return body;
+    } else {
+      print("Registration fail: $body");
+      throw ApiException(
+        message: body['message'] ?? 'Registration failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // ===============================================Registration OTP verify=====================================
+  Future<int> verifyEmail({
+    required String email,
+    required String verificationCode,
+    String? registrationToken,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/verify-forgot-password");
+
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (registrationToken != null && registrationToken.isNotEmpty)
+        'Authorization': 'Bearer $registrationToken',
+    };
+
+    final response = await () async {
+      final bodyData = jsonEncode({
+        "email": email,
+        "verification_code": verificationCode,
+      });
+      print('╔══════════════════════════════════════╗');
+      print('║       📨 SENDING VERIFY OTP          ║');
+      print('╠══════════════════════════════════════╣');
+      print('║ URL    : $uri');
+      print('║ Headers: $headers');
+      print('║ Body   : $bodyData');
+      print('╚══════════════════════════════════════╝');
+      return http.post(uri, headers: headers, body: bodyData);
+    }();
+
+    print('Verify OTP response status: ${response.statusCode}');
+    print('Verify OTP response body: ${response.body}');
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response.statusCode;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {
+        throw ApiException(
+          message: 'Verification failed: ${response.body}',
+          statusCode: response.statusCode,
+        );
+      }
+      throw ApiException(
+        message: body['message'] ?? 'Email verification failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // Resend Registration OTP
+  Future<int> resendRegistrationOtp({required String email}) async {
+    final uri = Uri.parse("$baseUrl/auth/user/resend-otp");
+    final response = await http.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({"email": email}),
+    );
+
+    print('Resend OTP status: ${response.statusCode}');
+    print('Resend OTP body: ${response.body}');
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.statusCode;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Resend OTP failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<int> forgotPassword({required String email}) async {
+    final uri = Uri.parse('$baseUrl/auth/user/forgot-password');
+
+    final response = await http.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({"email": email}),
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+
+    // SUCCESS (200–299)
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.statusCode;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Forgot password request failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<int> resetPassword({
+    required String email,
+    required String verificationCode,
+    required String password,
+    required String confirmPassword,
+  }) async {
+    final bodyData = jsonEncode({
+      "email": email,
+      "verification_code": verificationCode,
+      "password": password,
+      "confirm_password": confirmPassword,
+    });
+
+    final headers = <String, String>{'Content-Type': 'application/json'};
+
+    // Try /auth/user/reset-password first
+    var uri = Uri.parse("$baseUrl/auth/user/reset-password");
+    var response = await http.post(uri, headers: headers, body: bodyData);
+
+    print('Reset password (/reset-password) status: ${response.statusCode}');
+    print('Reset password (/reset-password) body: ${response.body}');
+
+    if (response.statusCode == 404) {
+      // Fallback to /auth/user/reset-forgot-password
+      uri = Uri.parse("$baseUrl/auth/user/reset-forgot-password");
+      response = await http.post(uri, headers: headers, body: bodyData);
+      print(
+          'Reset password (/reset-forgot-password) status: ${response.statusCode}');
+      print('Reset password (/reset-forgot-password) body: ${response.body}');
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.statusCode;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Reset password failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<int> submitProfileVerification({
+    required String documentType,
+    required String documentFrontBase64,
+    required String documentBackBase64,
+    required String selfieBase64,
+    required String accessToken,
+    File? documentFrontFile,
+    File? documentBackFile,
+    File? selfieFile,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/verification");
+
+    final response = await _executeWithRetry((t) async {
+      final request = pkg_http.MultipartRequest("POST", uri);
+      request.headers.addAll({
+        "Authorization": "Bearer $t",
+        "Accept": "application/json",
+      });
+
+      request.fields["document_type"] = documentType;
+
+      if (documentFrontFile != null) {
+        request.files.add(
+          await pkg_http.MultipartFile.fromPath(
+            "document_front",
+            documentFrontFile.path,
+          ),
+        );
+      } else {
+        final tempDir = Directory.systemTemp;
+        final file = File('${tempDir.path}/temp_front.jpg');
+        await file.writeAsBytes(base64Decode(documentFrontBase64));
+        request.files.add(
+          await pkg_http.MultipartFile.fromPath("document_front", file.path),
+        );
+      }
+
+      if (documentBackFile != null) {
+        request.files.add(
+          await pkg_http.MultipartFile.fromPath(
+            "document_back",
+            documentBackFile.path,
+          ),
+        );
+      } else {
+        final tempDir = Directory.systemTemp;
+        final file = File('${tempDir.path}/temp_back.jpg');
+        await file.writeAsBytes(base64Decode(documentBackBase64));
+        request.files.add(
+          await pkg_http.MultipartFile.fromPath("document_back", file.path),
+        );
+      }
+
+      if (selfieFile != null) {
+        request.files.add(
+          await pkg_http.MultipartFile.fromPath("selfie", selfieFile.path),
+        );
+      } else {
+        final tempDir = Directory.systemTemp;
+        final file = File('${tempDir.path}/temp_selfie.jpg');
+        await file.writeAsBytes(base64Decode(selfieBase64));
+        request.files.add(
+          await pkg_http.MultipartFile.fromPath("selfie", file.path),
+        );
+      }
+
+      print('🚀 Sending Profile Verification Multipart Request:');
+      print('URL: $uri');
+      print('Headers: ${request.headers}');
+      print('Fields: ${request.fields}');
+      print(
+        'Files: ${request.files.map((f) => '${f.field}: ${f.filename}')}',
+      );
+
+      final streamedResponse = await request.send();
+      return pkg_http.Response.fromStream(streamedResponse);
+    }, accessToken);
+
+    print('📥 Profile verification response status: ${response.statusCode}');
+    print('📥 Profile verification response body: ${response.body}');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.statusCode;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Profile verification submission failed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // this is for feed
+
+  Future<List<PostModel>?> getFeed(
+    String accessToken, {
+    int page = 1,
+    int limit = 10,
+    String? tab,
+  }) async {
+    final queryString = (tab != null && tab.isNotEmpty)
+        ? "page=$page&limit=$limit&tab=$tab"
+        : "page=$page&limit=$limit";
+    final uri = Uri.parse(
+      "$baseUrl/feed?$queryString",
+    );
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('🚀 [API REQUEST] GET FEED CALL INITIATED');
+    print(
+        '----------------------------------------------------------------------');
+    print('URL        : $uri');
+    print('Page       : $page');
+    print('Limit      : $limit');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    List<PostModel> posts = [];
+    try {
+      body = jsonDecode(response.body);
+      if (body['status'] == 200) {
+        if (body['data'] != null) {
+          posts = (body['data'] as List)
+              .map((postJson) => PostModel.fromJson(postJson))
+              .toList();
+        }
+      }
+    } catch (_) {}
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('📥 [API RESPONSE] GET FEED RESPONSE RECEIVED');
+    print(
+        '----------------------------------------------------------------------');
+    print('Status Code: ${response.statusCode}');
+    print('Body       : $body');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return posts;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch feed',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<List<Friend>?> getFriendList(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/user/friends");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    List<Friend> friends = [];
+    try {
+      body = jsonDecode(response.body);
+      if (body['status'] == 200) {
+        if (body['data'] != null) {
+          friends = (body['data'] as List)
+              .map((friendJson) => Friend.fromJson(friendJson))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    print(" Friend list response: $body");
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return friends;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch friend list',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // this is for friend
+  Future<List<FriendRequest>?> getFriendsReqRe(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/user/friend-requests/received");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    List<FriendRequest> requests = [];
+    try {
+      body = jsonDecode(response.body);
+      if (body['status'] == 200) {
+        if (body['data'] != null) {
+          requests = (body['data'] as List)
+              .map((requestJson) => FriendRequest.fromJson(requestJson))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    print(" Friend requests response: $body");
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return requests;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch friend requests',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // this if for friend suggestion
+  Future<List<FriendSuggestion>?> getFriendSuggestion(
+    String accessToken,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/friend-suggestions");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    List<FriendSuggestion> suggestions = [];
+    try {
+      body = jsonDecode(response.body);
+      if (body['status'] == 200) {
+        if (body['data'] != null) {
+          suggestions = (body['data'] as List)
+              .map(
+                (suggestionJson) => FriendSuggestion.fromJson(suggestionJson),
+              )
+              .toList();
+        }
+      }
+    } catch (_) {}
+    print(" Friend suggestions response: $body");
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return suggestions;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch friend suggestions',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> sendFriendRequest(String accessToken, String friendId) async {
+    final uri = Uri.parse("$baseUrl/user/friend-requests");
+    print("🚀 Outgoing Friend Request API Call -> POST: $uri");
+    print("Payload: {\"friend_id\": \"$friendId\"}");
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"friend_id": friendId}),
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+    print(
+      "📥 Incoming Friend Request Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to send friend request',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> sendCancleFriendRequest(
+    String accessToken,
+    String friendId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/friend-requests/$friendId");
+    print("🚀 Outgoing Cancel Friend Request API Call -> DELETE: $uri");
+
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+    print(
+      "📥 Incoming Cancel Friend Request Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to cancel friend request',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> sendFriendRequestAccept(
+    String accessToken,
+    String requestId,
+    String friendId,
+    String privacyLevel,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/friend-requests/$requestId/accept");
+    final payload = {
+      "friend_id": friendId,
+      "status": "ACCEPTED",
+      "privacy_level": privacyLevel,
+    };
+    print("🚀 Outgoing Accept Friend Request API Call -> PUT: $uri");
+    print("Payload: $payload");
+
+    final response = await http.put(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+    print(
+      "📥 Incoming Accept Friend Request Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      print("Failed to accept friend request: ${response.statusCode} - $body");
+      throw ApiException(
+        message: body['message'] ?? 'Failed to accept friend request',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // now i am going to reject which going to delete the friend request
+  Future<bool> sendFriendRequestReject(
+    String accessToken,
+    String requestId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/friend-requests/$requestId/accept");
+    print("🚀 Outgoing Reject Friend Request API Call -> DELETE: $uri");
+
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+    print(
+      "📥 Incoming Reject Friend Request Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 || response.statusCode < 300) {
+      return true;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to reject friend request',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  MediaType _getMediaType(
+    String filename,
+    String defaultType,
+    String defaultSubtype,
+  ) {
+    final ext = filename.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'mp4':
+        return MediaType('video', 'mp4');
+      case 'mov':
+        return MediaType('video', 'quicktime');
+      case 'avi':
+        return MediaType('video', 'x-msvideo');
+      case 'mkv':
+        return MediaType('video', 'x-matroska');
+      case 'jpg':
+      case 'jpeg':
+        return MediaType('image', 'jpeg');
+      case 'png':
+        return MediaType('image', 'png');
+      case 'webp':
+        return MediaType('image', 'webp');
+      case 'gif':
+        return MediaType('image', 'gif');
+      case 'txt':
+        return MediaType('text', 'plain');
+      default:
+        return MediaType(defaultType, defaultSubtype);
+    }
+  }
+
+  Future<pkg_http.Response> createPost(
+    CreatePostRequest request,
+    String token,
+  ) async {
+    var uri = Uri.parse("$baseUrl/post/create");
+
+    return _executeWithRetry((t) async {
+      var multipartRequest = pkg_http.MultipartRequest("POST", uri);
+      multipartRequest.headers.addAll({"Authorization": "Bearer $t"});
+
+      /// text fields
+      multipartRequest.fields["title"] = request.title;
+      multipartRequest.fields["content"] = request.content;
+      multipartRequest.fields["caption"] = request.content.isNotEmpty ? request.content : request.title;
+      multipartRequest.fields["hashtags"] = jsonEncode(request.hashtags);
+      multipartRequest.fields["type"] = request.type;
+      multipartRequest.fields["audience"] = request.audience;
+
+      if (request.poll != null) {
+        multipartRequest.fields["poll"] = request.poll!;
+      }
+
+      if (request.productOverlays != null) {
+        multipartRequest.fields["product_overlays"] = request.productOverlays!;
+      }
+
+      if (request.productId != null) {
+        multipartRequest.fields["product_id"] = request.productId!;
+      }
+
+      if (request.visibilityIds != null) {
+        multipartRequest.fields["visibility_ids"] = jsonEncode(
+          request.visibilityIds,
+        );
+        if (request.visibilityIds!.isNotEmpty) {
+          multipartRequest.fields["group_id"] = request.visibilityIds!.first;
+          multipartRequest.fields["groupId"] = request.visibilityIds!.first;
+        }
+      }
+
+      /// video
+      if (request.video != null) {
+        if (kIsWeb) {
+          final bytes = await request.video!.readAsBytes();
+          multipartRequest.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "video",
+              bytes,
+              filename: request.video!.name,
+              contentType: _getMediaType(request.video!.name, 'video', 'mp4'),
+            ),
+          );
+        } else {
+          multipartRequest.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "video",
+              request.video!.path,
+              filename: request.video!.name,
+              contentType: _getMediaType(request.video!.name, 'video', 'mp4'),
+            ),
+          );
+        }
+      } else if (request.thumbnail != null) {
+        if (kIsWeb) {
+          final bytes = await request.thumbnail!.readAsBytes();
+          multipartRequest.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "video",
+              bytes,
+              filename: request.thumbnail!.name,
+              contentType: _getMediaType(request.thumbnail!.name, 'image', 'jpeg'),
+            ),
+          );
+        } else {
+          multipartRequest.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "video",
+              request.thumbnail!.path,
+              filename: request.thumbnail!.name,
+              contentType: _getMediaType(request.thumbnail!.name, 'image', 'jpeg'),
+            ),
+          );
+        }
+      } else if (request.images != null && request.images!.isNotEmpty) {
+        final img = request.images!.first;
+        if (kIsWeb) {
+          final bytes = await img.readAsBytes();
+          multipartRequest.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "video",
+              bytes,
+              filename: img.name,
+              contentType: _getMediaType(img.name, 'image', 'jpeg'),
+            ),
+          );
+        } else {
+          multipartRequest.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "video",
+              img.path,
+              filename: img.name,
+              contentType: _getMediaType(img.name, 'image', 'jpeg'),
+            ),
+          );
+        }
+      } else {
+        // Fallback for text-only posts since backend requires a file in 'video' field
+        final dummyBytes = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        );
+        multipartRequest.files.add(
+          pkg_http.MultipartFile.fromBytes(
+            "video",
+            dummyBytes,
+            filename: "post.png",
+            contentType: MediaType('image', 'png'),
+          ),
+        );
+      }
+
+      /// thumbnail
+      if (request.thumbnail != null) {
+        if (kIsWeb) {
+          final bytes = await request.thumbnail!.readAsBytes();
+          multipartRequest.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "thumbnail",
+              bytes,
+              filename: request.thumbnail!.name,
+              contentType: _getMediaType(
+                request.thumbnail!.name,
+                'image',
+                'jpeg',
+              ),
+            ),
+          );
+        } else {
+          multipartRequest.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "thumbnail",
+              request.thumbnail!.path,
+              filename: request.thumbnail!.name,
+              contentType: _getMediaType(
+                request.thumbnail!.name,
+                'image',
+                'jpeg',
+              ),
+            ),
+          );
+        }
+      }
+
+      /// multiple images
+      if (request.images != null && request.images!.isNotEmpty) {
+        for (var image in request.images!) {
+          if (kIsWeb) {
+            final bytes = await image.readAsBytes();
+            multipartRequest.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                "media",
+                bytes,
+                filename: image.name,
+                contentType: _getMediaType(image.name, 'image', 'jpeg'),
+              ),
+            );
+            multipartRequest.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                "images",
+                bytes,
+                filename: image.name,
+                contentType: _getMediaType(image.name, 'image', 'jpeg'),
+              ),
+            );
+            multipartRequest.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                "images[]",
+                bytes,
+                filename: image.name,
+                contentType: _getMediaType(image.name, 'image', 'jpeg'),
+              ),
+            );
+          } else {
+            multipartRequest.files.add(
+              await pkg_http.MultipartFile.fromPath(
+                "media",
+                image.path,
+                filename: image.name,
+                contentType: _getMediaType(image.name, 'image', 'jpeg'),
+              ),
+            );
+            multipartRequest.files.add(
+              await pkg_http.MultipartFile.fromPath(
+                "images",
+                image.path,
+                filename: image.name,
+                contentType: _getMediaType(image.name, 'image', 'jpeg'),
+              ),
+            );
+            multipartRequest.files.add(
+              await pkg_http.MultipartFile.fromPath(
+                "images[]",
+                image.path,
+                filename: image.name,
+                contentType: _getMediaType(image.name, 'image', 'jpeg'),
+              ),
+            );
+          }
+        }
+      }
+
+      /// album
+      if (request.album != null) {
+        multipartRequest.fields["album"] = request.album!;
+        multipartRequest.fields["selected_album"] = request.album!;
+      }
+
+      /// send request
+      final streamedResponse = await multipartRequest.send();
+      final response = await pkg_http.Response.fromStream(streamedResponse);
+
+      print("Create post response status: ${response.statusCode}");
+      print("Create post response body: ${response.body}");
+
+      return response;
+    }, token);
+  }
+
+  Future<dynamic> sendFollowRequest(String accessToken, String userId) async {
+    final uri = Uri.parse("$baseUrl/user/follow");
+    print("🚀 Outgoing Follow Request API Call -> POST: $uri");
+    print("Payload: {\"to_user_id\": \"$userId\"}");
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"to_user_id": userId}),
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+    print(
+      "📥 Incoming Follow Request Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to send follow request',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> sendUnfollowRequest(String accessToken, String userId) async {
+    final uri = Uri.parse("$baseUrl/user/unfollow/$userId");
+    print("🚀 Outgoing Unfollow Request API Call -> PUT: $uri");
+
+    final response = await http.put(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+    print(
+      "📥 Incoming Unfollow Request Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to send unfollow request',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<List<Follower>> getFollowers(String accessToken, String userId) async {
+    final uri = Uri.parse("$baseUrl/user/$userId/followers");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    // ✅ Check API response first
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+
+    try {
+      final decoded = jsonDecode(response.body);
+
+      final List<Follower> followers =
+          (decoded['data'] as List).map((e) => Follower.fromJson(e)).toList();
+
+      print("Followers parsed: ${response.body}");
+
+      return followers;
+    } catch (e) {
+      print("Error parsing followers: $e");
+
+      throw ApiException(
+        message: "Failed to parse followers response",
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // todo: its still remain
+  // this is for getting the following list of the user and it will be used in the profile page to show the following list of the user and also in the friend suggestion page to show the mutual friends of the user
+  Future<List<Follower>> getFollowings(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/$userId/following");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    // ✅ Check API response first
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+
+    try {
+      final decoded = jsonDecode(response.body);
+
+      final List<Follower> following =
+          (decoded['data'] as List).map((e) => Follower.fromJson(e)).toList();
+
+      print("Following parsed: $following");
+
+      return following;
+    } catch (e) {
+      print("Error parsing following: $e");
+
+      throw ApiException(
+        message: "Failed to parse following response",
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<ProfileModel?> getProfileData(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/auth/user/get-profile");
+    print("the access token: $accessToken");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    ProfileModel? body;
+    print("the profiel resposne: ${response.body}");
+    try {
+      final decoded = jsonDecode(response.body);
+      body = ProfileModel.fromJson(decoded['data']);
+    } catch (e) {
+      print("the error of profile: $e");
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      print("the role: ${body?.fullName}");
+      return body;
+    } else {
+      throw ApiException(
+        message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<ProfileModel?> getProfileDataById(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/auth/user/get-profile-by-id/$userId");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    ProfileModel? body;
+    print("the profiel resposne for id: ${response.body}");
+    try {
+      final decoded = jsonDecode(response.body);
+      body = ProfileModel.fromJson(decoded['data']);
+      print(
+        "the profile data is parsed in api client and the username is: ${body.username} decod: ${decoded['data']}",
+      );
+    } catch (e) {
+      print("the error of profile ids: $e");
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      print("the role: ${body?.fullName}");
+      return body;
+    } else {
+      throw ApiException(
+        message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> getReviews({
+    required String accessToken,
+    required String entityId,
+    int page = 1,
+    int limit = 10,
+    String? sort,
+  }) async {
+    // Construct query parameters
+    final queryParams = <String>[];
+    queryParams.add('page=$page');
+    queryParams.add('limit=$limit');
+    if (sort != null && sort.isNotEmpty) {
+      queryParams.add('sort_by=$sort');
+    }
+
+    final queryStr = queryParams.join('&');
+    final uri = Uri.parse("$baseUrl/reviews/$entityId?$queryStr");
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('🚀 [API REQUEST] GET REVIEWS CALL INITIATED');
+    print(
+        '----------------------------------------------------------------------');
+    print('URL        : $uri');
+    print('Entity ID  : $entityId');
+    print('Page       : $page');
+    print('Limit      : $limit');
+    print('Sort By    : $sort');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('📥 [API RESPONSE] GET REVIEWS RESPONSE RECEIVED');
+    print(
+        '----------------------------------------------------------------------');
+    print('Status Code: ${response.statusCode}');
+    print('Body       : ${response.body}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch reviews',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> submitReview({
+    required String accessToken,
+    required String entityId,
+    required int rating,
+    required String reviewText,
+  }) async {
+    final uri = Uri.parse("$baseUrl/reviews/create");
+    final payload = {
+      "entity_id": entityId,
+      "rating": rating,
+      "review_text": reviewText,
+    };
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('🚀 [API REQUEST] SUBMIT REVIEW CALL INITIATED');
+    print(
+        '----------------------------------------------------------------------');
+    print('URL        : $uri');
+    print('Payload    : ${jsonEncode(payload)}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('📥 [API RESPONSE] SUBMIT REVIEW RESPONSE RECEIVED');
+    print(
+        '----------------------------------------------------------------------');
+    print('Status Code: ${response.statusCode}');
+    print('Body       : ${response.body}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body);
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to submit review',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> likeReview({
+    required String accessToken,
+    required String reviewId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/reviews/$reviewId/like");
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('🚀 [API REQUEST] LIKE REVIEW CALL INITIATED');
+    print(
+        '----------------------------------------------------------------------');
+    print('URL        : $uri');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('📥 [API RESPONSE] LIKE REVIEW RESPONSE RECEIVED');
+    print(
+        '----------------------------------------------------------------------');
+    print('Status Code: ${response.statusCode}');
+    print('Body       : ${response.body}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isNotEmpty) {
+        return jsonDecode(response.body);
+      }
+      return {}; // return empty if status is ok but body is empty
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to like review',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> deleteReview({
+    required String accessToken,
+    required String reviewId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/reviews/$reviewId");
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('🚀 [API REQUEST] DELETE REVIEW CALL INITIATED');
+    print(
+        '----------------------------------------------------------------------');
+    print('URL        : $uri');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('📥 [API RESPONSE] DELETE REVIEW RESPONSE RECEIVED');
+    print(
+        '----------------------------------------------------------------------');
+    print('Status Code: ${response.statusCode}');
+    print('Body       : ${response.body}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isNotEmpty) {
+        return jsonDecode(response.body);
+      }
+      return {};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to delete review',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> sharePost(
+    String accessToken,
+    String postId, {
+    String caption = '',
+    String visibility = 'public',
+  }) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/share/internal");
+    print('\n\n🚀 [API REQUEST] SHARE POST: $uri');
+
+    final payload = {'visibility': visibility};
+    if (caption.isNotEmpty) {
+      payload['caption'] = caption;
+    }
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+
+    print(
+        '📥 [API RESPONSE] SHARE POST Status: ${response.statusCode}, Body: ${response.body}\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isNotEmpty) {
+        return jsonDecode(response.body);
+      }
+      return {};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to share post',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> reportUser({
+    required String accessToken,
+    required String reportedProfileId,
+    required String reason,
+    required String description,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/report");
+    print('\n\n🚀 [API REQUEST] REPORT USER: $uri');
+
+    final request = MultipartRequest('POST', uri)
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      })
+      ..fields['reported_profile_id'] = reportedProfileId
+      ..fields['reason'] = reason
+      ..fields['description'] = description;
+
+    final streamedResponse = await request.send();
+    final response = await Response.fromStream(streamedResponse);
+    print(
+        '📥 [API RESPONSE] Status: ${response.statusCode}, Body: ${response.body}\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isNotEmpty) {
+        return jsonDecode(response.body);
+      }
+      return {};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to report user',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> recordProfileView({
+    required String accessToken,
+    required String profileId,
+    required bool isGuest,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/profiles/$profileId/views");
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({"is_guest": isGuest}),
+      );
+      print("Record profile view response: ${response.body}");
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return jsonDecode(response.body);
+      } else {
+        throw ApiException(
+          message: 'Failed to record profile view: ${response.body}',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      print("Error recording profile view: $e");
+      rethrow;
+    }
+  }
+
+  Future<dynamic> createStories({
+    required String accessToken,
+    required String filePath,
+    required String textMetadata,
+  }) async {
+    final uri = Uri.parse("$baseUrl/stories/create");
+    print("Creating story with access token 1: $accessToken");
+    try {
+      final response = await _executeWithRetry((t) async {
+        print("Creating story with access token: $t");
+        var request = pkg_http.MultipartRequest("POST", uri);
+
+        // Headers
+        request.headers.addAll({"Authorization": "Bearer $t"});
+
+        final bool isTextStory = filePath.isEmpty;
+
+        // Text fields
+        request.fields["type"] = isTextStory ? "text" : "image";
+        request.fields["visibility"] = "public";
+        request.fields["allow_comments"] = "true";
+        request.fields["allow_reactions"] = "true";
+
+        if (isTextStory) {
+          request.fields["media"] = textMetadata;
+          request.fields["text_metadata"] = "";
+        } else {
+          request.fields["text_metadata"] = textMetadata;
+          // File upload
+          if (kIsWeb) {
+            Uint8List bytes;
+            if (filePath.startsWith('blob:') ||
+                filePath.startsWith('http://') ||
+                filePath.startsWith('https://')) {
+              final getResp = await pkg_http.get(Uri.parse(filePath));
+              bytes = getResp.bodyBytes;
+            } else {
+              bytes = await XFile(filePath).readAsBytes();
+            }
+            request.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                "media",
+                bytes,
+                filename: "story_media.jpg",
+              ),
+            );
+          } else {
+            request.files.add(
+              await pkg_http.MultipartFile.fromPath("media", filePath),
+            );
+          }
+        }
+
+        // Send request
+        final streamedResponse = await request.send();
+
+        // Convert response
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      print(
+        "Create story response status: ${response.statusCode} body: ${response.body}",
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return jsonDecode(response.body);
+      } else {
+        throw Exception("Failed to create story: ${response.body}");
+      }
+    } catch (e) {
+      throw Exception("Story upload error: $e");
+    }
+  }
+
+  Future<List<UserStoryGroup>?> getStories(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/stories");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    List<UserStoryGroup>? body;
+    try {
+      final decoded = jsonDecode(response.body);
+      body = (decoded['data'] as List)
+          .map((e) => UserStoryGroup.fromJson(e))
+          .toList();
+    } catch (e) {
+      print("Error parsing stories: $e");
+    }
+    print("the story resposne: ${response.body} and body: $body");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<List<StoryModel>> getStoriesById(
+    String accessToken,
+    String userId, {
+    bool all = false,
+  }) async {
+    final uri = Uri.parse(
+      "$baseUrl/stories/$userId${all ? "?all=true&archive=true&include_expired=true" : ""}",
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    List<StoryModel> body = [];
+    try {
+      final decoded = jsonDecode(response.body);
+
+      final dataList = decoded['data'] as List?;
+      if (dataList != null && dataList.isNotEmpty) {
+        final List storiesJson = dataList[0]['stories'] ?? [];
+        print(
+          "the stories by id resposne: ${response.body} and stories json: $storiesJson",
+        );
+        body = storiesJson.map((e) => StoryModel.fromJson(e)).toList();
+      } else {
+        body = [];
+      }
+    } catch (e) {
+      print("Error parsing stories by id: $e");
+    }
+
+    print("the story by id : $body and response: ${body.length}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      print(
+        "Failed to fetch stories by id: ${response.statusCode} - ${response.body}",
+      );
+      throw ApiException(
+        message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  /// Mark a story as viewed — POST /stories/{storyId}/view
+  Future<dynamic> markStoryViewed(
+    String accessToken,
+    String storyId,
+    String viewerId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storyId/view");
+    try {
+      final response = await _executeWithRetry((t) async {
+        return http.post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $t',
+          },
+          body: jsonEncode({"viewer_id": viewerId}),
+        );
+      }, accessToken);
+      print(
+        "📖 Mark story viewed [$storyId] by [$viewerId] → ${response.statusCode}: ${response.body}",
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return jsonDecode(response.body);
+      }
+      // Not throwing on failure — viewing is best-effort
+    } catch (e) {
+      print("⚠️ Failed to mark story viewed: $e");
+    }
+  }
+
+  Future<List<dynamic>> getStoryViewers(
+    String accessToken,
+    String storyId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storyId/viewers");
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+      print(
+        "📖 Story viewers response: ${response.statusCode} -> ${response.body}",
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded;
+        } else if (decoded is Map && decoded['data'] is List) {
+          return decoded['data'];
+        }
+      }
+      return [];
+    } catch (e) {
+      print("⚠️ Error fetching story viewers: $e");
+      return [];
+    }
+  }
+
+  // now going to call the edit profile api and then i will be using it in the edit profile bloc
+  Future<dynamic> editProfile(
+    String accessToken,
+    String? fullName,
+    String? username,
+    String? bio,
+    String? about,
+    String? city,
+    String? country,
+    String? gender,
+    String? relationshipStatus,
+    bool? isProfileLocked,
+    DateTime? dob,
+    dynamic profilePicture,
+    dynamic coverPhoto,
+    String? email,
+    String? phone,
+  ) async {
+    final uri = Uri.parse("$baseUrl/auth/user/edit-profile");
+
+    try {
+      final response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("PUT", uri);
+
+        // Headers
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+
+        // Fields
+        if (fullName != null) request.fields["full_name"] = fullName;
+        if (username != null) request.fields["username"] = username;
+        if (bio != null) request.fields["bio"] = bio;
+        if (about != null) request.fields["about"] = about;
+        if (city != null) request.fields["city"] = city;
+        if (country != null) request.fields["country"] = country;
+        if (gender != null) request.fields["gender"] = gender;
+        if (relationshipStatus != null) {
+          request.fields["relationship_status"] = relationshipStatus;
+        }
+        if (isProfileLocked != null) {
+          request.fields["is_profile_locked"] = isProfileLocked.toString();
+        }
+        if (dob != null) {
+          request.fields["dob"] = dob.toUtc().toIso8601String();
+        }
+
+        if (email != null) request.fields["email"] = email;
+        if (phone != null) request.fields["phone"] = phone;
+
+        // Files
+        if (profilePicture != null) {
+          if (kIsWeb) {
+            final String path = profilePicture is String
+                ? profilePicture
+                : (profilePicture as dynamic).path;
+            final responseBytes = await pkg_http.readBytes(Uri.parse(path));
+            request.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                "profile_picture",
+                responseBytes,
+                filename: "${path.split('/').last}.jpg",
+              ),
+            );
+          } else {
+            final String path = profilePicture is File
+                ? profilePicture.path
+                : (profilePicture as dynamic).path;
+            request.files.add(
+              await pkg_http.MultipartFile.fromPath(
+                "profile_picture",
+                path,
+              ),
+            );
+          }
+        }
+        if (coverPhoto != null) {
+          if (kIsWeb) {
+            final String path = coverPhoto is String
+                ? coverPhoto
+                : (coverPhoto as dynamic).path;
+            final responseBytes = await pkg_http.readBytes(Uri.parse(path));
+            request.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                "cover_photo",
+                responseBytes,
+                filename: "${path.split('/').last}.jpg",
+              ),
+            );
+          } else {
+            final String path = coverPhoto is File
+                ? coverPhoto.path
+                : (coverPhoto as dynamic).path;
+            request.files.add(
+              await pkg_http.MultipartFile.fromPath(
+                "cover_photo",
+                path,
+              ),
+            );
+          }
+        }
+
+        print(
+          "Sending Edit Profile multipart request fields: ${request.fields}",
+        );
+        print(
+          "Sending Edit Profile multipart request files: ${request.files.map((f) => '${f.field}: ${f.filename}')}",
+        );
+
+        final streamedResponse = await request.send();
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      print("Edit profile response status: ${response.statusCode}");
+      print("Edit profile response body: ${response.body}");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return jsonDecode(response.body);
+      } else {
+        final error = jsonDecode(response.body);
+        throw ApiException(
+          message: error['message'] ?? 'Failed to update profile',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      print("Error during editProfile: $e");
+      rethrow;
+    }
+  }
+
+  Future<dynamic> createComment(
+    String accessToken,
+    String postId,
+    String message,
+  ) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/comments");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({"post_id": postId, "text": message}),
+      );
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+      print(" Create comment response: $body");
+      return body;
+    } catch (e) {
+      print("Error creating comment: $e");
+      return {};
+    }
+  }
+
+  Future<dynamic> createStoriesComment(
+    String accessToken,
+    String storiesId,
+    String message,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storiesId/comment");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({"text": message}),
+      );
+      print(" Create comment response: ${response.body} for id: $storiesId");
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+
+      return body;
+    } catch (e) {
+      print("Error creating comment: $e for story id: $storiesId");
+      return {};
+    }
+  }
+
+  Future<dynamic> getStoriesComments(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$commentId/comments");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+      print(" Get stories comments response: $body for comment id: $commentId");
+      return body;
+    } catch (e) {
+      print("Error fetching stories comments: $e for comment id: $commentId");
+      return {};
+    }
+  }
+
+  Future<dynamic> sendReplyToComment(
+    String accessToken,
+    String commentId,
+    String postId,
+    String message,
+  ) async {
+    final uri = Uri.parse("$baseUrl/comments/$commentId/reply");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({"post_id": postId, "text": message}),
+      );
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+      print(
+        " Send reply to comment response: $body for comment id: $commentId",
+      );
+      return body;
+    } catch (e) {
+      print("Error sending reply to comment: $e for comment id: $commentId");
+      return {};
+    }
+  }
+
+  Future<dynamic> sendReactionToStories(
+    String accessToken,
+    String storyId,
+    String emoji,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storyId/reaction");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({"emoji": emoji}),
+      );
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+      print(" Send reaction to story response: $body for story id: $storyId");
+      return body;
+    } catch (e) {
+      print("Error sending reaction to story: $e for story id: $storyId");
+      return {};
+    }
+  }
+
+  Future<dynamic> deleteReactionToStories(
+    String accessToken,
+    String reactionId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$reactionId/reactions");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+      print(
+        " Delete reaction to story response: $body for story id: $reactionId",
+      );
+      return body;
+    } catch (e) {
+      print("Error deleting reaction to story: $e for story id: $reactionId");
+      return {};
+    }
+  }
+
+  Future<dynamic> deleteComment(String accessToken, String commentId) async {
+    final uri = Uri.parse("$baseUrl/comments/$commentId");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      Map<String, dynamic> body = {};
+      body = jsonDecode(response.body);
+      print(" Delete comment response: $body for comment id: $commentId");
+      return body;
+    } catch (e) {
+      print("Error deleting comment: $e for comment id: $commentId");
+      return {};
+    }
+  }
+
+  // 1. Set or Update Reaction
+  // Path: /posts/:postID/react
+  // Method: POST
+  Future<dynamic> setOrUpdateReaction({
+    required String accessToken,
+    required String postId,
+    required String reaction,
+  }) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/react");
+
+    print("========== SET/UPDATE REACTION ==========");
+    print("URL: $uri");
+    print("POST ID: $postId");
+    print("REACTION: $reaction");
+    print("TOKEN: $accessToken");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({
+          "reaction": reaction,
+          "reaction_type": reaction,
+          "type": reaction,
+        }),
+      );
+
+      print("STATUS CODE: ${response.statusCode}");
+      print("RAW RESPONSE: ${response.body}");
+
+      dynamic body;
+      try {
+        body = response.body.trim().isNotEmpty ? jsonDecode(response.body) : {};
+      } catch (_) {
+        body = {};
+      }
+
+      print("DECODED RESPONSE: $body");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        print("REACTION SET SUCCESS");
+        return body;
+      } else {
+        print("REACTION SET FAILED");
+
+        throw ApiException(
+          message: (body is Map && body.containsKey('message'))
+              ? body['message']
+              : 'Failed to set reaction',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e, stackTrace) {
+      print("SET REACTION EXCEPTION: $e");
+      print("STACK TRACE: $stackTrace");
+
+      rethrow;
+    }
+  }
+
+  ////////////////////////////////////////////////////////////
+
+  Future<dynamic> removeReaction(String accessToken, String postId) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/react");
+
+    print("========== REMOVE REACTION ==========");
+    print("URL: $uri");
+    print("POST ID: $postId");
+    print("TOKEN: $accessToken");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      print("STATUS CODE: ${response.statusCode}");
+      print("RAW RESPONSE: ${response.body}");
+
+      dynamic body;
+      try {
+        body = response.body.trim().isNotEmpty ? jsonDecode(response.body) : {};
+      } catch (_) {
+        body = {};
+      }
+
+      print("DECODED RESPONSE: $body");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        print("REACTION REMOVED SUCCESS");
+        return body;
+      } else {
+        print("REACTION REMOVE FAILED");
+
+        throw ApiException(
+          message: (body is Map && body.containsKey('message'))
+              ? body['message']
+              : 'Failed to remove reaction',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e, stackTrace) {
+      print("REMOVE REACTION EXCEPTION: $e");
+      print("STACK TRACE: $stackTrace");
+
+      rethrow;
+    }
+  }
+
+  ////////////////////////////////////////////////////////////
+
+  Future<dynamic> getPostReactions(String accessToken, String postId) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/reactions");
+
+    print("========== GET POST REACTIONS ==========");
+    print("URL: $uri");
+    print("POST ID: $postId");
+    print("TOKEN: $accessToken");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      print("STATUS CODE: ${response.statusCode}");
+      print("RAW RESPONSE: ${response.body}");
+
+      final body = jsonDecode(response.body);
+
+      print("DECODED RESPONSE: $body");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        print("GET REACTIONS SUCCESS");
+        return body;
+      } else {
+        print("GET REACTIONS FAILED");
+
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch reactions',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e, stackTrace) {
+      print("GET REACTIONS EXCEPTION: $e");
+      print("STACK TRACE: $stackTrace");
+
+      rethrow;
+    }
+  }
+
+  ////////////////////////////////////////////////////////////
+
+  Future<dynamic> getComments(String accessToken, String postId) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/comments");
+
+    print("========== GET COMMENTS ==========");
+    print("URL: $uri");
+    print("POST ID: $postId");
+    print("TOKEN: $accessToken");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      print("STATUS CODE: ${response.statusCode}");
+      print("RAW RESPONSE: ${response.body}");
+
+      final body = jsonDecode(response.body);
+
+      print("DECODED RESPONSE: $body");
+
+      if (response.statusCode == 200 && body['data'] != null) {
+        print("========== GET COMMENTS SUCCESS ==========");
+        print("Comment Data:");
+        const encoder = JsonEncoder.withIndent('  ');
+        print(encoder.convert(body['data']));
+        print("==========================================");
+        return body['data'];
+      } else {
+        print("GET COMMENTS FAILED");
+
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch comments',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e, stackTrace) {
+      print("GET COMMENTS EXCEPTION: $e");
+      print("STACK TRACE: $stackTrace");
+
+      rethrow;
+    }
+  }
+
+  Future<dynamic> savePost(String accessToken, String postId) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/save");
+
+    print("========== SAVE POST ==========");
+    print("URL: $uri");
+    print("POST ID: $postId");
+    print("TOKEN: $accessToken");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      print("STATUS CODE: ${response.statusCode}");
+      print("RAW RESPONSE: ${response.body}");
+
+      final body = jsonDecode(response.body);
+
+      print("DECODED RESPONSE: $body");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        print("SAVE POST SUCCESS");
+        return body;
+      } else {
+        print("SAVE POST FAILED");
+
+        throw ApiException(
+          message: body['message'] ?? 'Failed to save post',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e, stackTrace) {
+      print("SAVE POST EXCEPTION: $e");
+      print("STACK TRACE: $stackTrace");
+
+      rethrow;
+    }
+  }
+
+  Future<ProfilePostResponse?> getProfilePosts({
+    required String accessToken,
+    required String userId,
+    required String tabType,
+  }) async {
+    try {
+      final String url = "$baseUrl/feed?user_id=$userId";
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+        },
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final Map<String, dynamic> data = jsonDecode(response.body);
+        final List<dynamic> allPosts = data['data'] ?? [];
+
+        final filteredPosts = allPosts.where((p) {
+          final type = (p['type'] ?? '').toString().toLowerCase();
+          final mediaUrl = (p['media_url'] ?? '').toString().toLowerCase();
+          if (tabType == 'video') {
+            return type == 'video' || mediaUrl.endsWith('.mp4');
+          } else {
+            return type == 'image' ||
+                (!mediaUrl.endsWith('.mp4') && mediaUrl.isNotEmpty);
+          }
+        }).toList();
+
+        return ProfilePostResponse(
+          posts: filteredPosts.map((i) => PostModel.fromJson(i)).toList(),
+        );
+      }
+      return null;
+    } catch (e) {
+      print("ERROR FETCHING PROFILE POSTS: $e");
+      return null;
+    }
+  }
+
+  Future<dynamic> getUserPosts({
+    required String accessToken,
+    required String userId,
+    int page = 1,
+    int limit = 10,
+  }) async {
+    // 1. First try /feed?user_id=$userId which returns full media and interaction data
+    final Uri uri =
+        Uri.parse("$baseUrl/feed?user_id=$userId&page=$page&limit=$limit");
+
+    Map<String, dynamic> body = {};
+    List<PostModel> posts = [];
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      },
+    );
+    try {
+      body = jsonDecode(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (body['data'] != null && body['data'] is List) {
+          posts = (body['data'] as List)
+              .map((postJson) => PostModel.fromJson(postJson))
+              .where((p) => p.user?.id == userId || p.userId == userId)
+              .toList();
+        }
+      }
+    } catch (e) {
+      print("Error parsing feed user posts: $e");
+    }
+
+    // 2. If empty, fallback to /post/list?user_id=$userId
+    if (posts.isEmpty) {
+      try {
+        final fallbackUri = Uri.parse(
+            "$baseUrl/post/list?user_id=$userId&page=$page&limit=$limit");
+        final fbResponse = await http.get(
+          fallbackUri,
+          headers: {
+            "Authorization": "Bearer $accessToken",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+          },
+        );
+        if (fbResponse.statusCode >= 200 && fbResponse.statusCode < 300) {
+          final fbBody = jsonDecode(fbResponse.body);
+          if (fbBody['data'] != null && fbBody['data'] is List) {
+            posts = (fbBody['data'] as List)
+                .map((postJson) => PostModel.fromJson(postJson))
+                .where((p) => p.user?.id == userId || p.userId == userId)
+                .toList();
+          }
+        }
+      } catch (e) {
+        print("Fallback to /post/list error: $e");
+      }
+    }
+
+    print("User Posts fetched: ${posts.length} posts for userId: $userId");
+    return posts;
+  }
+
+  Future<dynamic> voteOnPoll({
+    required String accessToken,
+    required String pollId,
+    required String optionId,
+  }) async {
+    final Uri uri = Uri.parse("$baseUrl/polls/$pollId/vote");
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+        },
+        body: jsonEncode({"option_id": optionId}),
+      );
+
+      // LOG FOR DEBUGGING
+      print("Vote API Status: ${response.statusCode}");
+      print("Vote API Body: ${response.body}");
+
+      return response; // 🔹 Return the whole response object
+    } catch (e) {
+      throw Exception("Failed to connect to server: $e");
+    }
+  }
+
+  // 1. Delete Story
+  // Endpoint: /stories/:id | Method: DELETE
+  Future<Map<String, dynamic>> deleteStory(
+    String accessToken,
+    String storyId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storyId");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+
+      // Status 204 (No Content) usually has an empty body
+      if (response.statusCode == 204 || response.body.isEmpty) {
+        return {
+          "status": response.statusCode,
+          "message": "Deleted successfully",
+        };
+      }
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("DeleteStory failed: $e");
+    }
+  }
+
+  // 2. Create Story Highlight
+  // Endpoint: /story-highlights/create | Method: POST
+  Future<Map<String, dynamic>> createStoryHighlight({
+    required String accessToken,
+    required String title,
+    required String coverStoryId,
+    required bool isPublic,
+    required List<String> storyIds,
+  }) async {
+    final uri = Uri.parse("$baseUrl/story-highlights/create");
+
+    final Map<String, dynamic> body = {
+      "title": title,
+      "cover_story_id": coverStoryId,
+      "is_public": isPublic,
+      "story_ids": storyIds,
+    };
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode(body),
+      );
+      print("Create Story Highlight response status: ${response.statusCode}");
+      print("Create Story Highlight response body: ${response.body}");
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("CreateStoryHighlight failed: $e");
+    }
+  }
+
+  // 3. Get Highlight Details
+  // Endpoint: /story-highlights/:id | Method: GET
+  Future<Map<String, dynamic>> getHighlightDetails(
+    String accessToken,
+    String highlightId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/story-highlights/$highlightId");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+
+      print("Get Highlight Details response status: ${response.statusCode}");
+      print("Get Highlight Details response body: ${response.body}");
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("GetHighlightDetails failed: $e");
+    }
+  }
+
+  // Update Story Highlight
+  // Endpoint: /story-highlights/:id | Method: PUT
+  Future<Map<String, dynamic>> updateStoryHighlight({
+    required String accessToken,
+    required String highlightId,
+    required String title,
+    required String coverStoryId,
+    required bool isPublic,
+    required List<String> storyIds,
+  }) async {
+    final uri = Uri.parse("$baseUrl/story-highlights/$highlightId");
+
+    final Map<String, dynamic> body = {
+      "title": title,
+      "cover_story_id": coverStoryId,
+      "is_public": isPublic,
+      "story_ids": storyIds,
+    };
+
+    try {
+      final response = await http.put(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode(body),
+      );
+      print("Update Story Highlight response status: ${response.statusCode}");
+      print("Update Story Highlight response body: ${response.body}");
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("UpdateStoryHighlight failed: $e");
+    }
+  }
+
+  // 1. Get User Highlights
+  // Endpoint: /users/:userID/highlights | Method: GET
+  Future<Map<String, dynamic>> getUserHighlights(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/users/$userId/highlights");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+      print("Get User Highlights response status: ${response.statusCode}");
+      print("Get User Highlights response body: ${response.body}");
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      } else {
+        throw ApiException(
+          message: 'Failed to fetch highlights',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("GetUserHighlights error: $e");
+    }
+  }
+
+  // 2. Delete Story Highlight
+  // Endpoint: /story-highlights/:id | Method: DELETE
+  Future<bool> deleteStoryHighlight(
+    String accessToken,
+    String highlightId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/story-highlights/$highlightId");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+
+      // Image shows "204 No Content" as the successful response
+      if (response.statusCode == 204 || response.statusCode == 200) {
+        return true;
+      } else {
+        throw ApiException(
+          message: 'Failed to delete highlight',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("DeleteStoryHighlight error: $e");
+    }
+  }
+
+  // 1. Block User
+  // Endpoint: /auth/user/block/:id | Method: POST
+  Future<Map<String, dynamic>> blockUser(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/auth/user/block/$userId");
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    final body = jsonDecode(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to block user',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 2. Unblock User
+  // Endpoint: /auth/user/block/:id | Method: DELETE
+  Future<Map<String, dynamic>> unblockUser(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/auth/user/block/$userId");
+
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    final body = jsonDecode(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to unblock user',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 3. Get Blocked Users List
+  // Endpoint: /auth/user/blocked | Method: GET
+  Future<List<BlockedUser>> getBlockedUsers(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/auth/user/blocked");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    final body = jsonDecode(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final List data = body['data'] ?? [];
+      return data.map((json) => BlockedUser.fromJson(json)).toList();
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch blocked users',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // Endpoint: /auth/user/me | Method: GET
+  Future<UserDetails> getMyDetails(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/auth/user/me");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      final Map<String, dynamic> body = jsonDecode(response.body);
+      print("the my details: $body");
+
+      if (response.statusCode == 200) {
+        // We return the 'data' part specifically as it contains the UserDetails
+        return UserDetails.fromJson(body['data']);
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to retrieve user details',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw Exception("MyDetails error: $e");
+    }
+  }
+
+  // Create Report
+  // Endpoint: /user/report | Method: POST
+  Future<Map<String, dynamic>> createReport({
+    required String accessToken,
+    required String reportedProfileId,
+    required String reason,
+    required String description,
+    required String fileType,
+    required String fileUrl,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/report");
+
+    try {
+      final response = await _executeWithRetry((t) async {
+        // 1. Create a Multipart Request instead of a standard POST
+        var request = pkg_http.MultipartRequest("POST", uri);
+
+        // 2. Add Headers
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+
+        // 3. Add Fields (This is the "form-data" part)
+        request.fields['reported_profile_id'] = reportedProfileId;
+        request.fields['reason'] = reason;
+        request.fields['description'] = description;
+        request.fields['file_type'] = fileType;
+        request.fields['file_url'] = fileUrl;
+
+        // 4. Send the request
+        final streamedResponse = await request.send();
+
+        // 5. Convert streamed response to standard response to read the body
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      print("Response of the report: ${response.body}");
+      return jsonDecode(response.body);
+    } catch (e) {
+      print("CreateReport Error: $e");
+      throw Exception("CreateReport API call failed: $e");
+    }
+  }
+
+  // Endpoint: /sound/list | Method: GET
+  Future<List<SoundModel>> getAllSounds(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/sound/list");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+      print("the sound list response: ${response.body}");
+      final Map<String, dynamic> body = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        // Usually, the list is inside a 'data' field
+        final List data = body['data'] ?? [];
+        return data.map((item) => SoundModel.fromJson(item)).toList();
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch sound list',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("getAllSounds error: $e");
+    }
+  }
+
+  Future<List<SoundModel>> getTrandingSounds(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/sound/trending");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      print("the trending sound list response: ${response.body}");
+
+      final Map<String, dynamic> body = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        // Usually, the list is inside a 'data' field
+        final List data = body['data'] ?? [];
+        return data.map((item) => SoundModel.fromJson(item)).toList();
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch sound list',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("getAllSounds error: $e");
+    }
+  }
+
+  // Endpoint: /auth/user/:userId/saved-posts | Method: GET
+  Future<List<PostModel>> getSavedPosts(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/auth/user/$userId/saved-posts");
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      final Map<String, dynamic> body = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        final List data = body['data'] ?? [];
+        return data.map((json) => PostModel.fromJson(json)).toList();
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch saved posts',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("getSavedPosts error: $e");
+    }
+  }
+
+  // 1. Account Deletion
+  // Endpoint: /auth/user/delete-account | Method: DELETE
+  // Usually requires a password or reason in the body for security
+  Future<Map<String, dynamic>> deleteAccount({
+    required String accessToken,
+    String? password, // Optional: if your backend requires confirmation
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/delete-account");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode({"password": password}),
+      );
+
+      final body = jsonDecode(response.body);
+      print("the delete resposne: $body");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return body;
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to delete account',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("DeleteAccount error: $e");
+    }
+  }
+
+  // 2. Username Suggestion
+
+  // Suggestion error: Exception: UsernameSuggestion error: type '_Map<String, dynamic>' is not a subtype of type 'List<dynamic>'
+  // I/flutter (23653): Suggestion error: Exception: UsernameSuggestion error: type '_Map<String, dynamic>' is not a subtype of type 'List<dynamic>'
+  // Endpoint: /auth/user/unique-username-suggestion/:username | Method: POST
+  Future<List<String>> getUsernameSuggestions(String username) async {
+    final uri = Uri.parse(
+      "$baseUrl/auth/user/unique-username-suggestion/$username",
+    );
+
+    try {
+      final response = await http.post(
+        uri,
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        // If the "body request" in the image requires specific data, add it here
+        body: jsonEncode({}),
+      );
+
+      final body = jsonDecode(response.body);
+      print("the suggestion reponse: $body");
+
+      if (response.statusCode == 200) {
+        // Assuming the response structure is { "data": ["user1", "user2"] }
+        final List suggestions = body['data']['suggestions'] ?? [];
+        return suggestions.map((e) => e.toString()).toList();
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to get suggestions',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      throw Exception("UsernameSuggestion error: $e");
+    }
+  }
+
+  // 1. Get Replies for a specific comment
+  // Endpoint: /comments/:commentID/replies | Method: GET
+  Future<Map<String, dynamic>> getReplies(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/comments/$commentId/replies");
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
+    return jsonDecode(response.body);
+  }
+
+  // 2. Set Reaction (Like) on a comment
+  // Endpoint: /comments/:commentID/react | Method: POST
+  Future<Map<String, dynamic>> setCommentReaction(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/comments/$commentId/react");
+    print("🔥 SET REACTION → POST $uri");
+    final response = await http.post(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+      body: jsonEncode({
+        "reaction": "like",
+        "reaction_type": "like",
+        "type": "like",
+      }),
+    );
+    print("🔥 SET REACTION STATUS: ${response.statusCode}");
+    print("🔥 SET REACTION BODY: ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      if (body.isEmpty) return {};
+      return jsonDecode(body);
+    }
+    return {"error": response.body, "status": response.statusCode};
+  }
+
+  // 3. Remove Reaction (Unlike)
+  // Endpoint: /comments/:commentID/react | Method: DELETE
+  Future<Map<String, dynamic>> removeCommentReaction(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/comments/$commentId/react");
+    print("💔 REMOVE REACTION → DELETE $uri");
+    final response = await http.delete(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
+    print("💔 REMOVE REACTION STATUS: ${response.statusCode}");
+    print("💔 REMOVE REACTION BODY: ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      if (body.isEmpty) return {};
+      return jsonDecode(body);
+    }
+    return {"error": response.body, "status": response.statusCode};
+  }
+
+  // 4. Get List of Reactions
+  // Endpoint: /comments/:commentID/reactions | Method: GET
+  Future<Map<String, dynamic>> getCommentReactions(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/comments/$commentId/reactions");
+    print("📋 GET REACTIONS → GET $uri");
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
+    print("📋 GET REACTIONS STATUS: ${response.statusCode}");
+    print("📋 GET REACTIONS BODY: ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      if (body.isEmpty) return {};
+      return jsonDecode(body);
+    }
+    return {"error": response.body, "status": response.statusCode};
+  }
+
+  // Get All Reports
+  // Endpoint: /user/reports | Method: GET
+  Future<Map<String, dynamic>> getAllReports({
+    required String accessToken,
+    required String userId,
+    int page = 1,
+    int limit = 10,
+  }) async {
+    // Constructing the URI
+    // Note: Although the image says "body request", GET methods use query parameters
+    // for pagination (limit, page) as seen in your JSON response.
+    final Uri uri = Uri.parse("$baseUrl/user/report/$userId").replace(
+      queryParameters: {"page": page.toString(), "limit": limit.toString()},
+    );
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+
+      // Decodes the response body into a Map as per your requirement
+      print("Get Reports API Response: ${response.body}");
+      return jsonDecode(response.body);
+    } catch (e) {
+      print("Error fetching reports: $e");
+      throw Exception("Failed to fetch reports: $e");
+    }
+  }
+
+  // Delete a Report by ID
+  // Endpoint: /user/report/:id | Method: DELETE
+  Future<Map<String, dynamic>> deleteReport({
+    required String accessToken,
+    required String reportId,
+    required String reportedProfileId,
+    required String reason,
+    required String description,
+    required String fileType,
+    required String fileUrl,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/report/$reportId");
+
+    try {
+      final response = await _executeWithRetry((t) async {
+        // 1. Create a Multipart Request for form-data
+        var request = pkg_http.MultipartRequest("DELETE", uri);
+
+        // 2. Add Headers
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+
+        // 3. Add Form Fields (As per the tooltip in your image)
+        request.fields['reported_profile_id'] = reportedProfileId;
+        request.fields['reason'] = reason;
+        request.fields['description'] = description;
+        request.fields['file_type'] = fileType;
+        request.fields['file_url'] = fileUrl;
+
+        final streamedResponse = await request.send();
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      print("Delete Report Response: ${response.body}");
+
+      if (response.statusCode == 204 || response.body.isEmpty) {
+        return {"status": 204, "message": "Report deleted successfully"};
+      }
+
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("DeleteReport API call failed: $e");
+    }
+  }
+
+  // --- GROUPS APIS ---
+
+  // 1. Create Group: POST /user/groups
+  Future<Map<String, dynamic>> createGroup(
+    String accessToken,
+    Map<String, dynamic> groupData,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups");
+    try {
+      final response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("POST", uri);
+
+        // Headers
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+
+        // Add text fields
+        groupData.forEach((key, value) {
+          if (key != "group_cover_path" &&
+              key != "avatar_path" &&
+              value != null) {
+            if (value is List) {
+              request.fields[key] = jsonEncode(value);
+            } else {
+              request.fields[key] = value.toString();
+            }
+          }
+        });
+
+        // Add files
+        final groupCoverPath = groupData["group_cover_path"];
+        if (groupCoverPath != null && groupCoverPath.toString().isNotEmpty) {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "group_cover",
+              groupCoverPath.toString(),
+            ),
+          );
+        }
+
+        final avatarPath = groupData["avatar_path"];
+        if (avatarPath != null && avatarPath.toString().isNotEmpty) {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "avatar",
+              avatarPath.toString(),
+            ),
+          );
+        }
+
+        print("🚀 Group Create - Request URL: POST $uri");
+        print("🚀 Group Create - Request Fields: ${request.fields}");
+        print(
+          "🚀 Group Create - Request Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
+        );
+
+        final streamedResponse = await request.send();
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      print("📥 Group Create - Response Status: ${response.statusCode}");
+      print("📥 Group Create - Response Body: ${response.body}");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final Map<String, dynamic> decoded = jsonDecode(response.body);
+        print("🎉 Group created successfully! Response details: $decoded");
+        return decoded;
+      }
+
+      throw ApiException(
+        message:
+            jsonDecode(response.body)['message'] ?? 'Failed to create group',
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      print("❌ Error in createGroup API: $e");
+      rethrow;
+    }
+  }
+
+  // 2. Get Group by ID: GET /user/group/:groupID
+  Future<Map<String, dynamic>> getGroupById(
+    String accessToken,
+    String groupId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/group/$groupId");
+    print("🚀 Group Details Fetch - Request URL: GET $uri");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    print("📥 Group Details Fetch - Response Status: ${response.statusCode}");
+    print("📥 Group Details Fetch - Response Body: ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    }
+    throw ApiException(
+      message:
+          jsonDecode(response.body)['message'] ?? 'Failed to get group details',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 3. Get Groups (by user ID / retrieve all): GET /user/groups
+  Future<Map<String, dynamic>> getGroups(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/user/groups");
+    print("🚀 Groups List Fetch - Request URL: GET $uri");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    print("📥 Groups List Fetch - Response Status: ${response.statusCode}");
+    print("📥 Groups List Fetch - Response Body: ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    }
+    throw ApiException(
+      message:
+          jsonDecode(response.body)['message'] ?? 'Failed to retrieve groups',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 4. Update Group: PUT /user/groups/:groupID
+  Future<Map<String, dynamic>> updateGroup(
+    String accessToken,
+    String groupId,
+    Map<String, dynamic> updateData,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId");
+    try {
+      final response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("PUT", uri);
+
+        // Headers
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+
+        // Add text fields
+        updateData.forEach((key, value) {
+          if (key != "cover_photo_path" &&
+              key != "avatar_path" &&
+              value != null) {
+            if (value is List) {
+              request.fields[key] = jsonEncode(value);
+            } else {
+              request.fields[key] = value.toString();
+            }
+          }
+        });
+
+        // Add files
+        final coverPhotoPath = updateData["cover_photo_path"];
+        if (coverPhotoPath != null && coverPhotoPath.toString().isNotEmpty) {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "cover_photo",
+              coverPhotoPath.toString(),
+            ),
+          );
+        }
+
+        final avatarPath = updateData["avatar_path"];
+        if (avatarPath != null && avatarPath.toString().isNotEmpty) {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "avatar",
+              avatarPath.toString(),
+            ),
+          );
+        }
+
+        print("🚀 Group Update - Request URL: PUT $uri");
+        print("🚀 Group Update - Request Fields: ${request.fields}");
+        print(
+          "🚀 Group Update - Request Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
+        );
+
+        final streamedResponse = await request.send();
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      print("📥 Group Update - Response Status: ${response.statusCode}");
+      print("📥 Group Update - Response Body: ${response.body}");
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final Map<String, dynamic> decoded = jsonDecode(response.body);
+        print("🎉 Group updated successfully! Response details: $decoded");
+        return decoded;
+      }
+
+      throw ApiException(
+        message:
+            jsonDecode(response.body)['message'] ?? 'Failed to update group',
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      print("❌ Error in updateGroup API: $e");
+      rethrow;
+    }
+  }
+
+  // 5. Delete Group: DELETE /user/groups/:groupID
+  Future<Map<String, dynamic>> deleteGroup(
+    String accessToken,
+    String groupId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId");
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isNotEmpty
+          ? jsonDecode(body)
+          : {
+              "status": response.statusCode,
+              "message": "Group deleted successfully",
+            };
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ?? 'Failed to delete group',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 6. Direct Join In A Group: POST /user/groups/:groupID/join
+  Future<Map<String, dynamic>> joinGroup(
+    String accessToken,
+    String groupId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId/join");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ?? 'Failed to join group',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 7. Left from a Group: POST /user/groups/:groupID/leave
+  Future<Map<String, dynamic>> leaveGroup(
+    String accessToken,
+    String groupId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId/leave");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ?? 'Failed to leave group',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 8. Invite a User to Group: POST /user/groups/:groupID/invite
+  Future<Map<String, dynamic>> inviteToGroup(
+    String accessToken,
+    String groupId,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId/invite");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"user_id": userId}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ?? 'Failed to invite user',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 9. Accept invitation to join a group: POST /user/groups/:groupID/invitations/respond
+  Future<Map<String, dynamic>> respondToGroupInvitation(
+    String accessToken,
+    String groupId,
+    String status,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId/invitations/respond");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"status": status}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isNotEmpty
+          ? jsonDecode(body)
+          : {
+              "status": response.statusCode,
+              "message": "Invitation response sent",
+            };
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ??
+          'Failed to respond to group invitation',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 10. Get members of a group: GET /user/groups/:groupID/members
+  Future<Map<String, dynamic>> getGroupMembers(
+    String accessToken,
+    String groupId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/groups/$groupId/members");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body);
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ??
+          'Failed to retrieve group members',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 11. Remove a member from group: DELETE /user/groups/:groupID/members/:groupMemberID
+  Future<Map<String, dynamic>> removeGroupMember(
+    String accessToken,
+    String groupId,
+    String groupMemberId,
+  ) async {
+    final uri = Uri.parse(
+      "$baseUrl/user/groups/$groupId/members/$groupMemberId",
+    );
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isNotEmpty
+          ? jsonDecode(body)
+          : {
+              "status": response.statusCode,
+              "message": "Member removed successfully",
+            };
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ??
+          'Failed to remove member from group',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 12. Update role for a user: PUT /user/groups/:groupID/members/:groupMemberID/role
+  Future<Map<String, dynamic>> updateGroupMemberRole(
+    String accessToken,
+    String groupId,
+    String groupMemberId,
+    String role,
+  ) async {
+    final uri = Uri.parse(
+      "$baseUrl/user/groups/$groupId/members/$groupMemberId/role",
+    );
+    final response = await http.put(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"role": role}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isNotEmpty
+          ? jsonDecode(body)
+          : {
+              "status": response.statusCode,
+              "message": "Role updated successfully",
+            };
+    }
+    throw ApiException(
+      message: jsonDecode(response.body)['message'] ??
+          'Failed to update member role',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 13. Get group posts: GET /groups/:groupId/posts
+  Future<List<PostModel>?> getGroupPosts(
+    String accessToken,
+    String groupId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/groups/$groupId/posts");
+    print("🚀 Fetching group posts: $uri");
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+      print("📥 Group Posts Response [${response.statusCode}]: ${response.body}");
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final body = jsonDecode(response.body);
+        if (body['data'] != null && body['data'] is List) {
+          return (body['data'] as List)
+              .map((postJson) => PostModel.fromJson(postJson))
+              .toList();
+        }
+      }
+    } catch (e) {
+      print("Error fetching group posts: $e");
+    }
+    return <PostModel>[];
+  }
+
+  Future<pkg_http.Response> getTrendingHashtags(String token) async {
+    return _executeWithRetry((t) async {
+      final response = await pkg_http.get(
+        Uri.parse("$baseUrl/hashtags/trending"),
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer $t",
+        },
+      );
+      print(
+          "Trending hashtags response: ${response.body}"); // requested by user
+      return response;
+    }, token);
+  }
+
+  // ================= ALBUMS APIS =================
+
+  // 1. Get User Albums: GET /users/:userId/albums
+  Future<Map<String, dynamic>> getUserAlbums(
+      String accessToken, String userId) async {
+    final uri = Uri.parse("$baseUrl/users/$userId/albums");
+    final response = await http.get(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to retrieve albums',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 2. Create Album: POST /albums/create
+  Future<Map<String, dynamic>> createAlbum({
+    required String accessToken,
+    required String title,
+    String description = "",
+    String visibility = "public",
+  }) async {
+    final uri = Uri.parse("$baseUrl/albums/create");
+    final payload = {
+      "title": title,
+      "description": description,
+      "visibility": visibility,
+    };
+
+    final response = await http.post(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+      body: jsonEncode(payload),
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to create album',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 3. Get Album Details: GET /albums/:albumId
+  Future<Map<String, dynamic>> getAlbumDetails(
+      String accessToken, String albumId) async {
+    final uri = Uri.parse("$baseUrl/albums/$albumId");
+    final response = await http.get(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to retrieve album details',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 4. Delete Album: DELETE /albums/:albumId
+  Future<bool> deleteAlbum(String accessToken, String albumId) async {
+    final uri = Uri.parse("$baseUrl/albums/$albumId");
+    final response = await http.delete(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+    );
+
+    return response.statusCode >= 200 && response.statusCode < 300;
+  }
+
+  // ==========================================
+  // ADMIN API ENDPOINTS
+  // ==========================================
+
+  Future<dynamic> adminManualAddProfileViewer({
+    required String accessToken,
+    required String profileId,
+    required int count,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/profiles/$profileId/views/manual");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"count": count}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminUpdateReportStatus({
+    required String accessToken,
+    required String reportId,
+    required String status,
+    required String actionTaken,
+    String? notes,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/reports/$reportId/status");
+    final payload = {
+      "status": status,
+      "action_taken": actionTaken,
+      if (notes != null) "notes": notes,
+    };
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminSuspendUser({
+    required String accessToken,
+    required String userId,
+    required String suspendedReason,
+    required String suspendedUntil,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/users/$userId/suspend");
+    final payload = {
+      "suspended_reason": suspendedReason,
+      "suspended_until": suspendedUntil,
+    };
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminUpdateUserCredentials({
+    required String accessToken,
+    required String userId,
+    required String username,
+    String? password,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/users/$userId");
+    final Map<String, dynamic> payload = {
+      "username": username,
+    };
+    if (password != null && password.isNotEmpty) {
+      payload["password"] = password;
+    }
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminCreateRole({
+    required String accessToken,
+    required String name,
+    required bool isActive,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/roles/create");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({"name": name, "is_active": isActive}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminAddFollowers({
+    required String accessToken,
+    required String userId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/users/$userId/followers");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminApproveProfileVerification({
+    required String accessToken,
+    required String id,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/verification/$id");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminRejectProfileVerification({
+    required String accessToken,
+    required String id,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/verification-rejection/$id");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminUnsuspendUser({
+    required String accessToken,
+    required String userId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/users/$userId/unsuspend");
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminDeleteReport({
+    required String accessToken,
+    required String reportId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/reports/$reportId");
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminTakeActionOnReviewReport({
+    required String accessToken,
+    required String reportId,
+    Map<String, dynamic>? data,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/support/review-reports/$reportId");
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: data != null ? jsonEncode(data) : null,
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {"status": "success"};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminGetAllReviewReports(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/admin/support/review-reports");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return [];
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminGetReviewReportDetails({
+    required String accessToken,
+    required String reportId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/support/review-reports/$reportId");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminGetAllProfileVerificationRequests(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/admin/profile-verification-requests");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return [];
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminGetReports(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/admin/reports");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return [];
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<dynamic> adminGetProductsByStatus({
+    required String accessToken,
+    String status = 'rejected',
+  }) async {
+    final uri = Uri.parse("$baseUrl/admin/products?status=$status");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return [];
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+}
+
+class ApiException implements Exception {
+  final String message;
+  final int statusCode;
+
+  ApiException({required this.message, required this.statusCode});
+
+  @override
+  String toString() => "ApiException($statusCode): $message";
+}
+
+class UserAlreadyExistsException implements Exception {
+  final String message;
+
+  UserAlreadyExistsException(this.message);
+
+  @override
+  String toString() => message;
+}
+
+class AuthenticatedHttpClient {
+  final ApiClient _client;
+  AuthenticatedHttpClient(this._client);
+
+  void _logRequest(
+      String method, Uri url, Map<String, String>? headers, Object? body) {
+    print("🌐 === HTTP REQUEST ===");
+    print("➡️ Method: $method");
+    print("➡️ URL: $url");
+    if (headers != null) {
+      print("➡️ Headers: $headers");
+    }
+    if (body != null) {
+      print("➡️ Body: $body");
+    }
+    print("=======================");
+  }
+
+  void _logResponse(String method, Uri url, pkg_http.Response response) {
+    print("🌐 === HTTP RESPONSE ===");
+    print("⬅️ Method: $method");
+    print("⬅️ URL: $url");
+    print("⬅️ Status Code: ${response.statusCode}");
+    print("⬅️ Body: ${response.body}");
+    print("========================");
+  }
+
+  Future<pkg_http.Response> _send(
+    String method,
+    Uri url, {
+    Map<String, String>? headers,
+    Object? body,
+    Encoding? encoding,
+    required Future<pkg_http.Response> Function(Map<String, String>? headers)
+        call,
+  }) async {
+    _logRequest(method, url, headers, body);
+    final response = await call(headers);
+    _logResponse(method, url, response);
+    return response;
+  }
+
+  Future<pkg_http.Response> get(Uri url, {Map<String, String>? headers}) async {
+    String? token = _extractToken(headers);
+    if (token == null) {
+      return _send('GET', url,
+          headers: headers, call: (h) => pkg_http.get(url, headers: h));
+    }
+
+    return _client._executeWithRetry(
+      (t) => _send('GET', url,
+          headers: _updateTokenHeader(headers, t),
+          call: (h) => pkg_http.get(url, headers: h)),
+      token,
+    );
+  }
+
+  Future<pkg_http.Response> post(
+    Uri url, {
+    Map<String, String>? headers,
+    Object? body,
+    Encoding? encoding,
+  }) async {
+    String? token = _extractToken(headers);
+    if (token == null) {
+      return _send(
+        'POST',
+        url,
+        headers: headers,
+        body: body,
+        encoding: encoding,
+        call: (h) =>
+            pkg_http.post(url, headers: h, body: body, encoding: encoding),
+      );
+    }
+
+    return _client._executeWithRetry(
+      (t) => _send(
+        'POST',
+        url,
+        headers: _updateTokenHeader(headers, t),
+        body: body,
+        encoding: encoding,
+        call: (h) =>
+            pkg_http.post(url, headers: h, body: body, encoding: encoding),
+      ),
+      token,
+    );
+  }
+
+  Future<pkg_http.Response> put(
+    Uri url, {
+    Map<String, String>? headers,
+    Object? body,
+    Encoding? encoding,
+  }) async {
+    String? token = _extractToken(headers);
+    if (token == null) {
+      return _send(
+        'PUT',
+        url,
+        headers: headers,
+        body: body,
+        encoding: encoding,
+        call: (h) =>
+            pkg_http.put(url, headers: h, body: body, encoding: encoding),
+      );
+    }
+
+    return _client._executeWithRetry(
+      (t) => _send(
+        'PUT',
+        url,
+        headers: _updateTokenHeader(headers, t),
+        body: body,
+        encoding: encoding,
+        call: (h) =>
+            pkg_http.put(url, headers: h, body: body, encoding: encoding),
+      ),
+      token,
+    );
+  }
+
+  Future<pkg_http.Response> delete(
+    Uri url, {
+    Map<String, String>? headers,
+    Object? body,
+    Encoding? encoding,
+  }) async {
+    String? token = _extractToken(headers);
+    if (token == null) {
+      return _send(
+        'DELETE',
+        url,
+        headers: headers,
+        body: body,
+        encoding: encoding,
+        call: (h) =>
+            pkg_http.delete(url, headers: h, body: body, encoding: encoding),
+      );
+    }
+
+    return _client._executeWithRetry(
+      (t) => _send(
+        'DELETE',
+        url,
+        headers: _updateTokenHeader(headers, t),
+        body: body,
+        encoding: encoding,
+        call: (h) =>
+            pkg_http.delete(url, headers: h, body: body, encoding: encoding),
+      ),
+      token,
+    );
+  }
+
+  String? _extractToken(Map<String, String>? headers) {
+    if (headers == null) return null;
+    final auth = headers['Authorization'] ?? headers['authorization'];
+    if (auth != null && auth.startsWith('Bearer ')) {
+      return auth.substring(7);
+    }
+    return null;
+  }
+
+  Map<String, String> _updateTokenHeader(
+    Map<String, String>? headers,
+    String token,
+  ) {
+    final newHeaders = Map<String, String>.from(headers ?? {});
+    if (newHeaders.containsKey('Authorization')) {
+      newHeaders['Authorization'] = 'Bearer $token';
+    } else {
+      newHeaders['authorization'] = 'Bearer $token';
+    }
+    return newHeaders;
+  }
+}

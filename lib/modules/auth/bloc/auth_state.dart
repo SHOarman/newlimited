@@ -1,0 +1,43 @@
+abstract class AuthState {}
+
+// this is for showing form
+class AuthInitial extends AuthState {}
+
+// this is for showing spinner
+class AuthLoading extends AuthState {}
+
+// this is for navigating to login (after verify)
+class AuthSuccess extends AuthState {}
+
+// registration done — carry token to email verification page
+class AuthRegistrationSuccess extends AuthState {
+  final String email;
+  final String token;
+  AuthRegistrationSuccess({required this.email, required this.token});
+}
+
+// this is for successful forgot password request (OTP sent)
+class AuthForgotPasswordSuccess extends AuthState {}
+
+// this is for successful password reset
+class AuthResetPasswordSuccess extends AuthState {}
+
+// this is for successful registration OTP resend
+class AuthResendOtpSuccess extends AuthState {}
+
+// this is showing user already exists message
+class AuthUserExists extends AuthState {
+  final String message;
+  AuthUserExists(this.message);
+}
+
+// this is showing error messge
+class AuthFailure extends AuthState {
+  final String message;
+  AuthFailure(this.message);
+}
+
+class UsernameSuggestionsLoaded extends AuthState {
+  final List<String> suggestions;
+  UsernameSuggestionsLoaded(this.suggestions);
+}

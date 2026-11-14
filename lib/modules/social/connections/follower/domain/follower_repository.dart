@@ -1,0 +1,13 @@
+import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
+
+abstract class FollowerRepository {
+  Future<List<Follower?>> getFollowersOfUser(String userId);
+  Future<dynamic> followUser(String userId);
+  Future<dynamic> unfollowUser(String userId);
+  Future<dynamic> toggleFollowStatus(bool isFollowing, String userId);
+
+  Future<dynamic> followRequestSend(String userId);
+  Future<dynamic> unFollowRequest(String userId);
+
+  Future<List<Follower?>> getFollowingsOfUser(String userId);
+}

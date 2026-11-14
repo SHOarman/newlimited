@@ -1,0 +1,158 @@
+import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
+import 'package:limlit_new/modules/auth/data/auth_remote_ds.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+
+class AuthRepositoryImpl implements AuthRepository {
+  final AuthRemoteDataSource remote;
+  final AuthLocalDataSource local;
+
+  AuthRepositoryImpl(this.remote, this.local);
+
+  @override
+  Future<void> login({required String email, required String password}) async {
+    final response = await remote.login(email, password);
+    final data = response['data'] as Map<String, dynamic>? ?? {};
+    final tokenMap = data['token'] as Map<String, dynamic>? ?? {};
+    final token = tokenMap['access_token']?.toString() ?? '';
+    final refreshToken = tokenMap['refresh_token']?.toString() ?? '';
+    
+    final userMap = data['user'] as Map<String, dynamic>? ?? {};
+    final userId = userMap['id'] ?? '';
+    final username = userMap['username'] ?? '';
+    final role = (userMap['role'] ?? userMap['Role'] ?? 'user').toString();
+    final bool isAdmin = userMap['isAdmin'] == true ||
+        userMap['is_admin'] == true ||
+        role.toLowerCase() == 'admin' ||
+        role.toLowerCase() == 'super_admin' ||
+        role.toLowerCase() == 'superadmin';
+
+    print('🔑 Extracted Token: $token');
+    print('🔄 Extracted Refresh Token: $refreshToken');
+    print('👤 User ID: $userId, Username: $username, Role: $role, IsAdmin: $isAdmin');
+    if (token.isEmpty) {
+      throw Exception('Invalid credentials');
+    }
+
+    print('💾 Saving Access Token...');
+    await local.saveToken(token);
+    if (refreshToken.isNotEmpty) {
+      print('💾 Saving Refresh Token...');
+      await local.saveRefreshToken(refreshToken);
+    } else {
+      print('⚠️ Refresh Token is empty or null, NOT saving.');
+    }
+    await local.saveUserId(userId.toString());
+    await local.saveUsername(username);
+    await local.saveRole(role);
+    await local.saveIsAdmin(isAdmin);
+  }
+
+  @override
+  Future<void> logout() async {
+    await local.clearAll();
+  }
+
+  @override
+  Future<String> registration({
+    required String username,
+    required String email,
+    required String password,
+    required String? fullName,
+    required String? confirmPassword,
+    required String? phoneNumber,
+    required String? countryCode,
+  }) async {
+    final response = await remote.registerUser(
+      username: username,
+      email: email,
+      password: password,
+      fullName: fullName,
+      confirmPassword: confirmPassword,
+      phoneNumber: phoneNumber,
+      countryCode: countryCode,
+    );
+    final token = response['token'] ?? '';
+    print('');
+    print('╔══════════════════════════════════════╗');
+    print('║     ✅ REGISTRATION API RESPONSE      ║');
+    print('╠══════════════════════════════════════╣');
+    print('║  Status       : ${response['status']}');
+    print('║  Token        : $token');
+    print('║  Username     : $username');
+    print('║  Email        : $email');
+    print('║  Full Name    : $fullName');
+    print('║  Phone        : $phoneNumber');
+    print('╚══════════════════════════════════════╝');
+    print('');
+
+    return token; // return token to bloc
+  }
+
+  @override
+  Future<void> sendEmailVerification({
+    required String email,
+    required String verificationCode,
+    String? registrationToken,
+  }) async {
+    final response = await remote.sendEmailVerification(
+      email: email,
+      verificationCode: verificationCode,
+      registrationToken: registrationToken,
+    );
+    if (response != 200 && response != 201) {
+      throw Exception('Email verification failed');
+    }
+  }
+
+  @override
+  Future<void> forgotPassword({required String email}) async {
+    // TODO: implement forgotPassword
+
+    try {
+      final resposne = await remote.forgotPassword(
+        email: email,
+      );
+      print('Forgot password response: $resposne');
+    } catch (e) {
+      throw Exception('Forgot password failed: $e');
+    }
+  }
+
+  @override
+  Future<void> resetPassword({
+    required String email,
+    required String verificationCode,
+    required String password,
+    required String confirmPassword,
+  }) async {
+    try {
+      final response = await remote.resetPassword(
+        email: email,
+        verificationCode: verificationCode,
+        password: password,
+        confirmPassword: confirmPassword,
+      );
+      if (response != 200 && response != 201) {
+        throw Exception('Reset password failed');
+      }
+    } catch (e) {
+      throw Exception('Reset password failed: $e');
+    }
+  }
+
+  @override
+  Future<void> resendRegistrationOtp({required String email}) async {
+    try {
+      final response = await remote.resendRegistrationOtp(email: email);
+      print('Resend OTP response: $response');
+    } catch (e) {
+      throw Exception('Resend OTP failed: $e');
+    }
+  }
+
+  @override
+  Future<List<String>> getUserSuggestion(String userName) {
+    // TODO: implement getUserSuggestion
+    return remote.getUserSuggestion(userName);
+  }
+}

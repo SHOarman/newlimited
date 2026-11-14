@@ -1,0 +1,95 @@
+
+abstract class ProfileEvent {}
+
+class FetchProfileData extends ProfileEvent {}
+
+class FetchProfileDataById extends ProfileEvent {
+  final String id;
+  FetchProfileDataById(this.id);
+}
+
+class ChangeTab extends ProfileEvent {
+  final int index;
+  ChangeTab(this.index);
+}
+
+class UpdateProfileSubmitted extends ProfileEvent {
+  final String? fullName;
+  final String? username;
+  final String? bio;
+  final String? about;
+  final String? city;
+  final String? country;
+  final String? gender;
+  final String? relationshipStatus;
+  final bool? isProfileLocked;
+  final DateTime? dob;
+  final dynamic profilePicture;
+  final dynamic coverPhoto;
+  final String? email;
+  final String? phone;
+
+  UpdateProfileSubmitted({
+    this.fullName,
+    this.username,
+    this.bio,
+    this.about,
+    this.city,
+    this.country,
+    this.gender,
+    this.relationshipStatus,
+    this.isProfileLocked,
+    this.dob,
+    this.profilePicture,
+    this.coverPhoto,
+    this.email,
+    this.phone,
+  });
+}
+
+// 🔹 NEW: Event to fetch specific media (Images/Videos) for the tabs
+class FetchTabMedia extends ProfileEvent {
+  final String userId;
+  final String tabType; // "image" or "videos"
+  FetchTabMedia({required this.userId, required this.tabType});
+}
+
+// 🔹 NEW: Events for Social Interactions on the Profile Page
+class ToggleFollowUser extends ProfileEvent {
+  final String targetUserId;
+  final bool
+  isFollowing; // To determine if we should call follow or unfollow API
+  ToggleFollowUser({required this.targetUserId, required this.isFollowing});
+}
+
+class AddFriendRequest extends ProfileEvent {
+  final String targetUserId;
+  AddFriendRequest({required this.targetUserId});
+}
+
+class CancelFriendRequest extends ProfileEvent {
+  final String targetUserId;
+  CancelFriendRequest({required this.targetUserId});
+}
+
+class AcceptFriendRequestOnProfile extends ProfileEvent {
+  final String targetUserId;
+  final String requestId;
+  AcceptFriendRequestOnProfile({required this.targetUserId, required this.requestId});
+}
+
+class RejectFriendRequestOnProfile extends ProfileEvent {
+  final String targetUserId;
+  final String requestId;
+  RejectFriendRequestOnProfile({required this.targetUserId, required this.requestId});
+}
+
+// 🔹 NEW: Event for Pagination (Load More)
+class LoadMoreTabMedia extends ProfileEvent {
+  final String userId;
+  final String tabType;
+  LoadMoreTabMedia({required this.userId, required this.tabType});
+}
+
+class DeleteAccount extends ProfileEvent {
+}

@@ -1,0 +1,259 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/social/connections/follower/bloc/follower_bloc.dart';
+import 'package:limlit_new/modules/social/connections/follower/bloc/follower_event.dart';
+import 'package:limlit_new/modules/social/connections/follower/bloc/follower_state.dart';
+import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
+
+class FollowerListPage extends StatelessWidget {
+  const FollowerListPage({
+    super.key,
+    required this.userId,
+    required this.fullName,
+    required this.username,
+    this.initialIndex = 0,
+  });
+
+  final String userId;
+  final String fullName;
+  final String username;
+  final int initialIndex; // 0 for Followers, 1 for Following
+
+  static const Color primaryColor = Color(0xfff50083);
+
+  @override
+  Widget build(BuildContext context) {
+    final TextEditingController searchController = TextEditingController();
+    final ValueNotifier<String> searchQueryNotifier = ValueNotifier<String>("");
+
+    return BlocProvider(
+      create: (context) => FollowerBloc(getIt())
+        ..add(FetchFollowers(userId))
+        ..add(FetchFollowings(userId)),
+      child: DefaultTabController(
+        length: 2,
+        initialIndex: initialIndex,
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            elevation: 0.5,
+            leading: IconButton(
+              icon: const Icon(
+                Icons.arrow_back_ios_new,
+                color: FollowerListPage.primaryColor,
+                size: 28,
+              ),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: Text(
+              fullName.isNotEmpty ? fullName : "Network",
+              style: const TextStyle(
+                color: Colors.black,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            bottom: const TabBar(
+              labelColor: FollowerListPage.primaryColor,
+              unselectedLabelColor: Colors.grey,
+              indicatorColor: FollowerListPage.primaryColor,
+              indicatorWeight: 3,
+              tabs: [
+                Tab(text: "Followers"),
+                Tab(text: "Following"),
+              ],
+            ),
+          ),
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+                child: ValueListenableBuilder<String>(
+                  valueListenable: searchQueryNotifier,
+                  builder: (context, searchQuery, _) {
+                    return TextField(
+                      controller: searchController,
+                      onChanged: (value) {
+                        searchQueryNotifier.value = value;
+                      },
+                      decoration: InputDecoration(
+                        hintText: "Search connections...",
+                        hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+                        prefixIcon: const Icon(Icons.search, color: FollowerListPage.primaryColor),
+                        suffixIcon: searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, color: Colors.grey),
+                                onPressed: () {
+                                  searchController.clear();
+                                  searchQueryNotifier.value = "";
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: const Color(0xFFF3F3F3),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(30),
+                          borderSide: BorderSide.none,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(30),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(30),
+                          borderSide: const BorderSide(color: FollowerListPage.primaryColor, width: 1.5),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Expanded(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: searchQueryNotifier,
+                  builder: (context, searchQuery, _) {
+                    return BlocBuilder<FollowerBloc, FollowerState>(
+                      builder: (context, state) {
+                        if (state.errorMessage != null) {
+                          return Center(child: Text(state.errorMessage!));
+                        }
+
+                        return TabBarView(
+                          children: [
+                            _buildList(
+                              context,
+                              state.followers,
+                              state.isLoadingFollowers,
+                              "No followers yet",
+                              searchQuery,
+                            ),
+                            _buildList(
+                              context,
+                              state.followings,
+                              state.isLoadingFollowings,
+                              "Not following anyone yet",
+                              searchQuery,
+                            ),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildList(
+    BuildContext context,
+    List<Follower?> items,
+    bool isLoading,
+    String emptyMsg,
+    String searchQuery,
+  ) {
+    if (isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: FollowerListPage.primaryColor),
+      );
+    }
+
+    final filteredItems = items.where((item) {
+      if (item == null) return false;
+      if (searchQuery.isEmpty) return true;
+      final query = searchQuery.toLowerCase();
+      return item.fullName.toLowerCase().contains(query) ||
+          item.username.toLowerCase().contains(query);
+    }).toList();
+
+    if (filteredItems.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.group_outlined, size: 80, color: Colors.grey),
+            const SizedBox(height: 15),
+            Text(
+              searchQuery.isNotEmpty ? "No matching connections found" : emptyMsg,
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      itemCount: filteredItems.length,
+      itemBuilder: (context, index) {
+        final item = filteredItems[index]!;
+        return _buildFollowerListItem(context, item);
+      },
+    );
+  }
+
+  Widget _buildFollowerListItem(BuildContext context, Follower itemData) {
+    return ListTile(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ProfilePage(userId: itemData.id)),
+        );
+      },
+      leading: CircleAvatar(
+        radius: 24,
+        backgroundImage: (itemData.avatarUrl?.isNotEmpty ?? false)
+            ? CachedNetworkImageProvider(itemData.avatarUrl!)
+            : null,
+        child: (itemData.avatarUrl?.isEmpty ?? true)
+            ? const Icon(Icons.person)
+            : null,
+      ),
+      title: Text(
+        itemData.fullName,
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+      ),
+      subtitle: itemData.username.isNotEmpty
+          ? Text(
+              "@${itemData.username}",
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            )
+          : null,
+      trailing: _buildActionButton(context, itemData),
+    );
+  }
+
+  Widget _buildActionButton(BuildContext context, Follower itemData) {
+    final bool isFollowing = itemData.isFollowingBack;
+
+    return SizedBox(
+      height: 32,
+      child: ElevatedButton(
+        onPressed: () {
+          context.read<FollowerBloc>().add(
+            ToggleFollow(isFollowing, itemData.id, userId),
+          );
+        },
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          backgroundColor: isFollowing ? Colors.grey[200] : FollowerListPage.primaryColor,
+          foregroundColor: isFollowing ? Colors.black87 : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        child: Text(
+          isFollowing ? "Following" : "Follow",
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+}

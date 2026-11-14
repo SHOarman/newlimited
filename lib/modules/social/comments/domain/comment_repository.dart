@@ -1,0 +1,29 @@
+abstract class CommentRepository {
+  Future<dynamic> sendComment(String postId, String comment);
+
+  Future<dynamic> sendStoriesComment(String storyId, String comment);
+
+  Future<dynamic> getStoriesComments(String commentId);
+
+  Future<dynamic> getPostComments(String postId, {bool forceRefresh = false});
+
+  Future<dynamic> sendCommentReply(
+    String commentId,
+    String postId,
+    String message,
+  );
+
+  Future<dynamic> deleteComment(String commentId);
+
+  Future<dynamic> getCommentReplies(String commentId, {bool forceRefresh = false});
+  
+  Future<dynamic> getCommentReactions(String commentId, {bool forceRefresh = false});
+
+  Future<Map<String, dynamic>> getAuthUserDetails();
+
+  Future<dynamic> toggleCommentLike(String commentId, bool isLiked);
+
+  Future<void> prefetchCommentsForPost(String postId);
+
+  void clearCache();
+}

@@ -1,0 +1,375 @@
+import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
+
+class PostModel {
+  final String id;
+  final String userId;
+  final String type; // video, text_post, image, etc.
+  final String caption;
+  final String audienceType;
+  final int totalLikeCount;
+  final int totalCommentCount;
+  final double totalViewCount;
+  final int totalShareCount;
+  final UserModel? user;
+  final List<MediaModel> media;
+  final List<HashtagModel> hashtags;
+  final PollModel? poll;
+  final DateTime? createdAt;
+  final bool isSaved;
+  final String userReaction;
+  final PostModel? sharedPost;
+
+  PostModel({
+    this.id = '',
+    this.userId = '',
+    this.type = '',
+    this.caption = '',
+    this.audienceType = 'public',
+    this.totalLikeCount = 0,
+    this.totalCommentCount = 0,
+    this.totalViewCount = 0,
+    this.totalShareCount = 0,
+    this.user,
+    this.media = const [],
+    this.hashtags = const [],
+    this.poll,
+    this.createdAt,
+    this.isSaved = false,
+    this.userReaction = '',
+    this.sharedPost,
+  });
+
+  PostModel copyWith({
+    String? id,
+    String? userId,
+    String? type,
+    String? caption,
+    String? audienceType,
+    int? totalLikeCount,
+    int? totalCommentCount,
+    double? totalViewCount,
+    int? totalShareCount,
+    UserModel? user,
+    List<MediaModel>? media,
+    List<HashtagModel>? hashtags,
+    PollModel? poll,
+    DateTime? createdAt,
+    bool? isSaved,
+    String? userReaction,
+    PostModel? sharedPost,
+  }) {
+    return PostModel(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      type: type ?? this.type,
+      caption: caption ?? this.caption,
+      audienceType: audienceType ?? this.audienceType,
+      totalLikeCount: totalLikeCount ?? this.totalLikeCount,
+      totalCommentCount: totalCommentCount ?? this.totalCommentCount,
+      totalViewCount: totalViewCount ?? this.totalViewCount,
+      totalShareCount: totalShareCount ?? this.totalShareCount,
+      user: user ?? this.user,
+      media: media ?? this.media,
+      hashtags: hashtags ?? this.hashtags,
+      poll: poll ?? this.poll,
+      createdAt: createdAt ?? this.createdAt,
+      isSaved: isSaved ?? this.isSaved,
+      userReaction: userReaction ?? this.userReaction,
+      sharedPost: sharedPost ?? this.sharedPost,
+    );
+  }
+
+  factory PostModel.fromJson(Map<String, dynamic> json) {
+    PostModel? parsedSharedPost;
+    if (json['shared_post'] != null && json['shared_post'] is Map<String, dynamic>) {
+      parsedSharedPost = PostModel.fromJson(json['shared_post']);
+    }
+
+    // 1. Extract Top Level Values
+    final String postId = json['id']?.toString() ?? '';
+    final String postType = json['type']?.toString() ?? '';
+    final String mediaUrl = json['media_url']?.toString() ?? '';
+
+    // 2. Handle Nested Objects
+    final stats = json['stats'] ?? {};
+    final reactions = stats['reactions'] ?? {};
+    final interaction = json['user_interaction'] ?? {};
+
+    // Calculate total reactions count from reactions map if present
+    int totalReactions = 0;
+    if (reactions is Map) {
+      reactions.forEach((key, value) {
+        if (value is num) {
+          totalReactions += value.toInt();
+        }
+      });
+    }
+
+    // 3. Handle Media Logic
+    List<MediaModel> mediaList = [];
+
+    if (mediaUrl.isNotEmpty) {
+      final lower = mediaUrl.toLowerCase();
+      final isVideoExtension = lower.endsWith('.mp4') ||
+          lower.endsWith('.mov') ||
+          lower.endsWith('.webm') ||
+          lower.endsWith('.mkv') ||
+          lower.endsWith('.m4v') ||
+          lower.endsWith('.3gp') ||
+          lower.endsWith('.avi');
+
+      // Determine if it's a video based on extension or API post type
+      String derivedType = 'image';
+      if (lower.contains('text_dummy_holder') || postType == 'text' || lower.endsWith('.txt')) {
+        derivedType = 'text';
+      } else if (isVideoExtension || postType == 'video') {
+        derivedType = 'video';
+      }
+
+      mediaList = [
+        MediaModel(
+          url: mediaUrl,
+          id: '${postId}_media', // Unique ID for the media
+          postId: postId, // Link back to the post
+          mediaType: derivedType, // 'video' or 'image'
+          provider: 'google_cloud',
+          providerId: '',
+        ),
+      ];
+    } else if (json['media'] != null && json['media'] is List) {
+      mediaList = (json['media'] as List)
+          .map((i) => MediaModel.fromJson(i))
+          .toList();
+    }
+
+    final lowerUrl = mediaUrl.toLowerCase();
+    final bool hasVideo = postType == 'video' ||
+        mediaList.any((m) => m.mediaType == 'video') ||
+        lowerUrl.endsWith('.mp4') ||
+        lowerUrl.endsWith('.mov') ||
+        lowerUrl.endsWith('.webm') ||
+        lowerUrl.endsWith('.mkv');
+
+    return PostModel(
+      id: postId,
+      userId: json['user']?['id']?.toString() ?? '',
+      type: hasVideo ? 'video' : postType,
+      caption: json['caption']?.toString() ?? '',
+      audienceType: json['audience_type']?.toString() ?? 'public',
+
+      // Stats from nested objects
+      totalLikeCount: totalReactions > 0
+          ? totalReactions
+          : (reactions['like'] ?? stats['like_count'] ?? json['like_count'] ?? stats['likes'] ?? json['total_likes'] ?? 0),
+      totalCommentCount: stats['comment_count'] ?? json['comment_count'] ?? stats['comments'] ?? json['total_comments'] ?? 0,
+      totalViewCount: (stats['view_count'] ?? json['view_count'] ?? 0).toDouble(),
+      totalShareCount: stats['share_count'] ?? json['share_count'] ?? stats['shares'] ?? 0,
+
+      user: json['user'] != null ? UserModel.fromJson(json['user']) : null,
+      media: mediaList,
+
+      // Interaction from nested objects
+      isSaved: interaction['is_saved'] ?? false,
+      userReaction: interaction['user_reaction']?.toString() ??
+          interaction['reaction_type']?.toString() ??
+          json['user_reaction']?.toString() ??
+          json['reaction_type']?.toString() ??
+          '',
+
+      hashtags: json['hashtags'] != null && json['hashtags'] is List
+          ? (json['hashtags'] as List)
+                .map((i) => HashtagModel.fromJson(i))
+                .toList()
+          : [],
+
+      poll: json['poll'] != null ? PollModel.fromJson(json['poll']) : null,
+
+      sharedPost: parsedSharedPost,
+
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'type': type,
+      'caption': caption,
+      'stats': {
+        'like_count': totalLikeCount,
+        'comment_count': totalCommentCount,
+        'view_count': totalViewCount,
+        'share_count': totalShareCount,
+      },
+      'user': user?.toJson(),
+      'media_url': media.isNotEmpty ? media.first.url : null,
+      'created_at': createdAt?.toIso8601String(),
+      'shared_post': sharedPost?.toJson(),
+    };
+  }
+}
+
+class UserModel {
+  final String id;
+  final String username;
+  final String
+  fullName; // API doesn't provide this in the snippet, we'll use username as fallback
+  final String profilePicture;
+  final bool isVerified;
+  final bool isFollowing;
+  final bool isFollowedBy;
+  final bool followRequested;
+  final int followerCount;
+  final int followingCount;
+
+  UserModel({
+    this.id = '',
+    this.username = '',
+    this.fullName = '',
+    this.profilePicture = '',
+    this.isVerified = false,
+    this.isFollowing = false,
+    this.isFollowedBy = false,
+    this.followRequested = false,
+    this.followerCount = 0,
+    this.followingCount = 0,
+  });
+
+  UserModel copyWith({
+    String? id,
+    String? username,
+    String? fullName,
+    String? profilePicture,
+    bool? isVerified,
+    bool? isFollowing,
+    bool? isFollowedBy,
+    bool? followRequested,
+    int? followerCount,
+    int? followingCount,
+  }) {
+    return UserModel(
+      id: id ?? this.id,
+      username: username ?? this.username,
+      fullName: fullName ?? this.fullName,
+      profilePicture: profilePicture ?? this.profilePicture,
+      isVerified: isVerified ?? this.isVerified,
+      isFollowing: isFollowing ?? this.isFollowing,
+      isFollowedBy: isFollowedBy ?? this.isFollowedBy,
+      followRequested: followRequested ?? this.followRequested,
+      followerCount: followerCount ?? this.followerCount,
+      followingCount: followingCount ?? this.followingCount,
+    );
+  }
+
+  factory UserModel.fromJson(Map<String, dynamic> json) {
+    return UserModel(
+      id: json['id']?.toString() ?? '',
+      username: json['username']?.toString() ?? '', // Matches JSON
+      fullName: json['full_name']?.toString() ?? json['username']?.toString() ?? '',
+      profilePicture: json['profile_picture']?.toString() ?? '', // Matches JSON
+      isVerified: json['is_verified'] ?? false,
+      isFollowing: json['is_following'] ?? false,
+      isFollowedBy: json['is_followed_by'] ?? false,
+      followRequested: json['follow_requested'] ?? false,
+      followerCount: json['follower_count'] ?? 0,
+      followingCount: json['following_count'] ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'username': username,
+      'profile_picture': profilePicture,
+      'is_verified': isVerified,
+      'is_following': isFollowing,
+      'is_followed_by': isFollowedBy,
+      'follow_requested': followRequested,
+    };
+  }
+}
+
+class HashtagModel {
+  final String id;
+  final String name;
+
+  HashtagModel({this.id = '', this.name = ''});
+
+  factory HashtagModel.fromJson(Map<String, dynamic> json) {
+    return HashtagModel(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+}
+
+class PollModel {
+  final String id;
+  final String question;
+  final bool allowMultiple;
+  final List<PollOptionModel> options;
+  final DateTime? expiresAt;
+
+  PollModel({
+    this.id = '',
+    this.question = '',
+    this.allowMultiple = false,
+    this.options = const [],
+    this.expiresAt,
+  });
+
+  factory PollModel.fromJson(Map<String, dynamic> json) {
+    return PollModel(
+      id: json['id']?.toString() ?? '',
+      question: json['question']?.toString() ?? '',
+      allowMultiple: json['allow_multiple'] ?? false,
+      options: json['options'] != null && json['options'] is List
+          ? (json['options'] as List)
+                .map((i) => PollOptionModel.fromJson(i))
+                .toList()
+          : [],
+      expiresAt: json['expires_at'] != null
+          ? DateTime.tryParse(json['expires_at'])
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'question': question,
+      'options': options.map((i) => i.toJson()).toList(),
+    };
+  }
+}
+
+class PollOptionModel {
+  final String id;
+  final String optionText;
+  final int position;
+  final int voteCount;
+
+  PollOptionModel({
+    this.id = '',
+    this.optionText = '',
+    this.position = 0,
+    this.voteCount = 0,
+  });
+
+  factory PollOptionModel.fromJson(Map<String, dynamic> json) {
+    return PollOptionModel(
+      id: json['id']?.toString() ?? '',
+      optionText: json['option_text']?.toString() ?? '',
+      position: json['position'] ?? 0,
+      voteCount: json['vote_count'] ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {'id': id, 'option_text': optionText, 'vote_count': voteCount};
+  }
+}
