@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
@@ -18,9 +19,18 @@ extension BuildContextExt on BuildContext {
 }
 
 class AppShellView extends StatelessWidget {
-  final ValueNotifier<int> _index = ValueNotifier<int>(0);
+  final ValueNotifier<int> _index = ValueNotifier<int>(
+    _hasAdminSession() ? 8 : 0,
+  );
 
   AppShellView({super.key});
+
+  static bool _hasAdminSession() {
+    final auth = getIt<AuthLocalDataSource>();
+    final role = (auth.cachedRole ?? '').toLowerCase();
+    return auth.cachedIsAdmin == true ||
+        role == 'admin' || role == 'super_admin' || role == 'superadmin';
+  }
 
   void _triggerInitialEvents(BuildContext context) {
     try {
@@ -66,7 +76,8 @@ class AppShellView extends StatelessWidget {
               final double screenWidth = context.width;
               if (screenWidth < 900) {
                 return AppShellMobile(
-                  currentIndex: index,
+                  // The admin workspace is currently a desktop layout.
+                  currentIndex: index >= 8 ? 0 : index,
                   onTabSelected: (val) {
                     if (val != index) {
                       FocusManager.instance.primaryFocus?.unfocus();

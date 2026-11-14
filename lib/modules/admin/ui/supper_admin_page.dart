@@ -4,6 +4,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 
 class SuperAdminState {
   static final ValueNotifier<String> activeSection = ValueNotifier<String>('Review Reports');
@@ -36,23 +37,23 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   List<dynamic> _reviewReports = [];
   List<dynamic> _userReports = [];
   List<dynamic> _verificationRequests = [];
+  final Map<String, ProfileModel> _verificationProfiles = {};
   List<dynamic> _products = [];
-  final _adminEmailController = TextEditingController();
-  final _adminPasswordController = TextEditingController();
   String? _adminAccessToken;
-  bool _isSigningIn = false;
 
   @override
   void initState() {
     super.initState();
     SuperAdminState.activeSection.addListener(_onSectionChanged);
+    _adminAccessToken = getIt<AuthLocalDataSource>().cachedToken;
+    if (_adminAccessToken != null && _adminAccessToken!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadSectionData());
+    }
   }
 
   @override
   void dispose() {
     SuperAdminState.activeSection.removeListener(_onSectionChanged);
-    _adminEmailController.dispose();
-    _adminPasswordController.dispose();
     super.dispose();
   }
 
@@ -69,40 +70,6 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
 
   Future<String?> _getToken() async {
     return _adminAccessToken;
-  }
-
-  Future<void> _signInAsAdmin() async {
-    if (_adminEmailController.text.trim().isEmpty || _adminPasswordController.text.isEmpty) {
-      Fluttertoast.showToast(msg: 'Email and password are required');
-      return;
-    }
-    setState(() => _isSigningIn = true);
-    try {
-      final response = await getIt<ApiClient>().login(
-        identifier: _adminEmailController.text.trim(),
-        password: _adminPasswordController.text,
-      );
-      final data = response['data'] is Map ? response['data'] as Map : response;
-      final user = data['user'] is Map ? data['user'] as Map : <dynamic, dynamic>{};
-      final tokenData = data['token'] is Map ? data['token'] as Map : <dynamic, dynamic>{};
-      final role = (user['role'] ?? user['Role'] ?? '').toString().toLowerCase();
-      final isAdmin = user['is_admin'] == true || user['isAdmin'] == true ||
-          role == 'admin' || role == 'super_admin' || role == 'superadmin';
-      final token = (tokenData['access_token'] ?? data['access_token'] ?? data['token'] ?? '').toString();
-      if (!isAdmin || token.isEmpty) {
-        throw Exception('This account does not have admin access.');
-      }
-      if (!mounted) return;
-      setState(() {
-        _adminAccessToken = token;
-        _adminPasswordController.clear();
-      });
-      await _loadSectionData();
-    } catch (e) {
-      if (mounted) Fluttertoast.showToast(msg: 'Admin sign-in failed: $e');
-    } finally {
-      if (mounted) setState(() => _isSigningIn = false);
-    }
   }
 
   Future<void> _loadSectionData() async {
@@ -133,6 +100,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
       } else if (section == 'Profile Verification') {
         final res = await api.adminGetAllProfileVerificationRequests(token);
         _verificationRequests = _extractList(res);
+        await _loadVerificationProfiles(token, _verificationRequests);
       } else if (section == 'Products') {
         final res = await api.adminGetProductsByStatus(accessToken: token, status: 'rejected');
         _products = _extractList(res);
@@ -149,6 +117,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
         try {
           final r3 = await api.adminGetAllProfileVerificationRequests(token);
           _verificationRequests = _extractList(r3);
+          await _loadVerificationProfiles(token, _verificationRequests);
         } catch (_) {}
         try {
           final r4 = await api.adminGetProductsByStatus(accessToken: token, status: 'rejected');
@@ -186,6 +155,24 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     _userReports = [];
     _verificationRequests = [];
     _products = [];
+    _verificationProfiles.clear();
+  }
+
+  Future<void> _loadVerificationProfiles(String token, List<dynamic> requests) async {
+    _verificationProfiles.clear();
+    final profileIds = <String>{};
+    for (final request in requests.whereType<Map>()) {
+      final profileId = _verificationUserId(request);
+      if (profileId.isNotEmpty) profileIds.add(profileId);
+    }
+    await Future.wait(profileIds.map((profileId) async {
+      try {
+        final profile = await getIt<ApiClient>().getProfileDataById(token, profileId);
+        if (profile != null) _verificationProfiles[profileId] = profile;
+      } catch (_) {
+        // Use user details embedded in the verification request if lookup fails.
+      }
+    }));
   }
 
   List<dynamic> _extractList(dynamic res) {
@@ -199,9 +186,19 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     return [];
   }
 
+  String _verificationUserId(Map request) {
+    final nestedUser = request['user'] is Map ? request['user'] as Map : null;
+    final nestedProfile = request['profile'] is Map ? request['profile'] as Map : null;
+    return (request['user_id'] ?? request['userId'] ?? request['profile_id'] ??
+        request['profileId'] ?? request['requested_user_id'] ?? nestedUser?['id'] ??
+        nestedProfile?['id'] ?? request['id'] ?? '').toString();
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_adminAccessToken == null) return _buildAdminSignIn();
+    if (_adminAccessToken == null || _adminAccessToken!.isEmpty) {
+      return _buildAdminAccessRequired();
+    }
     return ValueListenableBuilder<String>(
       valueListenable: SuperAdminState.activeSection,
       builder: (context, section, _) {
@@ -267,7 +264,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     );
   }
 
-  Widget _buildAdminSignIn() {
+  Widget _buildAdminAccessRequired() {
     return Scaffold(
       backgroundColor: const Color(0xFFF3F6FC),
       body: Center(
@@ -281,15 +278,9 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Icon(Icons.admin_panel_settings_outlined, size: 48, color: Color(0xff2563EB)),
                 const SizedBox(height: 12),
-                const Text('Super Admin Sign In', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const Text('Admin access required', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text('Use an account authorized by the server.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
-                const SizedBox(height: 22),
-                TextField(controller: _adminEmailController, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder(), prefixIcon: Icon(Icons.email_outlined))),
-                const SizedBox(height: 12),
-                TextField(controller: _adminPasswordController, obscureText: true, onSubmitted: (_) => _signInAsAdmin(), decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder(), prefixIcon: Icon(Icons.lock_outline))),
-                const SizedBox(height: 18),
-                FilledButton(onPressed: _isSigningIn ? null : _signInAsAdmin, child: _isSigningIn ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Continue')),
+                const Text('Sign in with an account that has an admin role to view this dashboard.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
               ]),
             ),
           ),
@@ -363,15 +354,15 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
       case 'Overview':
         return "Live system metrics and administrative overview";
       case 'Review Reports':
-        return "Live review reports from /admin/support/review-reports";
+        return "Review and manage reports submitted on reviews";
       case 'Profile Verification':
-        return "Live pending profile verifications from /admin/profile-verification-requests";
+        return "Review pending profile verification requests";
       case 'User Reports':
-        return "Live user complaints from /admin/reports";
+        return "Review and manage user complaints";
       case 'User Management':
         return "Manage live user suspensions, credentials, followers and profile views";
       case 'Products':
-        return "Live rejected products from /admin/products?status=rejected";
+        return "Review products that need administrative attention";
       case 'Roles':
         return "Create and manage system permission roles";
       default:
@@ -596,7 +587,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                   Text(
                                     _errorMessage != null
                                         ? "No live data available (API returned ${_errorStatusCode ?? 'error'})."
-                                        : "No review reports found in backend database.",
+                                        : "No review reports to display.",
                                     style: TextStyle(color: Colors.grey[600], fontSize: 13),
                                   ),
                                 ],
@@ -938,7 +929,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(8)),
                   child: Row(
                     children: [
-                      const Text("Calls ", style: TextStyle(fontSize: 11, color: Colors.grey)),
+                      const Text("Action ", style: TextStyle(fontSize: 11, color: Colors.grey)),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                         decoration: BoxDecoration(color: purpleColor.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(4)),
@@ -947,8 +938,8 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                       const SizedBox(width: 6),
                       const Expanded(
                         child: Text(
-                          "/admin/support/review-reports/:reportId",
-                          style: TextStyle(fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.bold),
+                          "Update review report",
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -1038,18 +1029,29 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
               itemCount: _verificationRequests.length,
               separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE5E7EB)),
               itemBuilder: (context, index) {
-                final req = _verificationRequests[index] as Map<String, dynamic>;
+                final req = Map<String, dynamic>.from(_verificationRequests[index] as Map);
                 final id = (req['id'] ?? req['ID'] ?? req['_id'] ?? index.toString()).toString();
-                final name = (req['name'] ?? req['full_name'] ?? req['profile_id'] ?? 'User $id').toString();
+                final profileId = _verificationUserId(req);
+                final profile = _verificationProfiles[profileId];
+                final name = (req['full_name'] ?? req['fullName'] ?? req['name'] ?? profile?.fullName ?? '').toString().trim();
+                final username = (req['username'] ?? profile?.username ?? '').toString().trim();
+                final displayName = name.isNotEmpty ? name : (username.isNotEmpty ? '@$username' : 'User details unavailable');
+                final avatarUrl = (req['profile_picture'] ?? req['avatar_url'] ?? profile?.profilePicture ?? '').toString();
 
                 return ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   leading: CircleAvatar(
                     backgroundColor: Colors.blue.withValues(alpha: 0.1),
-                    child: const Icon(Icons.verified_user_outlined, color: Colors.blue, size: 20),
+                    backgroundImage: avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
+                    child: avatarUrl.isEmpty
+                        ? const Icon(Icons.verified_user_outlined, color: Colors.blue, size: 20)
+                        : null,
                   ),
-                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text("ID: $id • Status: ${req['status'] ?? 'pending'}", style: const TextStyle(fontSize: 11)),
+                  title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  subtitle: Text(
+                    '${username.isNotEmpty ? '@$username  •  ' : ''}Request ID: $id  •  Status: ${req['status'] ?? 'pending'}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1469,28 +1471,28 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
               icon: Icons.rate_review_outlined,
               title: "Review Reports",
               value: "${_reviewReports.length}",
-              trend: "From /admin/support/review-reports",
+              trend: "Review activity",
               color: purpleColor,
             ),
             _buildStatCard(
               icon: Icons.report_problem_outlined,
               title: "User Reports",
               value: "${_userReports.length}",
-              trend: "From /admin/reports",
+              trend: "User safety",
               color: Colors.orange,
             ),
             _buildStatCard(
               icon: Icons.verified_user_outlined,
               title: "Pending Verifications",
               value: "${_verificationRequests.length}",
-              trend: "From /admin/profile-verification-requests",
+              trend: "Verification queue",
               color: Colors.blue,
             ),
             _buildStatCard(
               icon: Icons.shopping_bag_outlined,
               title: "Rejected Products",
               value: "${_products.length}",
-              trend: "From /admin/products?status=rejected",
+              trend: "Product moderation",
               color: Colors.deepOrange,
             ),
           ],
