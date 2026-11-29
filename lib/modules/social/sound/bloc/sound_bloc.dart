@@ -44,5 +44,62 @@ class SoundBloc extends Bloc<SoundEvent, SoundState> {
         }
       }
     });
+
+    // 3. Handle Update Sound (PUT /sound/:id)
+    on<UpdateSound>((event, emit) async {
+      try {
+        final updatedSound = await repository.updateSound(
+          soundId: event.soundId,
+          title: event.title,
+          description: event.description,
+          singer: event.singer,
+          language: event.language,
+        );
+
+        if (state is SoundLoaded) {
+          final currentState = state as SoundLoaded;
+          final updatedAll = currentState.allSounds.map((s) {
+            return s.id == event.soundId ? updatedSound : s;
+          }).toList();
+          final updatedSearch = currentState.searchResults.map((s) {
+            return s.id == event.soundId ? updatedSound : s;
+          }).toList();
+
+          emit(
+            currentState.copyWith(
+              allSounds: updatedAll,
+              searchResults: updatedSearch,
+            ),
+          );
+        }
+      } catch (e) {
+        emit(SoundFailure(e.toString()));
+      }
+    });
+
+    // 4. Handle Delete Sound (DELETE /sound/:id)
+    on<DeleteSound>((event, emit) async {
+      try {
+        final success = await repository.deleteSound(event.soundId);
+        if (success && state is SoundLoaded) {
+          final currentState = state as SoundLoaded;
+          final filteredAll = currentState.allSounds
+              .where((s) => s.id != event.soundId)
+              .toList();
+          final filteredSearch = currentState.searchResults
+              .where((s) => s.id != event.soundId)
+              .toList();
+
+          emit(
+            currentState.copyWith(
+              allSounds: filteredAll,
+              searchResults: filteredSearch,
+            ),
+          );
+        }
+      } catch (e) {
+        emit(SoundFailure(e.toString()));
+      }
+    });
   }
 }

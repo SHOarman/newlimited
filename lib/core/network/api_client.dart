@@ -530,38 +530,59 @@ class ApiClient {
   }
 
   Future<List<Friend>?> getFriendList(String accessToken) async {
-    final uri = Uri.parse("$baseUrl/user/friends");
+    const int pageLimit = 50;
+    const int maxPages = 20;
+    final List<Friend> friends = [];
+    int page = 1;
 
-    final response = await http.get(
-      uri,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $accessToken',
-      },
-    );
+    while (page <= maxPages) {
+      final uri = Uri.parse("$baseUrl/user/friends?page=$page&limit=$pageLimit");
 
-    Map<String, dynamic> body = {};
-    List<Friend> friends = [];
-    try {
-      body = jsonDecode(response.body);
-      if (body['status'] == 200) {
-        if (body['data'] != null) {
-          friends = (body['data'] as List)
-              .map((friendJson) => Friend.fromJson(friendJson))
-              .toList();
-        }
-      }
-    } catch (_) {}
-    print(" Friend list response: $body");
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return friends;
-    } else {
-      throw ApiException(
-        message: body['message'] ?? 'Failed to fetch friend list',
-        statusCode: response.statusCode,
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
       );
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (friends.isNotEmpty) return friends;
+        Map<String, dynamic> body = {};
+        try {
+          body = jsonDecode(response.body);
+        } catch (_) {}
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch friend list',
+          statusCode: response.statusCode,
+        );
+      }
+
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is! Map<String, dynamic>) break;
+        final rawList = decoded['data'];
+        if (rawList is! List || rawList.isEmpty) break;
+
+        final pageItems = rawList
+            .whereType<Map<String, dynamic>>()
+            .map(Friend.fromJson)
+            .toList();
+        friends.addAll(pageItems);
+
+        final totalPages = decoded['total_pages'] is int
+            ? decoded['total_pages'] as int
+            : int.tryParse(decoded['total_pages']?.toString() ?? '');
+        if (totalPages != null && page >= totalPages) break;
+        if (pageItems.length < pageLimit) break;
+        page++;
+      } catch (e) {
+        debugPrint("Failed to parse friend list: $e");
+        break;
+      }
     }
+
+    return friends;
   }
 
   // this is for friend
@@ -579,15 +600,20 @@ class ApiClient {
     Map<String, dynamic> body = {};
     List<FriendRequest> requests = [];
     try {
-      body = jsonDecode(response.body);
-      if (body['status'] == 200) {
-        if (body['data'] != null) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+        if ((body['status'] == null || body['status'] == 200) &&
+            body['data'] is List) {
           requests = (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
               .map((requestJson) => FriendRequest.fromJson(requestJson))
               .toList();
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint("Failed to parse friend requests response: $e");
+    }
     print(" Friend requests response: $body");
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -617,17 +643,22 @@ class ApiClient {
     Map<String, dynamic> body = {};
     List<FriendSuggestion> suggestions = [];
     try {
-      body = jsonDecode(response.body);
-      if (body['status'] == 200) {
-        if (body['data'] != null) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+        if ((body['status'] == null || body['status'] == 200) &&
+            body['data'] is List) {
           suggestions = (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
               .map(
                 (suggestionJson) => FriendSuggestion.fromJson(suggestionJson),
               )
               .toList();
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint("Failed to parse friend suggestions response: $e");
+    }
     print(" Friend suggestions response: $body");
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -753,7 +784,7 @@ class ApiClient {
     String accessToken,
     String requestId,
   ) async {
-    final uri = Uri.parse("$baseUrl/user/friend-requests/$requestId/accept");
+    final uri = Uri.parse("$baseUrl/user/friend-requests/$requestId");
     print("🚀 Outgoing Reject Friend Request API Call -> DELETE: $uri");
 
     final response = await http.delete(
@@ -766,13 +797,16 @@ class ApiClient {
 
     Map<String, dynamic> body = {};
     try {
-      body = jsonDecode(response.body);
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
     } catch (_) {}
     print(
       "📥 Incoming Reject Friend Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
-    if (response.statusCode >= 200 || response.statusCode < 300) {
+    if (response.statusCode >= 200 && response.statusCode < 300) {
       return true;
     } else {
       throw ApiException(
@@ -1102,85 +1136,80 @@ class ApiClient {
     }
   }
 
-  Future<List<Follower>> getFollowers(String accessToken, String userId) async {
-    final uri = Uri.parse("$baseUrl/user/$userId/followers");
+  Future<List<Follower>> _fetchFollowList(
+    String accessToken,
+    String endpointPath,
+    String label,
+  ) async {
+    const int pageLimit = 50;
+    const int maxPages = 20;
+    final List<Follower> results = [];
+    int page = 1;
 
-    final response = await http.get(
-      uri,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $accessToken',
-      },
-    );
-
-    // ✅ Check API response first
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(
-        message: response.body,
-        statusCode: response.statusCode,
+    while (page <= maxPages) {
+      final uri = Uri.parse("$baseUrl$endpointPath?page=$page&limit=$pageLimit");
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
       );
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(
+          message: response.body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is! Map<String, dynamic>) {
+          break;
+        }
+        final rawList = decoded['data'];
+        if (rawList is! List || rawList.isEmpty) {
+          break;
+        }
+        final pageItems = rawList
+            .whereType<Map<String, dynamic>>()
+            .map(Follower.fromJson)
+            .toList();
+        results.addAll(pageItems);
+
+        final totalPages = decoded['total_pages'] is int
+            ? decoded['total_pages'] as int
+            : int.tryParse(decoded['total_pages']?.toString() ?? '');
+        if (totalPages != null && page >= totalPages) {
+          break;
+        }
+        if (pageItems.length < pageLimit) {
+          break;
+        }
+        page++;
+      } catch (e) {
+        print("Error parsing $label: $e");
+        throw ApiException(
+          message: "Failed to parse $label response",
+          statusCode: response.statusCode,
+        );
+      }
     }
 
-    try {
-      final decoded = jsonDecode(response.body);
-
-      final List<Follower> followers =
-          (decoded['data'] as List).map((e) => Follower.fromJson(e)).toList();
-
-      print("Followers parsed: ${response.body}");
-
-      return followers;
-    } catch (e) {
-      print("Error parsing followers: $e");
-
-      throw ApiException(
-        message: "Failed to parse followers response",
-        statusCode: response.statusCode,
-      );
-    }
+    return results;
   }
 
-  // todo: its still remain
+  Future<List<Follower>> getFollowers(String accessToken, String userId) async {
+    return _fetchFollowList(accessToken, "/user/$userId/followers", "followers");
+  }
+
   // this is for getting the following list of the user and it will be used in the profile page to show the following list of the user and also in the friend suggestion page to show the mutual friends of the user
   Future<List<Follower>> getFollowings(
     String accessToken,
     String userId,
   ) async {
-    final uri = Uri.parse("$baseUrl/user/$userId/following");
-
-    final response = await http.get(
-      uri,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $accessToken',
-      },
-    );
-
-    // ✅ Check API response first
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(
-        message: response.body,
-        statusCode: response.statusCode,
-      );
-    }
-
-    try {
-      final decoded = jsonDecode(response.body);
-
-      final List<Follower> following =
-          (decoded['data'] as List).map((e) => Follower.fromJson(e)).toList();
-
-      print("Following parsed: $following");
-
-      return following;
-    } catch (e) {
-      print("Error parsing following: $e");
-
-      throw ApiException(
-        message: "Failed to parse following response",
-        statusCode: response.statusCode,
-      );
-    }
+    return _fetchFollowList(accessToken, "/user/$userId/following", "following");
   }
 
   Future<ProfileModel?> getProfileData(String accessToken) async {
@@ -2940,6 +2969,93 @@ class ApiClient {
     }
   }
 
+  // Endpoint: /sound/:id | Method: PUT
+  Future<SoundModel> updateSound({
+    required String accessToken,
+    required String soundId,
+    String? title,
+    String? description,
+    String? singer,
+    String? language,
+  }) async {
+    final uri = Uri.parse("$baseUrl/sound/$soundId");
+    print("🚀 Outgoing Update Sound API Call -> PUT: $uri");
+
+    final request = pkg_http.MultipartRequest("PUT", uri);
+    request.headers.addAll({
+      'Authorization': 'Bearer $accessToken',
+      'Accept': 'application/json',
+    });
+
+    if (title != null && title.isNotEmpty) {
+      request.fields['title'] = title;
+    }
+    if (description != null && description.isNotEmpty) {
+      request.fields['description'] = description;
+    }
+    if (singer != null && singer.isNotEmpty) {
+      request.fields['singer'] = singer;
+    }
+    if (language != null && language.isNotEmpty) {
+      request.fields['language'] = language;
+    }
+
+    final streamedResponse = await request.send();
+    final response = await pkg_http.Response.fromStream(streamedResponse);
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+
+    print(
+      "📥 Incoming Update Sound Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final data = body['data'] ?? body;
+      return SoundModel.fromJson(data);
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to update sound',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // Endpoint: /sound/:id | Method: DELETE
+  Future<bool> deleteSound(String accessToken, String soundId) async {
+    final uri = Uri.parse("$baseUrl/sound/$soundId");
+    print("🚀 Outgoing Delete Sound API Call -> DELETE: $uri");
+
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+
+    print(
+      "📥 Incoming Delete Sound Response: Status ${response.statusCode} -> Body: $body",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return true;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to delete sound',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   // Endpoint: /auth/user/:userId/saved-posts | Method: GET
   Future<List<PostModel>> getSavedPosts(
     String accessToken,
@@ -3702,6 +3818,47 @@ class ApiClient {
           "Trending hashtags response: ${response.body}"); // requested by user
       return response;
     }, token);
+  }
+
+  // Endpoint: /hashtags/:hashtag/posts | Method: GET
+  Future<List<PostModel>> getPostsByHashtag({
+    required String accessToken,
+    required String hashtag,
+    int page = 1,
+    int limit = 20,
+  }) async {
+    final cleanTag = hashtag.startsWith('#') ? hashtag.substring(1) : hashtag;
+    final uri =
+        Uri.parse("$baseUrl/hashtags/$cleanTag/posts?page=$page&limit=$limit");
+    print("🚀 Outgoing Get Posts By Hashtag API Call -> GET: $uri");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {}
+
+    print(
+      "📥 Incoming Hashtag Posts Response: Status ${response.statusCode} -> Count: ${(body['data'] as List?)?.length}",
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final List data = body['data'] ?? [];
+      return data.map((item) => PostModel.fromJson(item)).toList();
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch posts for #$cleanTag',
+        statusCode: response.statusCode,
+      );
+    }
   }
 
   // ================= ALBUMS APIS =================

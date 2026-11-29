@@ -18,29 +18,57 @@ class Follower {
 
   factory Follower.fromJson(Map<String, dynamic> json) {
     // Safely extract the nested user object
-    final userData = json['user'] as Map<String, dynamic>? ?? {};
+    final userData = json['user'] is Map<String, dynamic>
+        ? json['user'] as Map<String, dynamic>
+        : <String, dynamic>{};
+
+    final avatarCandidates = [
+      userData['profile_picture'],
+      userData['avatar'],
+      userData['avatar_url'],
+    ];
+    String? resolvedAvatar;
+    for (final candidate in avatarCandidates) {
+      final str = candidate?.toString() ?? '';
+      if (str.isNotEmpty) {
+        resolvedAvatar = str;
+        break;
+      }
+    }
 
     return Follower(
       // The user ID is needed for profile navigation
-      id: userData['id'] ?? '',
+      id: userData['id']?.toString() ?? '',
 
       // The root 'id' is often needed for "Unfollow" or "Remove" API calls
-      relationshipId: json['id'] ?? '',
+      relationshipId: json['id']?.toString() ?? '',
 
-      fullName: userData['full_name'] ?? '',
-      username: userData['username'] ?? '',
+      fullName: userData['full_name']?.toString() ?? '',
+      username: userData['username']?.toString() ?? '',
+      avatarUrl: resolvedAvatar,
 
-      // Handle the case where avatar might be an empty string ""
-      avatarUrl: (userData['profile_picture'] != null &&
-              userData['profile_picture'].toString().isNotEmpty)
-          ? userData['profile_picture']
-          : (userData['avatar'] != null &&
-                  userData['avatar'].toString().isNotEmpty)
-              ? userData['avatar']
-              : userData['avatar_url'],
+      // Prefer explicit is_following if backend provides it, otherwise fall back to status
+      isFollowingBack: json['is_following'] is bool
+          ? json['is_following'] as bool
+          : (json['status'] == true),
+    );
+  }
 
-      // Maps the root "status" boolean
-      isFollowingBack: json['status'] ?? false,
+  Follower copyWith({
+    String? id,
+    String? relationshipId,
+    String? fullName,
+    String? username,
+    String? avatarUrl,
+    bool? isFollowingBack,
+  }) {
+    return Follower(
+      id: id ?? this.id,
+      relationshipId: relationshipId ?? this.relationshipId,
+      fullName: fullName ?? this.fullName,
+      username: username ?? this.username,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      isFollowingBack: isFollowingBack ?? this.isFollowingBack,
     );
   }
 }

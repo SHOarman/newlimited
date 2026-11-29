@@ -14,6 +14,7 @@ import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
 
 import '../../../profiles/ui/profile_page.dart';
 
@@ -170,11 +171,23 @@ class PostCard extends StatelessWidget {
                             spacing: 4,
                             children: post.hashtags
                                 .map(
-                                  (h) => Text(
-                                    "#${h.name}",
-                                    style: const TextStyle(
-                                      color: Color(0xFFE0316E),
-                                      fontWeight: FontWeight.w600,
+                                  (h) => GestureDetector(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => HashtagPostsPage(
+                                            hashtag: h.name,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Text(
+                                      "#${h.name}",
+                                      style: const TextStyle(
+                                        color: Color(0xFFE0316E),
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 )

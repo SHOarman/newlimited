@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
-import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
@@ -18,18 +17,21 @@ extension BuildContextExt on BuildContext {
   double get height => MediaQuery.of(this).size.height;
 }
 
-class AppShellView extends StatelessWidget {
-  final ValueNotifier<int> _index = ValueNotifier<int>(
-    _hasAdminSession() ? 8 : 0,
-  );
+class AppShellView extends StatefulWidget {
+  const AppShellView({super.key});
 
-  AppShellView({super.key});
+  @override
+  State<AppShellView> createState() => _AppShellViewState();
+}
 
-  static bool _hasAdminSession() {
-    final auth = getIt<AuthLocalDataSource>();
-    final role = (auth.cachedRole ?? '').toLowerCase();
-    return auth.cachedIsAdmin == true ||
-        role == 'admin' || role == 'super_admin' || role == 'superadmin';
+class _AppShellViewState extends State<AppShellView> {
+  // Always land on Home (Feed/Community) first after login; admin tabs are opened on click.
+  final ValueNotifier<int> _index = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _index.dispose();
+    super.dispose();
   }
 
   void _triggerInitialEvents(BuildContext context) {

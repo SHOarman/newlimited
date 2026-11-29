@@ -23,9 +23,9 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
         print('Fetched Friends: $friends'); // Debug print
         emit(
           FriendsLoaded(
-            suggestions: suggestions!,
-            friendRequests: requests!,
-            friends: friends!,
+            suggestions: suggestions ?? const [],
+            friendRequests: requests ?? const [],
+            friends: friends ?? const [],
           ),
         );
       } catch (e) {
@@ -47,27 +47,36 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
       );
       try {
         // 2. Call real API
-        final success = await friendRepository.sendFriendRequestAccept(
+        final response = await friendRepository.sendFriendRequestAccept(
           event.id,
           event.friendId,
           "FRIENDS",
         );
         print(
-          "Friend request accepted successfully: $success",
+          "Friend request accepted successfully: $response",
         ); // Debug print
-        if (success) {
+        final bool isSuccess = response is bool
+            ? response
+            : (response is Map
+                ? (response['status'] == null ||
+                    response['status'] == 200 ||
+                    response['status'] == 201)
+                : response != null);
+        if (isSuccess) {
           emit(
             currentState.updateRequest(
               event.id,
               (r) => r.copyWith(friendshipStatus: "ACCEPTED"),
             ),
           );
+        } else {
+          emit(FriendsError("Failed to accept friend request"));
+          emit(currentState);
         }
       } catch (e) {
-        // 4. On error → revert optimistic update + show error
-        emit(currentState); // revert to previous state (removes "Friends")
+        // 4. On error → show error toast/snackbar and revert optimistic update
         emit(FriendsError("Failed to accept friend request: $e"));
-        // or add debug print / Crashlytics reporting here
+        emit(currentState);
       }
     });
 
@@ -75,7 +84,7 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
     on<RejectFriendRequest>((event, emit) async {
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
-      // 1. Optimistic update: show "Rejected" immediately
+      // 1. Optimistic update: remove request immediately
       emit(currentState.updateOrRemoveRequest(event.id));
       try {
         // 2. Call real API
@@ -85,14 +94,14 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
         print(
           "Friend request rejected successfully: $success",
         ); // Debug print
-        if (success) {
-          // On success, we keep it removed from the UI lists.
+        if (!success) {
+          emit(FriendsError("Failed to reject friend request"));
+          emit(currentState);
         }
       } catch (e) {
-        // 4. On error → revert optimistic update + show error
-        emit(currentState); // revert to previous state (removes "Rejected")
+        // 4. On error → show error and revert optimistic update
         emit(FriendsError("Failed to reject friend request: $e"));
-        // or add debug print / Crashlytics reporting here
+        emit(currentState);
       }
     });
 
@@ -123,9 +132,14 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
           print("Error auto-following user in AddFriend event: $e");
         }
         print("Friend request sent successfully to $response"); // Debug print
-        if (response['status'] == 200 || response['status'] == 201) {
-          final resStatus = response['data']['status']?.toString().toUpperCase();
-          if (resStatus == "PENDING") {
+        if (response is Map &&
+            (response['status'] == null ||
+                response['status'] == 200 ||
+                response['status'] == 201)) {
+          final data = response['data'];
+          final resStatus =
+              data is Map ? data['status']?.toString().toUpperCase() : null;
+          if (resStatus == null || resStatus == "PENDING") {
             emit(
               currentState.updateSuggestion(
                 event.friendId,
@@ -140,10 +154,9 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
 
         // Optional: show success toast via BlocListener in UI
       } catch (e) {
-        // 4. On error → revert optimistic update + show error
-        emit(currentState); // revert to previous state (removes "PENDING")
+        // 4. On error → show error and revert optimistic update
         emit(FriendsError("Failed to send friend request: $e"));
-        // or add debug print / Crashlytics reporting here
+        emit(currentState);
       }
       // Optional: Remove from suggestions list or update state
     });
@@ -163,7 +176,10 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
         // 2. Call real API
         final response = await friendRepository.followUser(event.userId);
         print("Followed user successfully: $response"); // Debug print
-        if (response['status'] == 200 || response['status'] == 201) {
+        if (response is Map &&
+            (response['status'] == null ||
+                response['status'] == 200 ||
+                response['status'] == 201)) {
           emit(
             currentState.updateSuggestion(
               event.userId,
@@ -173,10 +189,9 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
           );
         }
       } catch (e) {
-        // 4. On error → revert optimistic update + show error
-        emit(currentState); // revert to previous state (restores "Unfollow")
+        // 4. On error → show error and revert optimistic update
         emit(FriendsError("Failed to follow user: $e"));
-        // or add debug print / Crashlytics reporting here
+        emit(currentState);
       }
     });
 
@@ -208,7 +223,10 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
         print(
           "Friend request cancelled successfully: $response",
         ); // Debug print
-        if (response['status'] == 200 || response['status'] == 204) {
+        if (response is Map &&
+            (response['status'] == null ||
+                response['status'] == 200 ||
+                response['status'] == 204)) {
           emit(
             currentState.updateSuggestion(
               event.friendId,
@@ -220,10 +238,9 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
           );
         }
       } catch (e) {
-        // 4. On error → revert optimistic update + show error
-        emit(currentState); // revert to previous state (restores "PENDING")
+        // 4. On error → show error and revert optimistic update
         emit(FriendsError("Failed to cancel friend request: $e"));
-        // or add debug print / Crashlytics reporting here
+        emit(currentState);
       }
     });
 
@@ -242,7 +259,10 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
         // 2. Call real API
         final response = await friendRepository.unfollowUser(event.userId);
         print("Unfollowed user successfully: $response"); // Debug print
-        if (response['status'] == 200 || response['status'] == 204) {
+        if (response is Map &&
+            (response['status'] == null ||
+                response['status'] == 200 ||
+                response['status'] == 204)) {
           emit(
             currentState.updateSuggestion(
               event.userId,
@@ -253,10 +273,9 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
           );
         }
       } catch (e) {
-        // 4. On error → revert optimistic update + show error
-        emit(currentState); // revert to previous state (restores "Following")
+        // 4. On error → show error and revert optimistic update
         emit(FriendsError("Failed to unfollow user: $e"));
-        // or add debug print / Crashlytics reporting here
+        emit(currentState);
       }
     });
 

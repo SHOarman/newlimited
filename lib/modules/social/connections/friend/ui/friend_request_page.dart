@@ -26,7 +26,17 @@ class FriendRequestPage extends StatelessWidget {
       child: Scaffold(
         backgroundColor: pageBackgroundColor,
         appBar: _buildAppBar(context),
-        body: BlocBuilder<FriendsBloc, FriendsState>(
+        body: BlocConsumer<FriendsBloc, FriendsState>(
+          listener: (context, state) {
+            if (state is FriendsError) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(state.message),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+          },
           builder: (context, state) {
             if (state is FriendsLoading) {
               return const Center(
@@ -121,9 +131,11 @@ class FriendRequestPage extends StatelessWidget {
     // Handling potential naming differences in your model (name vs fullName)
     final String name = itemData.name;
     final String avatarUrl = itemData.avatarUrl;
+    final bool isAccepted = itemData.friendshipStatus.toUpperCase() == 'ACCEPTED';
 
-    // Details: Showing username or "Mutual friends" if available
-    final String details = "@${itemData.name}";
+    // Details: Showing username
+    final String details =
+        "@${itemData.username.isNotEmpty ? itemData.username : itemData.name}";
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
@@ -166,33 +178,47 @@ class FriendRequestPage extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () => context.read<FriendsBloc>().add(
-                          AcceptFriendRequest(itemData.id, itemData.userId),
-                        ),
-                        style: _buttonStyle(primaryColor, Colors.white),
-                        child: const Text('Accept'),
+                if (isAccepted)
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: null,
+                      style: _buttonStyle(
+                        secondaryButtonColor,
+                        secondaryButtonTextColor,
+                        elevation: 0,
                       ),
+                      child: const Text('Friends'),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () => context.read<FriendsBloc>().add(
-                          RejectFriendRequest(itemData.id),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () => context.read<FriendsBloc>().add(
+                            AcceptFriendRequest(itemData.id, itemData.userId),
+                          ),
+                          style: _buttonStyle(primaryColor, Colors.white),
+                          child: const Text('Accept'),
                         ),
-                        style: _buttonStyle(
-                          secondaryButtonColor,
-                          secondaryButtonTextColor,
-                          elevation: 0,
-                        ),
-                        child: const Text('Reject'),
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () => context.read<FriendsBloc>().add(
+                            RejectFriendRequest(itemData.id),
+                          ),
+                          style: _buttonStyle(
+                            secondaryButtonColor,
+                            secondaryButtonTextColor,
+                            elevation: 0,
+                          ),
+                          child: const Text('Reject'),
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),

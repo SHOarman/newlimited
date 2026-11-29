@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_bloc.dart';
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_event.dart';
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_state.dart';
 import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 
-class FollowerListPage extends StatelessWidget {
+class FollowerListPage extends StatefulWidget {
   const FollowerListPage({
     super.key,
     required this.userId,
@@ -25,17 +26,36 @@ class FollowerListPage extends StatelessWidget {
   static const Color primaryColor = Color(0xfff50083);
 
   @override
-  Widget build(BuildContext context) {
-    final TextEditingController searchController = TextEditingController();
-    final ValueNotifier<String> searchQueryNotifier = ValueNotifier<String>("");
+  State<FollowerListPage> createState() => _FollowerListPageState();
+}
 
+class _FollowerListPageState extends State<FollowerListPage> {
+  final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<String> _searchQueryNotifier = ValueNotifier<String>("");
+  String? _currentUserId;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentUserId = getIt<AuthLocalDataSource>().getUserIdSync();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchQueryNotifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => FollowerBloc(getIt())
-        ..add(FetchFollowers(userId))
-        ..add(FetchFollowings(userId)),
+        ..add(FetchFollowers(widget.userId))
+        ..add(FetchFollowings(widget.userId)),
       child: DefaultTabController(
         length: 2,
-        initialIndex: initialIndex,
+        initialIndex: widget.initialIndex,
         child: Scaffold(
           backgroundColor: Colors.white,
           appBar: AppBar(
@@ -50,7 +70,7 @@ class FollowerListPage extends StatelessWidget {
               onPressed: () => Navigator.pop(context),
             ),
             title: Text(
-              fullName.isNotEmpty ? fullName : "Network",
+              widget.fullName.isNotEmpty ? widget.fullName : "Network",
               style: const TextStyle(
                 color: Colors.black,
                 fontSize: 18,
@@ -73,12 +93,12 @@ class FollowerListPage extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
                 child: ValueListenableBuilder<String>(
-                  valueListenable: searchQueryNotifier,
+                  valueListenable: _searchQueryNotifier,
                   builder: (context, searchQuery, _) {
                     return TextField(
-                      controller: searchController,
+                      controller: _searchController,
                       onChanged: (value) {
-                        searchQueryNotifier.value = value;
+                        _searchQueryNotifier.value = value;
                       },
                       decoration: InputDecoration(
                         hintText: "Search connections...",
@@ -88,8 +108,8 @@ class FollowerListPage extends StatelessWidget {
                             ? IconButton(
                                 icon: const Icon(Icons.clear, color: Colors.grey),
                                 onPressed: () {
-                                  searchController.clear();
-                                  searchQueryNotifier.value = "";
+                                  _searchController.clear();
+                                  _searchQueryNotifier.value = "";
                                 },
                               )
                             : null,
@@ -115,7 +135,7 @@ class FollowerListPage extends StatelessWidget {
               ),
               Expanded(
                 child: ValueListenableBuilder<String>(
-                  valueListenable: searchQueryNotifier,
+                  valueListenable: _searchQueryNotifier,
                   builder: (context, searchQuery, _) {
                     return BlocBuilder<FollowerBloc, FollowerState>(
                       builder: (context, state) {
@@ -227,7 +247,9 @@ class FollowerListPage extends StatelessWidget {
               style: const TextStyle(color: Colors.grey, fontSize: 12),
             )
           : null,
-      trailing: _buildActionButton(context, itemData),
+      trailing: (_currentUserId != null && itemData.id == _currentUserId)
+          ? null
+          : _buildActionButton(context, itemData),
     );
   }
 
@@ -239,7 +261,7 @@ class FollowerListPage extends StatelessWidget {
       child: ElevatedButton(
         onPressed: () {
           context.read<FollowerBloc>().add(
-            ToggleFollow(isFollowing, itemData.id, userId),
+            ToggleFollow(isFollowing, itemData.id, widget.userId),
           );
         },
         style: ElevatedButton.styleFrom(

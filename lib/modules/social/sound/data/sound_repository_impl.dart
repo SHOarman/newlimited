@@ -33,4 +33,37 @@ class SoundRepositoryImpl implements SoundRepository {
     // TODO: implement searchSounds
     throw UnimplementedError();
   }
+
+  @override
+  Future<SoundModel> updateSound({
+    required String soundId,
+    String? title,
+    String? description,
+    String? singer,
+    String? language,
+  }) async {
+    final token = await authLocalDataSource.getToken();
+    if (token != null) {
+      return await remoteDatasource.updateSound(
+        token: token,
+        soundId: soundId,
+        title: title,
+        description: description,
+        singer: singer,
+        language: language,
+      );
+    } else {
+      throw Exception('Token not found');
+    }
+  }
+
+  @override
+  Future<bool> deleteSound(String soundId) async {
+    final token = await authLocalDataSource.getToken();
+    if (token != null) {
+      return await remoteDatasource.deleteSound(token, soundId);
+    } else {
+      throw Exception('Token not found');
+    }
+  }
 }

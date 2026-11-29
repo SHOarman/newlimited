@@ -201,6 +201,22 @@ class FriendsPage extends StatelessWidget {
   }
 
   Widget _buildRequestItem(BuildContext context, FriendRequest item) {
+    final bool isAccepted = item.friendshipStatus.toUpperCase() == 'ACCEPTED';
+    if (isAccepted) {
+      return _baseListItem(
+        name: item.name,
+        avatar: item.avatarUrl,
+        details: item.isOnline ? "Online" : "Offline",
+        action1Text: "Friends",
+        action1OnTap: () {},
+        action2Text: "",
+        action2OnTap: () {},
+        action1Color: secondaryButtonColor,
+        action1TextColor: secondaryButtonTextColor,
+        showAction2: false,
+      );
+    }
+
     return _baseListItem(
       name: item.name,
       avatar: item.avatarUrl,
@@ -212,24 +228,10 @@ class FriendsPage extends StatelessWidget {
         context.read<FriendsBloc>().add(
           AcceptFriendRequest(item.id, item.userId),
         );
-        Fluttertoast.showToast(
-          msg: "Accepted friend request from ${item.name}",
-          toastLength: Toast.LENGTH_SHORT,
-          gravity: ToastGravity.BOTTOM,
-          backgroundColor: primaryColor,
-          textColor: Colors.white,
-        );
       },
       action2Text: "Reject",
       action2OnTap: () {
         context.read<FriendsBloc>().add(RejectFriendRequest(item.id));
-        Fluttertoast.showToast(
-          msg: "Rejected friend request from ${item.name}",
-          toastLength: Toast.LENGTH_SHORT,
-          gravity: ToastGravity.BOTTOM,
-          backgroundColor: primaryColor,
-          textColor: Colors.white,
-        );
       },
       action1Color: primaryColor,
     );
@@ -358,6 +360,8 @@ class FriendsPage extends StatelessWidget {
     required String action2Text,
     required VoidCallback action2OnTap,
     required Color action1Color,
+    Color action1TextColor = Colors.white,
+    bool showAction2 = true,
   }) {
     return GestureDetector(
       onTap: () {
@@ -421,23 +425,29 @@ class FriendsPage extends StatelessWidget {
                     children: [
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: action1OnTap,
-                          style: _buttonStyle(action1Color, Colors.white),
+                          onPressed: showAction2 ? action1OnTap : null,
+                          style: _buttonStyle(
+                            action1Color,
+                            action1TextColor,
+                            elevation: showAction2 ? 1.0 : 0.0,
+                          ),
                           child: Text(action1Text),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: action2OnTap,
-                          style: _buttonStyle(
-                            secondaryButtonColor,
-                            secondaryButtonTextColor,
-                            elevation: 0,
+                      if (showAction2) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: action2OnTap,
+                            style: _buttonStyle(
+                              secondaryButtonColor,
+                              secondaryButtonTextColor,
+                              elevation: 0,
+                            ),
+                            child: Text(action2Text),
                           ),
-                          child: Text(action2Text),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ],

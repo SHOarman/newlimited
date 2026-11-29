@@ -152,9 +152,11 @@ class MusicPickerSheet extends StatelessWidget {
               children: [
                 CircleAvatar(
                   radius: 35,
-                  backgroundColor: Colors.grey[200],
-                  backgroundImage: NetworkImage(
-                    sound.soundUrl.isNotEmpty ? sound.soundUrl : 'https://via.placeholder.com/150',
+                  backgroundColor: const Color(0xfffce4ec),
+                  child: const Icon(
+                    Icons.music_note,
+                    color: Color(0xfff50083),
+                    size: 28,
                   ),
                 ),
                 Icon(

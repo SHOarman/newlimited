@@ -34,16 +34,15 @@ class FriendRequest {
 
   factory FriendRequest.fromJson(Map<String, dynamic> json) {
     return FriendRequest(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      username: json['username'] as String? ?? '',
-      avatarUrl: json['avatar_url'] as String? ?? '',
-      isOnline: json['is_online'] as bool? ?? false,
-      friendshipStatus: json['friendship_status'] as String? ?? '',
-      userId: json['user_id'] as String? ?? '',
-      friendId: json['friend_id'] as String? ?? '',
-      isVerified:
-          json['is_verified'] as bool? ?? false, // Added JSON parsing safely
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      avatarUrl: json['avatar_url']?.toString() ?? '',
+      isOnline: json['is_online'] == true,
+      friendshipStatus: json['friendship_status']?.toString() ?? '',
+      userId: json['user_id']?.toString() ?? '',
+      friendId: json['friend_id']?.toString() ?? '',
+      isVerified: json['is_verified'] == true,
     );
   }
 

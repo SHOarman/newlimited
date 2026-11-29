@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:get/get.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
@@ -18,6 +17,7 @@ import 'package:limlit_new/modules/settings/menu/ui/menue_v2_page.dart';
 import 'package:limlit_new/modules/social/groups/ui/groups_list_page.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/saved/ui/saved_posts_page.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
@@ -924,20 +924,35 @@ class _TrendingHashtagsWidgetState extends State<TrendingHashtagsWidget> {
   }
 
   Widget _buildHashtagRow(String hashtag, String posts) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            hashtag,
-            style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xfff50083), fontSize: 13),
+    return InkWell(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => HashtagPostsPage(hashtag: hashtag),
           ),
-          Text(
-            posts,
-            style: const TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ],
+        );
+      },
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              hashtag,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: Color(0xfff50083),
+                fontSize: 13,
+              ),
+            ),
+            Text(
+              posts,
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }
