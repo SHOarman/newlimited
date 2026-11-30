@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
@@ -967,6 +967,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                             data: {
                               "status": "resolved",
                               "action_taken": "yes",
+                              "notes": "Action taken by admin",
                             },
                           );
                           Fluttertoast.showToast(msg: "Action submitted successfully!");

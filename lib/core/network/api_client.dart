@@ -3106,7 +3106,9 @@ class ApiClient {
           "Accept": "application/json",
           "Content-Type": "application/json",
         },
-        body: jsonEncode({"password": password}),
+        body: (password != null && password.isNotEmpty)
+            ? jsonEncode({"password": password})
+            : null,
       );
 
       final body = jsonDecode(response.body);
@@ -3273,10 +3275,7 @@ class ApiClient {
     int page = 1,
     int limit = 10,
   }) async {
-    // Constructing the URI
-    // Note: Although the image says "body request", GET methods use query parameters
-    // for pagination (limit, page) as seen in your JSON response.
-    final Uri uri = Uri.parse("$baseUrl/user/report/$userId").replace(
+    final Uri uri = Uri.parse("$baseUrl/user/reports").replace(
       queryParameters: {"page": page.toString(), "limit": limit.toString()},
     );
 
@@ -3343,6 +3342,60 @@ class ApiClient {
       return jsonDecode(response.body);
     } catch (e) {
       throw Exception("DeleteReport API call failed: $e");
+    }
+  }
+
+  // Get Report By ID
+  // Endpoint: /user/report/:id | Method: GET
+  Future<Map<String, dynamic>> getReportById({
+    required String accessToken,
+    required String reportId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/report/$reportId");
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("GetReportById error: $e");
+    }
+  }
+
+  // Update Report By ID
+  // Endpoint: /user/report/:id | Method: PUT
+  Future<Map<String, dynamic>> updateReport({
+    required String accessToken,
+    required String reportId,
+    required String reportedProfileId,
+    String? reason,
+    String? description,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/report/$reportId");
+    try {
+      final request = pkg_http.MultipartRequest("PUT", uri);
+      request.headers.addAll({
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+      });
+      request.fields['reported_profile_id'] = reportedProfileId;
+      if (reason != null && reason.isNotEmpty) {
+        request.fields['reason'] = reason;
+      }
+      if (description != null && description.isNotEmpty) {
+        request.fields['description'] = description;
+      }
+
+      final streamedResponse = await request.send();
+      final response = await pkg_http.Response.fromStream(streamedResponse);
+      return jsonDecode(response.body);
+    } catch (e) {
+      throw Exception("UpdateReport error: $e");
     }
   }
 

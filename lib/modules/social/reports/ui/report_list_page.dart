@@ -90,7 +90,13 @@ class ReportListPage extends StatelessWidget {
     final Color statusColor = status == 'pending'
         ? Colors.orange
         : Colors.green;
-    final String reportedName = report['user']?['full_name'] ?? "Unknown User";
+    final String rawName = report['user']?['full_name']?.toString() ?? '';
+    final String reportedId = report['reported_profile_id']?.toString() ?? '';
+    final String reportedName = rawName.isNotEmpty
+        ? rawName
+        : (reportedId.isNotEmpty
+            ? "User (${reportedId.length > 8 ? reportedId.substring(0, 8) : reportedId}...)"
+            : "Unknown User");
     final String reportedAvatar = report['user']?['profile_picture'] ?? "";
 
     return Dismissible(

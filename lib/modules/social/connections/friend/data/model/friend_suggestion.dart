@@ -27,17 +27,17 @@ class FriendSuggestion {
 
   factory FriendSuggestion.fromJson(Map<String, dynamic> json) {
     return FriendSuggestion(
-      id: json['id'] as String,
-      fullName: json['full_name'] as String,
-      profilePicture: json['profile_picture'] as String? ?? '',
-      city: json['city'] as String? ?? '',
-      country: json['country'] as String? ?? '',
-      totalScore: json['total_score'] as int,
-      friendshipStatus: json['friendship_status'] as String?,
-      isFollowing: json['is_following'] as bool? ?? false,
-      isFollowedBy: json['is_followed_by'] as bool? ?? false,
-      followRequested: json['follow_requested'] as bool? ?? false,
-      isVerified: json['is_verified'] as bool? ?? false,
+      id: json['id']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      profilePicture: json['profile_picture']?.toString() ?? '',
+      city: json['city']?.toString() ?? '',
+      country: json['country']?.toString() ?? '',
+      totalScore: (json['total_score'] as num?)?.toInt() ?? 0,
+      friendshipStatus: json['friendship_status']?.toString(),
+      isFollowing: json['is_following'] == true,
+      isFollowedBy: json['is_followed_by'] == true,
+      followRequested: json['follow_requested'] == true,
+      isVerified: json['is_verified'] == true,
     );
   }
 
