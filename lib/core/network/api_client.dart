@@ -1626,6 +1626,37 @@ class ApiClient {
     }
   }
 
+  Future<dynamic> getProfileViews({
+    required String accessToken,
+    required String profileId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/profiles/$profileId/views");
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return jsonDecode(response.body);
+      } else {
+        Map<String, dynamic> body = {};
+        try {
+          body = jsonDecode(response.body);
+        } catch (_) {}
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch profile views',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      rethrow;
+    }
+  }
+
   Future<dynamic> createStories({
     required String accessToken,
     required String filePath,
@@ -1772,6 +1803,45 @@ class ApiClient {
       );
       throw ApiException(
         message: response.body,
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  /// Fetch user stories — GET /stories/get-user-stories/:id
+  Future<List<StoryModel>> getUserStoriesById(
+    String accessToken,
+    String userId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/get-user-stories/$userId");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(response.body);
+      final dataList = decoded['data'] as List?;
+      if (dataList == null || dataList.isEmpty) return [];
+      return dataList
+          .whereType<Map<String, dynamic>>()
+          .where((e) =>
+              e['id'] != null &&
+              e['id'].toString().isNotEmpty &&
+              e['id'].toString() != '00000000-0000-0000-0000-000000000000')
+          .map((e) => StoryModel.fromJson(e))
+          .toList();
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch user stories',
         statusCode: response.statusCode,
       );
     }
@@ -2131,6 +2201,47 @@ class ApiClient {
     } catch (e) {
       print("Error deleting reaction to story: $e for story id: $reactionId");
       return {};
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getStoryReactions(
+    String accessToken,
+    String storyId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storyId/reactions");
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          final rawReactions = decoded['reactions'];
+          if (rawReactions is List) {
+            return rawReactions
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
+        }
+        return [];
+      } else {
+        Map<String, dynamic> body = {};
+        try {
+          body = jsonDecode(response.body);
+        } catch (_) {}
+        throw ApiException(
+          message: body['message'] ?? 'Failed to fetch story reactions',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      rethrow;
     }
   }
 
@@ -4023,6 +4134,68 @@ class ApiClient {
     return response.statusCode >= 200 && response.statusCode < 300;
   }
 
+  // 5. Add Media to Album: POST /albums/:albumId/media
+  Future<Map<String, dynamic>> addMediaToAlbum({
+    required String accessToken,
+    required String albumId,
+    required List<String> mediaIds,
+  }) async {
+    final uri = Uri.parse("$baseUrl/albums/$albumId/media");
+    final response = await http.post(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+      body: jsonEncode({"media_ids": mediaIds}),
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to add media to album',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 6. Add Post to Album: POST /albums/:albumId/posts
+  Future<Map<String, dynamic>> addPostToAlbum({
+    required String accessToken,
+    required String albumId,
+    required String postId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/albums/$albumId/posts");
+    final response = await http.post(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+      body: jsonEncode({"post_id": postId}),
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to add post to album',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   // ==========================================
   // ADMIN API ENDPOINTS
   // ==========================================
@@ -4189,6 +4362,7 @@ class ApiClient {
   Future<dynamic> adminAddFollowers({
     required String accessToken,
     required String userId,
+    int count = 1,
   }) async {
     final uri = Uri.parse("$baseUrl/admin/users/$userId/followers");
     final response = await http.post(
@@ -4198,6 +4372,7 @@ class ApiClient {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
+      body: jsonEncode({"count": count}),
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {

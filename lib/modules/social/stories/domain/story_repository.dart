@@ -1,3 +1,5 @@
+import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
+
 abstract class StoryRepository {
   Future<List<String>> fetchStories();
   Future<dynamic> fetchStoryDetails(String storyId);
@@ -21,4 +23,6 @@ abstract class StoryRepository {
 
   Future<dynamic> markStoryViewed(String storyId, String viewerId);
   Future<List<dynamic>> getStoryViewers(String storyId);
+  Future<List<StoryModel>> getUserStories(String userId);
+  Future<List<Map<String, dynamic>>> getStoryReactions(String storyId);
 }

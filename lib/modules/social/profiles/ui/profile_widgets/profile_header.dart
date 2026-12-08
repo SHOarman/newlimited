@@ -10,6 +10,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class ProfileHeader extends StatelessWidget {
@@ -142,7 +143,20 @@ class ProfileHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          _buildStatRow('Profile Views', user.profileViews.toString()),
+          GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProfileViewersPage(
+                    profileId: user.id,
+                    userName: user.fullName,
+                  ),
+                ),
+              );
+            },
+            child: _buildStatRow('Profile Views', user.profileViews.toString()),
+          ),
           const SizedBox(height: 8),
           Row(
             children: [

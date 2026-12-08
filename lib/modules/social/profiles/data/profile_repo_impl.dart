@@ -3,6 +3,7 @@ import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_views_model.dart';
 import 'package:limlit_new/modules/social/profiles/data/profile_remote_ds.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
@@ -208,6 +209,25 @@ class ProfileRepoImpl implements ProfileRepository {
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDs.recordProfileView(token, profileId, isGuest: isGuest);
+    } else {
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
+  Future<ProfileViewsResponse> getProfileViews(String profileId) async {
+    final token = await localDataSource.getToken();
+    if (token != null) {
+      final res = await remoteDs.getProfileViews(token, profileId);
+      if (res is Map<String, dynamic>) {
+        return ProfileViewsResponse.fromJson(res);
+      }
+      return ProfileViewsResponse(
+        profileId: profileId,
+        totalViewCount: 0,
+        uniqueViewers: 0,
+        viewers: [],
+      );
     } else {
       throw Exception('No access token found');
     }

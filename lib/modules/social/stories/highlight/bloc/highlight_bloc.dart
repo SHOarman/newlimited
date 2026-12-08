@@ -52,5 +52,16 @@ class HighlightBloc extends Bloc<HighlightEvent, HighlightState> {
         emit(HighlightError("Failed to create highlight: ${e.toString()}"));
       }
     });
+
+    // 3. Delete Highlight
+    on<DeleteHighlightRequested>((event, emit) async {
+      emit(HighlightLoading());
+      try {
+        await repository.deleteHighlight(event.highlightId);
+        emit(HighlightDeletedSuccess());
+      } catch (e) {
+        emit(HighlightError("Failed to delete highlight: ${e.toString()}"));
+      }
+    });
   }
 }

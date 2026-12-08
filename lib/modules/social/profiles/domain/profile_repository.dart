@@ -2,6 +2,7 @@
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_views_model.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/story_highlight.dart';
@@ -41,6 +42,7 @@ abstract class ProfileRepository {
 
   Future<dynamic> remAccount();
   Future<dynamic> recordProfileView(String profileId, {required bool isGuest});
+  Future<ProfileViewsResponse> getProfileViews(String profileId);
 
   Future<dynamic> getReviews({
     required String entityId,

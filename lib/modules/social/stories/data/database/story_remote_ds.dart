@@ -1,4 +1,5 @@
 import 'package:limlit_new/core/network/api_client.dart';
+import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 
 class StoryRemoteDataSource {
   final ApiClient apiClient;
@@ -76,5 +77,16 @@ class StoryRemoteDataSource {
 
   Future<List<dynamic>> getStoryViewers(String accessToken, String storyId) async {
     return await apiClient.getStoryViewers(accessToken, storyId);
+  }
+
+  Future<List<StoryModel>> getUserStories(String accessToken, String userId) async {
+    return await apiClient.getUserStoriesById(accessToken, userId);
+  }
+
+  Future<List<Map<String, dynamic>>> getStoryReactions(
+    String accessToken,
+    String storyId,
+  ) async {
+    return await apiClient.getStoryReactions(accessToken, storyId);
   }
 }

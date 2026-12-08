@@ -4,6 +4,8 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/albums/data/model/album_model.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 
 class ProfileAlbumTab extends StatefulWidget {
   final String userId;
@@ -425,6 +427,7 @@ class _AlbumDetailsPage extends StatefulWidget {
 
 class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
   bool _isLoading = true;
+  bool _isOwnAlbum = false;
   AlbumModel? _fullAlbum;
 
   @override
@@ -435,13 +438,26 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
 
   Future<void> _loadAlbumDetails() async {
     try {
-      final token = await getIt<AuthLocalDataSource>().getToken();
+      final authDs = getIt<AuthLocalDataSource>();
+      final token = await authDs.getToken();
+      final currentUserId = await authDs.getUserId();
       if (token != null) {
         final res = await getIt<ApiClient>().getAlbumDetails(token, widget.album.id);
-        final data = res['data']?['album'] ?? res['data'] ?? {};
+        final rawData = res['data'];
+        final Map<String, dynamic> albumJson = Map<String, dynamic>.from(
+          (rawData is Map && rawData['album'] is Map)
+              ? rawData['album'] as Map
+              : (rawData is Map ? rawData : {}),
+        );
+        if (albumJson['media'] == null && rawData is Map && rawData['media'] is List) {
+          albumJson['media'] = rawData['media'];
+        }
+        final parsed = AlbumModel.fromJson(albumJson);
+        final ownerId = parsed.userId.isNotEmpty ? parsed.userId : widget.album.userId;
         if (mounted) {
           setState(() {
-            _fullAlbum = AlbumModel.fromJson(data is Map<String, dynamic> ? data : {});
+            _fullAlbum = parsed;
+            _isOwnAlbum = currentUserId != null && (ownerId.isEmpty || ownerId == currentUserId);
             _isLoading = false;
           });
         }
@@ -455,6 +471,50 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
     }
   }
 
+  Future<void> _openAddMediaSheet() async {
+    final authDs = getIt<AuthLocalDataSource>();
+    final token = await authDs.getToken();
+    final userId = await authDs.getUserId();
+    if (token == null || userId == null || !mounted) return;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => _AddAlbumMediaSheet(
+        accessToken: token,
+        userId: userId,
+        albumId: widget.album.id,
+        onAdded: _loadAlbumDetails,
+      ),
+    );
+  }
+
+  Future<void> _openAddPostSheet() async {
+    final authDs = getIt<AuthLocalDataSource>();
+    final token = await authDs.getToken();
+    final userId = await authDs.getUserId();
+    if (token == null || userId == null || !mounted) return;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => _AddAlbumPostSheet(
+        accessToken: token,
+        userId: userId,
+        albumId: widget.album.id,
+        onAdded: _loadAlbumDetails,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final album = _fullAlbum ?? widget.album;
@@ -463,6 +523,20 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(album.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          if (_isOwnAlbum) ...[
+            IconButton(
+              icon: const Icon(Icons.post_add_outlined, color: Color(0xfff50083)),
+              tooltip: 'Add Post',
+              onPressed: _openAddPostSheet,
+            ),
+            IconButton(
+              icon: const Icon(Icons.add_photo_alternate_outlined, color: Color(0xfff50083)),
+              tooltip: 'Add Media',
+              onPressed: _openAddMediaSheet,
+            ),
+          ],
+        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: Color(0xfff50083)))
@@ -498,6 +572,339 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
                     );
                   },
                 ),
+    );
+  }
+}
+
+class _AddAlbumMediaSheet extends StatefulWidget {
+  final String accessToken;
+  final String userId;
+  final String albumId;
+  final VoidCallback onAdded;
+
+  const _AddAlbumMediaSheet({
+    required this.accessToken,
+    required this.userId,
+    required this.albumId,
+    required this.onAdded,
+  });
+
+  @override
+  State<_AddAlbumMediaSheet> createState() => _AddAlbumMediaSheetState();
+}
+
+class _AddAlbumMediaSheetState extends State<_AddAlbumMediaSheet> {
+  bool _isLoading = true;
+  bool _isSubmitting = false;
+  List<MediaModel> _availableMedia = [];
+  final Set<String> _selectedIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserMedia();
+  }
+
+  Future<void> _loadUserMedia() async {
+    try {
+      final res = await getIt<ApiClient>().getUserPosts(
+        accessToken: widget.accessToken,
+        userId: widget.userId,
+        page: 1,
+        limit: 50,
+      );
+      final List<MediaModel> items = [];
+      if (res is List<PostModel>) {
+        for (final post in res) {
+          for (final m in post.media) {
+            if (m.id.isNotEmpty) items.add(m);
+          }
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _availableMedia = items;
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_selectedIds.isEmpty || _isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    try {
+      await getIt<ApiClient>().addMediaToAlbum(
+        accessToken: widget.accessToken,
+        albumId: widget.albumId,
+        mediaIds: _selectedIds.toList(),
+      );
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onAdded();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Media added to album successfully')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to add media: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.65,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Select Media to Add',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                ElevatedButton(
+                  onPressed: _selectedIds.isEmpty || _isSubmitting ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xfff50083),
+                    foregroundColor: Colors.white,
+                  ),
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text('Add (${_selectedIds.length})'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator(color: Color(0xfff50083)))
+                : _availableMedia.isEmpty
+                    ? const Center(
+                        child: Text('No post media available to add.', style: TextStyle(color: Colors.grey)),
+                      )
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(8),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 6,
+                          mainAxisSpacing: 6,
+                        ),
+                        itemCount: _availableMedia.length,
+                        itemBuilder: (context, idx) {
+                          final media = _availableMedia[idx];
+                          final isSelected = _selectedIds.contains(media.id);
+                          final thumb = (media.thumbnailUrl != null && media.thumbnailUrl!.isNotEmpty)
+                              ? media.thumbnailUrl!
+                              : media.url;
+                          return GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                if (isSelected) {
+                                  _selectedIds.remove(media.id);
+                                } else {
+                                  _selectedIds.add(media.id);
+                                }
+                              });
+                            },
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: CachedNetworkImage(
+                                    imageUrl: thumb,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => Container(color: Colors.grey[200]),
+                                    errorWidget: (_, __, ___) =>
+                                        Container(color: Colors.grey[200], child: const Icon(Icons.broken_image)),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: isSelected ? const Color(0xfff50083) : Colors.black45,
+                                    child: Icon(
+                                      isSelected ? Icons.check : Icons.add,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddAlbumPostSheet extends StatefulWidget {
+  final String accessToken;
+  final String userId;
+  final String albumId;
+  final VoidCallback onAdded;
+
+  const _AddAlbumPostSheet({
+    required this.accessToken,
+    required this.userId,
+    required this.albumId,
+    required this.onAdded,
+  });
+
+  @override
+  State<_AddAlbumPostSheet> createState() => _AddAlbumPostSheetState();
+}
+
+class _AddAlbumPostSheetState extends State<_AddAlbumPostSheet> {
+  bool _isLoading = true;
+  String? _submittingPostId;
+  List<PostModel> _posts = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserPosts();
+  }
+
+  Future<void> _loadUserPosts() async {
+    try {
+      final res = await getIt<ApiClient>().getUserPosts(
+        accessToken: widget.accessToken,
+        userId: widget.userId,
+        page: 1,
+        limit: 50,
+      );
+      if (mounted) {
+        setState(() {
+          _posts = res is List<PostModel> ? res : [];
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _addPost(PostModel post) async {
+    if (_submittingPostId != null || post.id.isEmpty) return;
+    setState(() => _submittingPostId = post.id);
+    try {
+      await getIt<ApiClient>().addPostToAlbum(
+        accessToken: widget.accessToken,
+        albumId: widget.albumId,
+        postId: post.id,
+      );
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onAdded();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Post added to album successfully')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _submittingPostId = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to add post: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.65,
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Select Post to Add',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator(color: Color(0xfff50083)))
+                : _posts.isEmpty
+                    ? const Center(
+                        child: Text('No posts available to add.', style: TextStyle(color: Colors.grey)),
+                      )
+                    : ListView.separated(
+                        itemCount: _posts.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, idx) {
+                          final post = _posts[idx];
+                          final isBusy = _submittingPostId == post.id;
+                          final title = post.caption.trim().isNotEmpty
+                              ? post.caption.trim()
+                              : 'Post (${post.type})';
+                          final thumbUrl = post.media.isNotEmpty
+                              ? ((post.media.first.thumbnailUrl != null && post.media.first.thumbnailUrl!.isNotEmpty)
+                                  ? post.media.first.thumbnailUrl!
+                                  : post.media.first.url)
+                              : '';
+
+                          return ListTile(
+                            leading: thumbUrl.isNotEmpty
+                                ? ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: CachedNetworkImage(
+                                      imageUrl: thumbUrl,
+                                      width: 48,
+                                      height: 48,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, __, ___) => const Icon(Icons.article_outlined),
+                                    ),
+                                  )
+                                : const Icon(Icons.article_outlined),
+                            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text('${post.media.length} media item(s)', style: const TextStyle(fontSize: 12)),
+                            trailing: isBusy
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xfff50083)),
+                                  )
+                                : const Icon(Icons.add_circle_outline, color: Color(0xfff50083)),
+                            onTap: isBusy ? null : () => _addPost(post),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
     );
   }
 }

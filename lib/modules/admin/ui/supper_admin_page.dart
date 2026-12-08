@@ -2007,6 +2007,7 @@ class _AddFollowersForm extends StatefulWidget {
 
 class _AddFollowersFormState extends State<_AddFollowersForm> {
   final _userIdCtrl = TextEditingController();
+  final _countCtrl = TextEditingController(text: "10");
 
   @override
   Widget build(BuildContext context) {
@@ -2016,14 +2017,25 @@ class _AddFollowersFormState extends State<_AddFollowersForm> {
           controller: _userIdCtrl,
           decoration: const InputDecoration(labelText: "Target User ID", hintText: "Enter user ID", border: OutlineInputBorder(), isDense: true),
         ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _countCtrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: "Followers Count", border: OutlineInputBorder(), isDense: true),
+        ),
         const SizedBox(height: 10),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
             onPressed: () async {
-              if (_userIdCtrl.text.isEmpty) {
+              if (_userIdCtrl.text.trim().isEmpty) {
                 Fluttertoast.showToast(msg: "User ID is required");
+                return;
+              }
+              final count = int.tryParse(_countCtrl.text.trim()) ?? 0;
+              if (count <= 0) {
+                Fluttertoast.showToast(msg: "Please enter a valid followers count");
                 return;
               }
               final token = await getIt<AuthLocalDataSource>().getToken();
@@ -2031,9 +2043,10 @@ class _AddFollowersFormState extends State<_AddFollowersForm> {
               try {
                 await getIt<ApiClient>().adminAddFollowers(
                   accessToken: token,
-                  userId: _userIdCtrl.text,
+                  userId: _userIdCtrl.text.trim(),
+                  count: count,
                 );
-                Fluttertoast.showToast(msg: "Followers added successfully!");
+                Fluttertoast.showToast(msg: "Added $count followers successfully!");
               } catch (e) {
                 Fluttertoast.showToast(msg: "Add Followers failed: $e");
               }

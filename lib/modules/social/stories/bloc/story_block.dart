@@ -251,5 +251,14 @@ class StoryBloc extends Bloc<StoryEvent, StoryState> {
         emit(StoryViewersError(e.toString()));
       }
     });
+
+    on<FetchStoryReactions>((event, emit) async {
+      try {
+        final reactions = await repository.getStoryReactions(event.storyId);
+        emit(StoryReactionsLoaded(storyId: event.storyId, reactions: reactions));
+      } catch (e) {
+        emit(StoryReactionsError(e.toString()));
+      }
+    });
   }
 }

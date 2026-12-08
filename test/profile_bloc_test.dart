@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_views_model.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/story_highlight.dart';
@@ -71,6 +72,10 @@ class MockProfileRepository implements ProfileRepository {
 
   @override
   Future<dynamic> recordProfileView(String profileId, {required bool isGuest}) async => true;
+
+  @override
+  Future<ProfileViewsResponse> getProfileViews(String profileId) async =>
+      ProfileViewsResponse(profileId: profileId, totalViewCount: 0, uniqueViewers: 0, viewers: []);
 
   @override
   Future<dynamic> getReviews({

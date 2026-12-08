@@ -20,6 +20,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_tabs_widgets.dart';
 import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
@@ -737,18 +738,31 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                         spacing: 16.0,
                         runSpacing: 4.0,
                         children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                "Profile Views: ",
-                                style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                              ),
-                              Text(
-                                "${user.profileViews}",
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
-                              ),
-                            ],
+                          InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ProfileViewersPage(
+                                    profileId: user.id,
+                                    userName: user.fullName,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  "Profile Views: ",
+                                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                ),
+                                Text(
+                                  "${user.profileViews}",
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
+                                ),
+                              ],
+                            ),
                           ),
                           Row(
                             mainAxisSize: MainAxisSize.min,

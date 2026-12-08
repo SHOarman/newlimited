@@ -4,4 +4,5 @@ abstract class HighlightRepository {
   Future<StoryHighlight> fetchHighlightDetails(String id);
   Future<void> createHighlight(String title, List<String> storyIds);
   Future<void> updateHighlight(String highlightId, String title, List<String> storyIds);
+  Future<bool> deleteHighlight(String highlightId);
 }

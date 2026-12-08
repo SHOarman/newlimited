@@ -70,4 +70,16 @@ class HighlightRemoteDataSource {
       throw Exception("RemoteDataSource: Failed to update highlight: $e");
     }
   }
+
+  /// 4. Delete a Highlight on the real API
+  Future<bool> deleteHighlight({
+    required String accessToken,
+    required String highlightId,
+  }) async {
+    try {
+      return await apiClient.deleteStoryHighlight(accessToken, highlightId);
+    } catch (e) {
+      throw Exception("RemoteDataSource: Failed to delete highlight: $e");
+    }
+  }
 }

@@ -94,3 +94,8 @@ class FetchStoryViewers extends StoryEvent {
   final String storyId;
   FetchStoryViewers(this.storyId);
 }
+
+class FetchStoryReactions extends StoryEvent {
+  final String storyId;
+  FetchStoryReactions(this.storyId);
+}

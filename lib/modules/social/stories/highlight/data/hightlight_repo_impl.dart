@@ -58,4 +58,17 @@ class HighlightRepositoryImpl implements HighlightRepository {
       throw Exception('No access token found');
     }
   }
+
+  @override
+  Future<bool> deleteHighlight(String highlightId) async {
+    final accessToken = await localDataSource.getToken();
+    if (accessToken != null) {
+      return remoteDataSource.deleteHighlight(
+        accessToken: accessToken,
+        highlightId: highlightId,
+      );
+    } else {
+      throw Exception('No access token found');
+    }
+  }
 }

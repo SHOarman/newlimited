@@ -55,7 +55,7 @@ class ProfileHighlights extends StatelessWidget {
           }
 
           final highlight = highlights[isOwnProfile ? index - 1 : index];
-          return _buildHighlightCircle(context, highlight, user);
+          return _buildHighlightCircle(context, highlight, user, isOwnProfile: isOwnProfile);
         },
       ),
     );
@@ -64,9 +64,11 @@ class ProfileHighlights extends StatelessWidget {
   Widget _buildCardContainer({
     required Widget child,
     required VoidCallback onTap,
+    VoidCallback? onLongPress,
   }) {
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         width: 75,
         margin: const EdgeInsets.only(right: 12),
@@ -152,9 +154,47 @@ class ProfileHighlights extends StatelessWidget {
     );
   }
 
-  Widget _buildHighlightCircle(BuildContext context, HighlightData highlight, ProfileModel user) {
+  Future<void> _confirmDeleteHighlight(BuildContext context, HighlightData highlight) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Delete Highlight'),
+        content: Text('Are you sure you want to delete "${highlight.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await getIt<HighlightRepository>().deleteHighlight(highlight.id);
+      Fluttertoast.showToast(msg: 'Highlight deleted');
+      if (context.mounted) {
+        context.read<ProfileBloc>().add(FetchProfileData());
+      }
+    } catch (e) {
+      Fluttertoast.showToast(msg: 'Failed to delete highlight: $e');
+    }
+  }
+
+  Widget _buildHighlightCircle(
+    BuildContext context,
+    HighlightData highlight,
+    ProfileModel user, {
+    bool isOwnProfile = false,
+  }) {
     final hasCover = highlight.coverMedia != null && highlight.coverMedia!.isNotEmpty;
     return _buildCardContainer(
+      onLongPress: isOwnProfile ? () => _confirmDeleteHighlight(context, highlight) : null,
       onTap: () async {
         try {
           Fluttertoast.showToast(msg: "Loading highlight...");

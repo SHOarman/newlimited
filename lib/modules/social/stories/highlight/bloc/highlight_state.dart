@@ -14,6 +14,8 @@ class HighlightLoaded extends HighlightState {
 
 class HighlightCreatedSuccess extends HighlightState {}
 
+class HighlightDeletedSuccess extends HighlightState {}
+
 class HighlightError extends HighlightState {
   final String message;
   HighlightError(this.message);

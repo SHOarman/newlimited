@@ -207,3 +207,14 @@ class StoryViewersError extends StoryState {
   StoryViewersError(this.message);
 }
 
+class StoryReactionsLoaded extends StoryState {
+  final String storyId;
+  final List<Map<String, dynamic>> reactions;
+  StoryReactionsLoaded({required this.storyId, required this.reactions});
+}
+
+class StoryReactionsError extends StoryState {
+  final String message;
+  StoryReactionsError(this.message);
+}
+
