@@ -217,16 +217,16 @@ class ProfilePage extends StatelessWidget {
     Widget child;
     switch (tabIndex) {
       case 0:
-        child = _buildActivityTab(user, state);
+        child = _buildActivityTab(user, state, shrinkWrap: true);
         break;
       case 1:
         child = ProfileDetailedAboutTab(user: user, physics: const NeverScrollableScrollPhysics());
         break;
       case 2:
-        child = _buildMediaGridTab(state, "image");
+        child = _buildMediaGridTab(state, "image", shrinkWrap: true);
         break;
       case 3:
-        child = _buildMediaGridTab(state, "video");
+        child = _buildMediaGridTab(state, "video", shrinkWrap: true);
         break;
       case 4:
         child = _buildAlbumTab(user);
@@ -241,7 +241,7 @@ class ProfilePage extends StatelessWidget {
         child = _buildJobsTab();
         break;
       default:
-        child = _buildActivityTab(user, state);
+        child = _buildActivityTab(user, state, shrinkWrap: true);
     }
 
     return Container(
@@ -771,7 +771,11 @@ class ProfilePage extends StatelessWidget {
     }
   }
 
-  Widget _buildMediaGridTab(ProfileState state, String type) {
+  Widget _buildMediaGridTab(
+    ProfileState state,
+    String type, {
+    bool shrinkWrap = false,
+  }) {
     if (state is! ProfileLoaded) return const SizedBox.shrink();
 
     if (state.isMediaLoading) {
@@ -791,7 +795,15 @@ class ProfilePage extends StatelessWidget {
       if (post.media.isEmpty) return false;
       final mediaType = post.media.first.mediaType;
       if (type == "image") {
-        return post.type == "image" || mediaType == "image" || post.media.first.url.endsWith(".png") || post.media.first.url.endsWith(".jpg") || post.media.first.url.endsWith(".jpeg");
+        final lowerUrl = post.media.first.url.toLowerCase();
+        return post.type == "image" ||
+            post.type == "mixed" ||
+            mediaType == "image" ||
+            lowerUrl.endsWith(".png") ||
+            lowerUrl.endsWith(".jpg") ||
+            lowerUrl.endsWith(".jpeg") ||
+            lowerUrl.endsWith(".webp") ||
+            lowerUrl.endsWith(".heic");
       } else if (type == "video") {
         return post.type == "video" || mediaType == "video";
       }
@@ -806,8 +818,10 @@ class ProfilePage extends StatelessWidget {
     }
 
     return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap
+          ? const NeverScrollableScrollPhysics()
+          : const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(2),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
@@ -818,62 +832,81 @@ class ProfilePage extends StatelessWidget {
       itemBuilder: (context, index) {
         final post = posts[index];
 
+        final String? rawThumb = post.media.firstOrNull?.thumbnailUrl;
+        final String? rawUrl = post.media.firstOrNull?.url;
         final String? displayUrl = (type == "video")
-            ? (post.media.first.url)
-            : post.media.firstOrNull?.url;
+            ? ((rawThumb != null &&
+                    rawThumb.isNotEmpty &&
+                    !rawThumb.toLowerCase().endsWith('.mp4'))
+                ? rawThumb
+                : null)
+            : rawUrl;
 
-        return GestureDetector(
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => PostDetailsPage(post: post)),
-            );
-          },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (displayUrl != null)
-                CachedNetworkImage(
-                  imageUrl: displayUrl,
-                  fit: BoxFit.cover,
-                  placeholder: (context, url) =>
-                      Container(color: Colors.grey[200]),
-                  errorWidget: (context, url, error) => Container(
-                    color: Colors.grey[300],
-                    child: const Icon(Icons.videocam, color: Colors.white),
-                  ),
-                )
-              else
-                Container(
-                  color: Colors.black12,
-                  child: const Icon(Icons.image_not_supported),
-                ),
-
-              if (type == "video")
-                Positioned(
-                  top: 5,
-                  right: 5,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(4),
+        return RepaintBoundary(
+          child: GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => PostDetailsPage(post: post)),
+              );
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (displayUrl != null && displayUrl.isNotEmpty)
+                  CachedNetworkImage(
+                    imageUrl: displayUrl,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 400,
+                    placeholder: (context, url) =>
+                        Container(color: Colors.grey[200]),
+                    errorWidget: (context, url, error) => Container(
+                      color: Colors.grey[300],
+                      child: const Icon(Icons.videocam, color: Colors.white),
                     ),
-                    child: const Icon(
-                      Icons.play_arrow_rounded,
-                      color: Colors.white,
-                      size: 18,
+                  )
+                else
+                  Container(
+                    color: type == "video" ? Colors.black87 : Colors.black12,
+                    child: Icon(
+                      type == "video"
+                          ? Icons.play_circle_outline
+                          : Icons.image_not_supported,
+                      color: Colors.white70,
+                      size: 32,
                     ),
                   ),
-                ),
-            ],
+
+                if (type == "video")
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildActivityTab(ProfileModel user, ProfileState state) {
+  Widget _buildActivityTab(
+    ProfileModel user,
+    ProfileState state, {
+    bool shrinkWrap = false,
+  }) {
     if (state is! ProfileLoaded ||
         state.userPosts == null ||
         state.userPosts!.isEmpty) {
@@ -892,12 +925,16 @@ class ProfilePage extends StatelessWidget {
         .toList();
 
     return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap
+          ? const NeverScrollableScrollPhysics()
+          : const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(top: 5, bottom: 20),
       itemCount: validPosts.length,
       itemBuilder: (context, index) {
-        return _buildEnhancedFeedCard(context, validPosts[index], primaryColor);
+        return RepaintBoundary(
+          child: _buildEnhancedFeedCard(context, validPosts[index], primaryColor),
+        );
       },
     );
   }
@@ -998,7 +1035,7 @@ class ProfilePage extends StatelessWidget {
                   const SizedBox(width: 25),
                   _actionIcon(
                     "assets/icons/newview.png",
-                    post.totalViewCount.toString(),
+                    post.totalViewCount.toInt().toString(),
                     "view",
                   ),
                   const SizedBox(width: 25),

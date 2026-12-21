@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "27919106393",
+    "project_id": "limlatapps",
+    "storage_bucket": "limlatapps.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:27919106393:android:ca412904f2fa84ecadcc48",
+        "android_client_info": {
+          "package_name": "com.example.limlit_new"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD_wSJ4AI-4pM5xNx6j6u97L0mRXj1DHf4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

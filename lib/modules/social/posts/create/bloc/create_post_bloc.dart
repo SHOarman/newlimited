@@ -149,7 +149,7 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
             ? "video"
             : (hasImage ? "image" : (poll != null ? "poll" : "text")),
         audience: state.audienceType.toLowerCase().replaceAll(' ', '_'),
-        video: hasVideo ? state.videoFile : (hasImage ? thumbFile : null),
+        video: hasVideo ? state.videoFile : null,
         thumbnail: (hasVideo && thumbFile != null)
             ? thumbFile
             : (hasImage ? thumbFile : null),

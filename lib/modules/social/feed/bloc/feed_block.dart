@@ -130,7 +130,6 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       final savedPollSelections = await _loadPollSelections(userId, posts);
       print('Fetched ${posts.length} posts from repository');
 
-      emit(FeedSuccess(posts));
       emit(
         FeedLoaded(
           userDetails: details,
@@ -150,16 +149,6 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
           friends: const [],
         ),
       );
-
-      final videoPosts = posts.where((post) =>
-          post.type == 'video' ||
-          (post.media.isNotEmpty && post.media[0].mediaType == 'video'))
-      .toList();
-      for (final videoPost in videoPosts) {
-        if (videoPost.media.isNotEmpty) {
-          VideoPreloader.preload(videoPost.media[0].url);
-        }
-      }
 
       List<Friend> friendsList = [];
       int groupCount = 0;

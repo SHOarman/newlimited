@@ -22,13 +22,39 @@ typedef MultipartRequest = pkg_http.MultipartRequest;
 typedef MultipartFile = pkg_http.MultipartFile;
 typedef StreamedResponse = pkg_http.StreamedResponse;
 
+List<PostModel> _parseFeedPostsIsolate(String responseBody) {
+  final decoded = jsonDecode(responseBody);
+  if (decoded is Map && decoded['status'] == 200 && decoded['data'] is List) {
+    return (decoded['data'] as List)
+        .whereType<Map<String, dynamic>>()
+        .map((postJson) => PostModel.fromJson(postJson))
+        .toList();
+  }
+  return const [];
+}
+
+List<PostModel> _parseUserPostsIsolate(Map<String, String> params) {
+  final responseBody = params['body'] ?? '';
+  final userId = params['userId'] ?? '';
+  final decoded = jsonDecode(responseBody);
+  if (decoded is Map && decoded['data'] is List) {
+    return (decoded['data'] as List)
+        .whereType<Map<String, dynamic>>()
+        .map((postJson) => PostModel.fromJson(postJson))
+        .where((p) => userId.isEmpty || p.user?.id == userId || p.userId == userId)
+        .toList();
+  }
+  return const [];
+}
+
 class ApiClient {
   final String baseUrl;
-  static const String refreshTokenEndpoint = "/auth/user/refresh";
+  static const String refreshTokenEndpoint = "/auth/user/refresh-token";
 
   Future<String?> Function()? getRefreshToken;
   Future<void> Function(String accessToken, String? refreshToken)?
       onTokenRefreshed;
+  Future<String?>? _ongoingRefresh;
 
   late final AuthenticatedHttpClient http = AuthenticatedHttpClient(this);
 
@@ -40,14 +66,105 @@ class ApiClient {
     }
     try {
       final decoded = jsonDecode(response.body);
-      if (decoded is Map && decoded.containsKey('error')) {
-        final errMsg = decoded['error'].toString().toLowerCase();
-        if (errMsg.contains('token is expired') || errMsg.contains('expired')) {
+      if (decoded is Map) {
+        final errMsg = (decoded['error'] ?? decoded['message'] ?? '')
+            .toString()
+            .toLowerCase();
+        if (errMsg.contains('token is expired') ||
+            errMsg.contains('token expired') ||
+            errMsg.contains('expired token') ||
+            errMsg.contains('jwt expired')) {
           return true;
         }
       }
     } catch (_) {}
     return false;
+  }
+
+  Future<String?> _refreshTokenSingleFlight() {
+    if (_ongoingRefresh != null) {
+      return _ongoingRefresh!;
+    }
+    final future = _performTokenRefresh();
+    _ongoingRefresh = future;
+    future.whenComplete(() {
+      if (identical(_ongoingRefresh, future)) {
+        _ongoingRefresh = null;
+      }
+    });
+    return future;
+  }
+
+  Future<String?> _performTokenRefresh() async {
+    print("⚠️ Token is expired. Attempting automated token refresh...");
+    final rToken = getRefreshToken != null ? await getRefreshToken!() : null;
+    if (rToken == null || rToken.isEmpty) {
+      print("❌ No refresh token found. Aborting refresh.");
+      return null;
+    }
+
+    try {
+      final refreshResponse = await refreshAccessToken(rToken);
+      String? newAccessToken;
+      String? newRefreshToken;
+
+      final data = refreshResponse['data'];
+      if (data is Map) {
+        if (data['token'] is Map) {
+          newAccessToken =
+              (data['token']['access_token'] ?? data['token']['accessToken'])
+                  ?.toString();
+          newRefreshToken =
+              (data['token']['refresh_token'] ?? data['token']['refreshToken'])
+                  ?.toString();
+        }
+        newAccessToken ??=
+            (data['access_token'] ?? data['accessToken'])?.toString();
+        newRefreshToken ??=
+            (data['refresh_token'] ?? data['refreshToken'])?.toString();
+      }
+
+      if ((newAccessToken == null || newAccessToken.isEmpty) &&
+          refreshResponse['token'] is Map) {
+        newAccessToken = (refreshResponse['token']['access_token'] ??
+                refreshResponse['token']['accessToken'])
+            ?.toString();
+        newRefreshToken ??= (refreshResponse['token']['refresh_token'] ??
+                refreshResponse['token']['refreshToken'])
+            ?.toString();
+      }
+
+      if (newAccessToken == null || newAccessToken.isEmpty) {
+        newAccessToken = (refreshResponse['access_token'] ??
+                refreshResponse['accessToken'])
+            ?.toString();
+      }
+      if (newRefreshToken == null || newRefreshToken.isEmpty) {
+        newRefreshToken = (refreshResponse['refresh_token'] ??
+                refreshResponse['refreshToken'])
+            ?.toString();
+      }
+
+      if (newAccessToken != null && newAccessToken.isNotEmpty) {
+        print("✅ Token refresh succeeded.");
+        if (onTokenRefreshed != null) {
+          await onTokenRefreshed!(newAccessToken, newRefreshToken);
+        }
+        return newAccessToken;
+      } else {
+        print("❌ Refreshed token payload was invalid. Structure mismatch.");
+        if (onTokenRefreshed != null) {
+          await onTokenRefreshed!("", "");
+        }
+        return null;
+      }
+    } catch (e) {
+      print("❌ Failed to refresh token: $e");
+      if (onTokenRefreshed != null) {
+        await onTokenRefreshed!("", "");
+      }
+      return null;
+    }
   }
 
   Future<pkg_http.Response> _executeWithRetry(
@@ -57,66 +174,10 @@ class ApiClient {
     var response = await requestBuilder(initialToken);
 
     if (_isTokenExpired(response)) {
-      print("âš ï¸ Token is expired. Attempting automated token refresh...");
-      print("ðŸ” getRefreshToken callback is null? ${getRefreshToken == null}");
-      final rToken = getRefreshToken != null ? await getRefreshToken!() : null;
-      print("ðŸ” Retrieved refresh token: '$rToken'");
-      if (rToken == null || rToken.isEmpty) {
-        print("âŒ No refresh token found. Aborting refresh.");
-        return response;
-      }
-
-      try {
-        final refreshResponse = await refreshAccessToken(rToken);
-        String? newAccessToken;
-        String? newRefreshToken;
-
-        if (refreshResponse.containsKey('data') &&
-            refreshResponse['data'] != null) {
-          final data = refreshResponse['data'];
-          if (data is Map &&
-              data.containsKey('token') &&
-              data['token'] != null) {
-            newAccessToken = data['token']['access_token']?.toString();
-            newRefreshToken = data['token']['refresh_token']?.toString();
-          } else if (data is Map) {
-            newAccessToken =
-                (data['access_token'] ?? refreshResponse['access_token'])
-                    ?.toString();
-            newRefreshToken =
-                (data['refresh_token'] ?? refreshResponse['refresh_token'])
-                    ?.toString();
-          }
-        }
-
-        if (newAccessToken == null || newAccessToken.isEmpty) {
-          newAccessToken = (refreshResponse['access_token'] ??
-                  refreshResponse['accessToken'])
-              ?.toString();
-          newRefreshToken = (refreshResponse['refresh_token'] ??
-                  refreshResponse['refreshToken'])
-              ?.toString();
-        }
-
-        if (newAccessToken != null && newAccessToken.isNotEmpty) {
-          print("âœ… Token refresh succeeded.");
-          print("ðŸ’¾ Saving refreshed access token and refresh token...");
-          if (onTokenRefreshed != null) {
-            await onTokenRefreshed!(newAccessToken, newRefreshToken ?? "");
-          }
-          print("ðŸ”„ Retrying original request with new token...");
-          response = await requestBuilder(newAccessToken);
-        } else {
-          print("âŒ Refreshed token payload was invalid. Structure mismatch.");
-          if (onTokenRefreshed != null) {
-            await onTokenRefreshed!("", "");
-          }
-        }
-      } catch (e) {
-        print("âŒ Failed to refresh token: $e");
-        if (onTokenRefreshed != null) {
-          await onTokenRefreshed!("", "");
-        }
+      final newAccessToken = await _refreshTokenSingleFlight();
+      if (newAccessToken != null && newAccessToken.isNotEmpty) {
+        print("🔄 Retrying original request with new token...");
+        response = await requestBuilder(newAccessToken);
       }
     }
 
@@ -125,18 +186,22 @@ class ApiClient {
 
   Future<Map<String, dynamic>> refreshAccessToken(String refreshToken) async {
     final uri = Uri.parse(baseUrl + refreshTokenEndpoint);
-    print("ðŸš€ ApiClient POST Refresh Token: $uri");
+    print("🚀 ApiClient POST Refresh Token: $uri");
     final response = await pkg_http.post(
       uri,
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
       body: jsonEncode({"refresh_token": refreshToken}),
     );
 
+    print("📥 Refresh token status: ${response.statusCode}");
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     } else {
-      print("âŒ Refresh token failed with status code: ${response.statusCode}");
-      print("âŒ Response body: ${response.body}");
+      print("❌ Refresh token failed with status code: ${response.statusCode}");
+      print("❌ Response body: ${response.body}");
       Map<String, dynamic> error = {};
       try {
         error = jsonDecode(response.body);
@@ -494,34 +559,20 @@ class ApiClient {
       },
     );
 
-    Map<String, dynamic> body = {};
-    List<PostModel> posts = [];
-    try {
-      body = jsonDecode(response.body);
-      if (body['status'] == 200) {
-        if (body['data'] != null) {
-          posts = (body['data'] as List)
-              .map((postJson) => PostModel.fromJson(postJson))
-              .toList();
-        }
-      }
-    } catch (_) {}
-
-    print('\n\n');
-    print(
-        '======================================================================');
-    print('ðŸ“¥ [API RESPONSE] GET FEED RESPONSE RECEIVED');
-    print(
-        '----------------------------------------------------------------------');
-    print('Status Code: ${response.statusCode}');
-    print('Body       : $body');
-    print(
-        '======================================================================');
-    print('\n\n');
-
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      List<PostModel> posts = [];
+      try {
+        posts = await compute(_parseFeedPostsIsolate, response.body);
+      } catch (e) {
+        print('Error parsing feed in isolate: $e');
+      }
+      print('📥 [API RESPONSE] GET FEED: status=${response.statusCode}, parsed=${posts.length} posts (Isolate)');
       return posts;
     } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
       throw ApiException(
         message: body['message'] ?? 'Failed to fetch feed',
         statusCode: response.statusCode,
@@ -838,6 +889,10 @@ class ApiClient {
         return MediaType('image', 'png');
       case 'webp':
         return MediaType('image', 'webp');
+      case 'heic':
+        return MediaType('image', 'heic');
+      case 'heif':
+        return MediaType('image', 'heif');
       case 'gif':
         return MediaType('image', 'gif');
       case 'txt':
@@ -2476,11 +2531,10 @@ class ApiClient {
     int page = 1,
     int limit = 10,
   }) async {
-    // 1. First try /feed?user_id=$userId which returns full media and interaction data
+    // 1. Primary endpoint: GET /users/$userId/posts
     final Uri uri =
-        Uri.parse("$baseUrl/feed?user_id=$userId&page=$page&limit=$limit");
+        Uri.parse("$baseUrl/users/$userId/posts?page=$page&limit=$limit");
 
-    Map<String, dynamic> body = {};
     List<PostModel> posts = [];
     final response = await http.get(
       uri,
@@ -2491,24 +2545,21 @@ class ApiClient {
       },
     );
     try {
-      body = jsonDecode(response.body);
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        if (body['data'] != null && body['data'] is List) {
-          posts = (body['data'] as List)
-              .map((postJson) => PostModel.fromJson(postJson))
-              .where((p) => p.user?.id == userId || p.userId == userId)
-              .toList();
-        }
+        posts = await compute(_parseUserPostsIsolate, {
+          'body': response.body,
+          'userId': userId,
+        });
       }
     } catch (e) {
-      print("Error parsing feed user posts: $e");
+      print("Error parsing user posts from /users/$userId/posts: $e");
     }
 
-    // 2. If empty, fallback to /post/list?user_id=$userId
-    if (posts.isEmpty) {
+    // 2. Fallback only if /users/$userId/posts failed (non-2xx)
+    if (response.statusCode < 200 || response.statusCode >= 300) {
       try {
         final fallbackUri = Uri.parse(
-            "$baseUrl/post/list?user_id=$userId&page=$page&limit=$limit");
+            "$baseUrl/feed?user_id=$userId&page=$page&limit=$limit");
         final fbResponse = await http.get(
           fallbackUri,
           headers: {
@@ -2518,16 +2569,13 @@ class ApiClient {
           },
         );
         if (fbResponse.statusCode >= 200 && fbResponse.statusCode < 300) {
-          final fbBody = jsonDecode(fbResponse.body);
-          if (fbBody['data'] != null && fbBody['data'] is List) {
-            posts = (fbBody['data'] as List)
-                .map((postJson) => PostModel.fromJson(postJson))
-                .where((p) => p.user?.id == userId || p.userId == userId)
-                .toList();
-          }
+          posts = await compute(_parseUserPostsIsolate, {
+            'body': fbResponse.body,
+            'userId': userId,
+          });
         }
       } catch (e) {
-        print("Fallback to /post/list error: $e");
+        print("Fallback to /feed error: $e");
       }
     }
 

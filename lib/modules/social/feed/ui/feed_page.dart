@@ -230,6 +230,7 @@ class FeedPage extends StatelessWidget {
             behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
             child: ListView.builder(
               padding: const EdgeInsets.only(top: 5, bottom: 20),
+              cacheExtent: 600,
               physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               itemCount: posts.length + (state.isLoadingMore ? 1 : 0),
               itemBuilder: (context, index) {
@@ -242,10 +243,13 @@ class FeedPage extends StatelessWidget {
                   );
                 }
                 final post = posts[index];
-                return PostCard(
-                  post: post,
-                  primaryColor: primaryColor,
-                  state: state,
+                return RepaintBoundary(
+                  key: ValueKey(post.id),
+                  child: PostCard(
+                    post: post,
+                    primaryColor: primaryColor,
+                    state: state,
+                  ),
                 );
               },
             ),

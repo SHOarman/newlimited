@@ -13,8 +13,22 @@ class AuthRepositoryImpl implements AuthRepository {
     final response = await remote.login(email, password);
     final data = response['data'] as Map<String, dynamic>? ?? {};
     final tokenMap = data['token'] as Map<String, dynamic>? ?? {};
-    final token = tokenMap['access_token']?.toString() ?? '';
-    final refreshToken = tokenMap['refresh_token']?.toString() ?? '';
+    final token = (tokenMap['access_token'] ??
+            tokenMap['accessToken'] ??
+            data['access_token'] ??
+            data['accessToken'] ??
+            response['access_token'] ??
+            response['accessToken'] ??
+            '')
+        .toString();
+    final refreshToken = (tokenMap['refresh_token'] ??
+            tokenMap['refreshToken'] ??
+            data['refresh_token'] ??
+            data['refreshToken'] ??
+            response['refresh_token'] ??
+            response['refreshToken'] ??
+            '')
+        .toString();
     
     final userMap = data['user'] as Map<String, dynamic>? ?? {};
     final userId = userMap['id'] ?? '';

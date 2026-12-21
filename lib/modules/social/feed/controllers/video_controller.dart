@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:video_player/video_player.dart';
 
 class VideoController extends GetxController {
   final videos = <String, VideoPlayerController>{}.obs;
   final isInitializing = <String, bool>{}.obs;
+  final isMuted = false.obs;
+  String? _activeUrl;
 
   @override
   void onClose() {
@@ -11,15 +14,42 @@ class VideoController extends GetxController {
     super.onClose();
   }
 
+  void toggleMute() {
+    isMuted.value = !isMuted.value;
+    final volume = isMuted.value ? 0.0 : 1.0;
+    for (final ctrl in videos.values) {
+      if (ctrl.value.isInitialized) {
+        ctrl.setVolume(volume);
+      }
+    }
+  }
+
+  Future<void> _disposeUrl(String url) async {
+    final oldCtrl = videos.remove(url);
+    isInitializing.remove(url);
+    if (oldCtrl != null) {
+      try {
+        await oldCtrl.pause();
+      } catch (_) {}
+      try {
+        await oldCtrl.dispose();
+      } catch (_) {}
+    }
+  }
+
   void onVideoVisible(String url) async {
     if (url.isEmpty) return;
+    _activeUrl = url;
 
-    // If it's already there and initialized
+    // If it's already initialized, just resume it and release others
     if (videos.containsKey(url)) {
       final ctrl = videos[url]!;
-      if (ctrl.value.isInitialized && !ctrl.value.isPlaying) {
-        pauseOthers(url);
-        ctrl.play();
+      if (ctrl.value.isInitialized) {
+        await _disposeOthers(url);
+        ctrl.setVolume(isMuted.value ? 0.0 : 1.0);
+        if (!ctrl.value.isPlaying) {
+          ctrl.play();
+        }
       }
       return;
     }
@@ -27,12 +57,13 @@ class VideoController extends GetxController {
     if (isInitializing[url] == true) return;
     isInitializing[url] = true;
 
-    // Cleanup distant videos to save memory (keep max 4)
-    if (videos.length >= 4) {
-      final toRemove = videos.keys.first;
-      final oldCtrl = videos.remove(toRemove);
-      oldCtrl?.pause();
-      oldCtrl?.dispose();
+    // Release previous ExoPlayer instances first to prevent OOM & buffering
+    await _disposeOthers(url);
+
+    // If user already scrolled past this video while disposing others, abort
+    if (_activeUrl != url) {
+      isInitializing.remove(url);
+      return;
     }
 
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
@@ -40,26 +71,40 @@ class VideoController extends GetxController {
 
     try {
       await controller.initialize();
-      controller.setVolume(0.0);
-      controller.setLooping(true);
 
-      pauseOthers(url);
-      controller.play();
+      // If another video became active while this one was initializing, dispose it
+      if (_activeUrl != url) {
+        await _disposeUrl(url);
+        return;
+      }
+
+      // On web browsers, autoplay requires muted initially; on mobile play with sound
+      final double volume = (kIsWeb && isMuted.value) ? 0.0 : (isMuted.value ? 0.0 : 1.0);
+      await controller.setVolume(volume);
+      await controller.setLooping(true);
+      await controller.play();
     } catch (_) {
       videos.remove(url);
+      try {
+        await controller.dispose();
+      } catch (_) {}
     } finally {
       isInitializing[url] = false;
-      // trigger update
       videos.refresh();
     }
   }
 
   void onVideoHidden(String url) {
-    if (videos.containsKey(url)) {
-      final ctrl = videos[url]!;
-      if (ctrl.value.isPlaying) {
-        ctrl.pause();
-      }
+    if (_activeUrl == url) {
+      _activeUrl = null;
+    }
+    _disposeUrl(url);
+  }
+
+  Future<void> _disposeOthers(String activeUrl) async {
+    final otherKeys = videos.keys.where((k) => k != activeUrl).toList();
+    for (final key in otherKeys) {
+      await _disposeUrl(key);
     }
   }
 
@@ -77,18 +122,28 @@ class VideoController extends GetxController {
       if (ctrl.value.isPlaying) {
         ctrl.pause();
       } else {
+        _activeUrl = url;
         pauseOthers(url);
+        ctrl.setVolume(isMuted.value ? 0.0 : 1.0);
         ctrl.play();
       }
+    } else {
+      onVideoVisible(url);
     }
   }
 
   void disposeAll() {
-    for (final controller in videos.values) {
-      controller.pause();
-      controller.dispose();
-    }
+    _activeUrl = null;
+    final allControllers = videos.values.toList();
     videos.clear();
     isInitializing.clear();
+    for (final controller in allControllers) {
+      try {
+        controller.pause();
+      } catch (_) {}
+      try {
+        controller.dispose();
+      } catch (_) {}
+    }
   }
 }

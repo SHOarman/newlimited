@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
@@ -50,7 +50,9 @@ class FeedMediaView extends StatelessWidget {
         !lowerUrl.endsWith('.jpg') &&
         !lowerUrl.endsWith('.jpeg') &&
         !lowerUrl.endsWith('.png') &&
-        !lowerUrl.endsWith('.gif');
+        !lowerUrl.endsWith('.gif') &&
+        !lowerUrl.endsWith('.heic') &&
+        !lowerUrl.endsWith('.heif');
   }
 
   void _handleTap(BuildContext context) {
@@ -75,6 +77,8 @@ class FeedMediaView extends StatelessWidget {
         imageUrl: thumbnailUrl!,
         fit: BoxFit.cover,
         width: double.infinity,
+        memCacheWidth: 800,
+        fadeInDuration: const Duration(milliseconds: 120),
         errorWidget: (context, _, __) => Container(color: Colors.black),
       );
     }
@@ -97,6 +101,8 @@ class FeedMediaView extends StatelessWidget {
           imageUrl: url!,
           fit: BoxFit.cover,
           width: double.infinity,
+          memCacheWidth: 800,
+          fadeInDuration: const Duration(milliseconds: 120),
           placeholder: (context, url) => Container(
             color: Colors.grey[900],
             child: const Center(child: CircularProgressIndicator(color: Color(0xFFE0316E))),
@@ -193,6 +199,29 @@ class FeedMediaView extends StatelessWidget {
                   onTap: onTap ?? () => videoController.togglePlayPause(videoUrl),
                   behavior: HitTestBehavior.opaque,
                   child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: GestureDetector(
+                onTap: videoController.toggleMute,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: const BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Obx(
+                    () => Icon(
+                      videoController.isMuted.value
+                          ? Icons.volume_off
+                          : Icons.volume_up,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ),
                 ),
               ),
             ),
