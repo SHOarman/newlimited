@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:video_compress/video_compress.dart';
 import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:limlit_new/modules/social/posts/create/data/models/create_post_request.dart';
@@ -134,6 +135,11 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
       print("Poll data from SharedPreferences: $poll");
 
       final hasVideo = state.videoFile != null;
+      XFile? preparedVideo = state.videoFile;
+      if (hasVideo && !kIsWeb) {
+        preparedVideo = await _compressVideoXFile(state.videoFile!);
+      }
+
       final thumbFile =
           state.thumbnailFile ??
           (state.imageFiles.isNotEmpty ? state.imageFiles.first : null);
@@ -149,7 +155,7 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
             ? "video"
             : (hasImage ? "image" : (poll != null ? "poll" : "text")),
         audience: state.audienceType.toLowerCase().replaceAll(' ', '_'),
-        video: hasVideo ? state.videoFile : null,
+        video: hasVideo ? preparedVideo : null,
         thumbnail: (hasVideo && thumbFile != null)
             ? thumbFile
             : (hasImage ? thumbFile : null),
@@ -166,7 +172,12 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
         await pref.remove("last_poll_payload");
       }
       print("Post creation success: $success");
-      emit(state.copyWith(isSubmitting: false, isSuccess: success, hasPoll: success ? false : state.hasPoll));
+      emit(state.copyWith(
+        isSubmitting: false,
+        isSuccess: success,
+        createdPost: success ? repository.lastCreatedPost : null,
+        hasPoll: success ? false : state.hasPoll,
+      ));
     });
 
     on<AudienceTypeChanged>((event, emit) {
@@ -204,12 +215,40 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
     });
   }
 
+  Future<XFile> _compressVideoXFile(XFile file) async {
+    if (kIsWeb) return file;
+    try {
+      debugPrint("🎬 Compressing video to 720p: ${file.name}");
+      final info = await VideoCompress.compressVideo(
+        file.path,
+        quality: VideoQuality.Res1280x720Quality,
+        deleteOrigin: false,
+        includeAudio: true,
+      );
+      if (info != null && info.file != null && await info.file!.exists()) {
+        final origSize = await file.length();
+        final compSize = await info.file!.length();
+        debugPrint(
+          "✅ Video compressed: ${(origSize / (1024 * 1024)).toStringAsFixed(1)}MB -> "
+          "${(compSize / (1024 * 1024)).toStringAsFixed(1)}MB",
+        );
+        final mp4Name = file.name.replaceAll(RegExp(r'\.[^.]+$'), '.mp4');
+        return XFile(info.file!.path, name: mp4Name);
+      }
+    } catch (e) {
+      debugPrint("⚠️ Video compression failed, using original: $e");
+    }
+    return file;
+  }
+
   Future<XFile> _compressXFile(XFile file) async {
     try {
+      final lowerName = file.name.toLowerCase();
+      final isHeic = lowerName.endsWith('.heic') || lowerName.endsWith('.heif');
       final Uint8List originalBytes = await file.readAsBytes();
-      
-      // If the image is already small (e.g. less than 1MB), don't compress it
-      if (originalBytes.lengthInBytes < 1.0 * 1024 * 1024) {
+
+      // Always convert HEIC/HEIF to JPEG for cross-platform (Web + Android) compatibility
+      if (!isHeic && originalBytes.lengthInBytes < 1.0 * 1024 * 1024) {
         return file;
       }
 

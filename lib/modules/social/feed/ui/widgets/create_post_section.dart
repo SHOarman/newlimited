@@ -1,11 +1,14 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart' deferred as create_post;
 
+import '../../../profiles/bloc/profile_bloc.dart';
 import '../../../profiles/ui/profile_page.dart';
 
 class CreatePostSection extends StatelessWidget {
@@ -62,9 +65,14 @@ class CreatePostSection extends StatelessWidget {
                 ),
               ),
             ),
-          ).then((_) {
-            if (context.mounted) {
-              context.read<FeedBloc>().add(FeedRequested());
+          ).then((result) {
+            if (!context.mounted) return;
+            if (result is PostModel) {
+              ProfileBloc.clearCache();
+              context.read<FeedBloc>().add(PostCreated(result));
+            } else if (result == true) {
+              ProfileBloc.clearCache();
+              context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
             }
           });
         } else {
@@ -84,9 +92,14 @@ class CreatePostSection extends StatelessWidget {
                 ),
               ),
             ),
-          ).then((_) {
-            if (context.mounted) {
-              context.read<FeedBloc>().add(FeedRequested());
+          ).then((result) {
+            if (!context.mounted) return;
+            if (result is PostModel) {
+              ProfileBloc.clearCache();
+              context.read<FeedBloc>().add(PostCreated(result));
+            } else if (result == true) {
+              ProfileBloc.clearCache();
+              context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
             }
           });
         }
@@ -127,23 +140,22 @@ class CreatePostSection extends StatelessWidget {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: userPic.isNotEmpty
-                        ? Image.network(
-                            userPic,
+                        ? CachedNetworkImage(
+                            imageUrl: userPic,
+                            memCacheWidth: 160,
+                            fadeInDuration: const Duration(milliseconds: 100),
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return const Center(
-                                child: SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Color(0xfff50083),
-                                  ),
+                            placeholder: (context, url) => const Center(
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xfff50083),
                                 ),
-                              );
-                            },
-                            errorBuilder: (_, __, ___) =>
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) =>
                                 const Icon(Icons.person, color: Colors.white),
                           )
                         : const Icon(Icons.person, color: Colors.white),
@@ -175,9 +187,14 @@ class CreatePostSection extends StatelessWidget {
                                   : "",
                             ),
                           ),
-                        ).then((_) {
-                          if (context.mounted) {
-                            context.read<FeedBloc>().add(FeedRequested());
+                        ).then((result) {
+                          if (!context.mounted) return;
+                          if (result is PostModel) {
+                            ProfileBloc.clearCache();
+                            context.read<FeedBloc>().add(PostCreated(result));
+                          } else if (result == true) {
+                            ProfileBloc.clearCache();
+                            context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
                           }
                         });
                       } else {
@@ -194,9 +211,14 @@ class CreatePostSection extends StatelessWidget {
                                   : "",
                             ),
                           ),
-                        ).then((_) {
-                          if (context.mounted) {
-                            context.read<FeedBloc>().add(FeedRequested());
+                        ).then((result) {
+                          if (!context.mounted) return;
+                          if (result is PostModel) {
+                            ProfileBloc.clearCache();
+                            context.read<FeedBloc>().add(PostCreated(result));
+                          } else if (result == true) {
+                            ProfileBloc.clearCache();
+                            context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
                           }
                         });
                       }

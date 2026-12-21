@@ -4,6 +4,7 @@ import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_state.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
 import 'package:limlit_new/core/utils/error_handler.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepository repository;
@@ -54,6 +55,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     try {
       await repository.logout();
+      ProfileBloc.clearCache();
       emit(AuthInitial());
     } catch (e) {
       emit(AuthFailure(getCleanErrorMessage(e)));

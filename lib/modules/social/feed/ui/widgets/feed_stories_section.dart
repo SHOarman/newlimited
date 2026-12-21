@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -150,23 +151,22 @@ class FeedStoriesSection extends StatelessWidget {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: userPic.isNotEmpty
-                      ? Image.network(
-                          userPic,
+                      ? CachedNetworkImage(
+                          imageUrl: userPic,
+                          memCacheWidth: 200,
+                          fadeInDuration: const Duration(milliseconds: 100),
                           fit: BoxFit.cover,
-                          loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return const Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Color(0xfff50083),
-                                ),
+                          placeholder: (context, url) => const Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xfff50083),
                               ),
-                            );
-                          },
-                          errorBuilder: (_, __, ___) => const Icon(Icons.person, color: Colors.white, size: 30),
+                            ),
+                          ),
+                          errorWidget: (_, __, ___) => const Icon(Icons.person, color: Colors.white, size: 30),
                         )
                       : const Icon(Icons.person, color: Colors.white, size: 30),
                 ),
@@ -253,23 +253,22 @@ class FeedStoriesSection extends StatelessWidget {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: userPic.isNotEmpty
-                        ? Image.network(
-                            userPic,
+                        ? CachedNetworkImage(
+                            imageUrl: userPic,
+                            memCacheWidth: 200,
+                            fadeInDuration: const Duration(milliseconds: 100),
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return const Center(
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Color(0xfff50083),
-                                  ),
+                            placeholder: (context, url) => const Center(
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xfff50083),
                                 ),
-                              );
-                            },
-                            errorBuilder: (_, __, ___) => const Icon(Icons.person, color: Colors.white, size: 30),
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) => const Icon(Icons.person, color: Colors.white, size: 30),
                           )
                         : const Icon(Icons.person, color: Colors.white, size: 30),
                   ),
@@ -389,23 +388,22 @@ class FeedStoriesSection extends StatelessWidget {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: userPic.isNotEmpty
-                        ? Image.network(
-                            userPic,
+                        ? CachedNetworkImage(
+                            imageUrl: userPic,
+                            memCacheWidth: 200,
+                            fadeInDuration: const Duration(milliseconds: 100),
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return const Center(
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Color(0xfff50083),
-                                  ),
+                            placeholder: (context, url) => const Center(
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xfff50083),
                                 ),
-                              );
-                            },
-                            errorBuilder: (_, __, ___) => const Icon(Icons.person, color: Colors.white, size: 30),
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) => const Icon(Icons.person, color: Colors.white, size: 30),
                           )
                         : const Icon(Icons.person, color: Colors.white, size: 30),
                   ),

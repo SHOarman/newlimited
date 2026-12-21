@@ -55,7 +55,7 @@ class StaticBottomSheet extends StatelessWidget {
                 text: 'Poll',
                 color: primaryColor,
                 onTap: () async {
-                  final created = await Navigator.of(context).push<bool>(
+                  final result = await Navigator.of(context).push<dynamic>(
                     MaterialPageRoute(
                       builder: (context) => PollCreatePage(
                         userName: userName,
@@ -63,8 +63,8 @@ class StaticBottomSheet extends StatelessWidget {
                       ),
                     ),
                   );
-                  if (created == true && context.mounted) {
-                    Navigator.of(context).pop(true);
+                  if (result != null && result != false && context.mounted) {
+                    Navigator.of(context).pop(result);
                   }
                 },
               ),

@@ -1,8 +1,11 @@
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+
 class PollCreateState {
   final String question;
   final List<String> options;
   final bool isSubmitting;
   final bool isSuccess;
+  final PostModel? createdPost;
   final String? error;
 
   PollCreateState({
@@ -10,6 +13,7 @@ class PollCreateState {
     required this.options,
     this.isSubmitting = false,
     this.isSuccess = false,
+    this.createdPost,
     this.error,
   });
 
@@ -29,6 +33,7 @@ class PollCreateState {
     List<String>? options,
     bool? isSubmitting,
     bool? isSuccess,
+    PostModel? createdPost,
     String? error,
   }) {
     return PollCreateState(
@@ -36,6 +41,7 @@ class PollCreateState {
       options: options ?? this.options,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       isSuccess: isSuccess ?? this.isSuccess,
+      createdPost: createdPost ?? this.createdPost,
       error: error,
     );
   }

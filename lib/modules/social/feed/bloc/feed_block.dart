@@ -18,8 +18,28 @@ import 'package:limlit_new/modules/social/connections/friend/data/model/friends.
 
 class FeedBloc extends Bloc<FeedEvent, FeedState> {
   final FeedRepository repository;
+  DateTime? _lastFetchedAt;
+  bool _isFetching = false;
+  static const Duration _cacheTtl = Duration(minutes: 2);
+
   FeedBloc(this.repository) : super(FeedInitial()) {
     on<FeedRequested>(_onFeedRequested);
+    on<PostCreated>((event, emit) {
+      if (state is! FeedLoaded) return;
+      final currentState = state as FeedLoaded;
+      final updatedAll = [
+        event.post,
+        ...currentState.allPosts.where((p) => p.id != event.post.id),
+      ];
+      final updatedVisible = [
+        event.post,
+        ...currentState.visiblePosts.where((p) => p.id != event.post.id),
+      ];
+      emit(currentState.copyWith(
+        allPosts: updatedAll,
+        visiblePosts: updatedVisible,
+      ));
+    });
     on<LoadMoreFeedRequested>(_onLoadMoreFeedRequested);
     on<FeedSearchRequested>(_onSearchChanged);
     on<FilterChanged>(_onFilterChanged);
@@ -37,7 +57,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       try {
         await repository.sharePost(event.postId, caption: event.caption, visibility: event.visibility);
         Fluttertoast.showToast(msg: "Post shared successfully");
-        add(FeedRequested());
+        add(FeedRequested(forceRefresh: true));
       } catch (e) {
         Fluttertoast.showToast(msg: "Failed to share post");
       }
@@ -46,7 +66,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       try {
         await repository.deleteStory(event.storyId);
         Fluttertoast.showToast(msg: "Story deleted successfully");
-        add(FeedRequested());
+        add(FeedRequested(forceRefresh: true));
       } catch (e) {
         emit(FeedFailure(e.toString()));
       }
@@ -105,7 +125,22 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
   }
 
-  void _onFeedRequested(FeedRequested event, Emitter<FeedState> emit) async {
+  Future<void> _onFeedRequested(FeedRequested event, Emitter<FeedState> emit) async {
+    if (_isFetching && !event.forceRefresh) {
+      print('⚡ Feed fetch already in progress (skipping duplicate request)');
+      return;
+    }
+
+    if (!event.forceRefresh &&
+        state is FeedLoaded &&
+        (state as FeedLoaded).allPosts.isNotEmpty &&
+        _lastFetchedAt != null &&
+        DateTime.now().difference(_lastFetchedAt!) < _cacheTtl) {
+      print('⚡ Using cached feed (skipping redundant reload)');
+      return;
+    }
+
+    _isFetching = true;
     if (state is! FeedLoaded) {
       emit(FeedLoading());
     }
@@ -117,6 +152,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         final bDate = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         return bDate.compareTo(aDate);
       });
+      _lastFetchedAt = DateTime.now();
 
       List<UserStoryGroup>? stories = await repository.getStories();
       print(
@@ -212,6 +248,8 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     } catch (e) {
       emit(FeedFailure(e.toString()));
       return;
+    } finally {
+      _isFetching = false;
     }
   }
 

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
@@ -202,7 +203,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
         radius: 24,
         backgroundColor: Colors.pink[100],
         backgroundImage: viewer.profilePicture.isNotEmpty
-            ? NetworkImage(viewer.profilePicture)
+            ? CachedNetworkImageProvider(viewer.profilePicture, maxWidth: 160)
             : null,
         child: viewer.profilePicture.isEmpty
             ? Icon(Icons.person, color: _primaryColor)

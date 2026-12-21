@@ -73,7 +73,11 @@ class PollCreateBloc extends Bloc<PollCreateEvent, PollCreateState> {
         if (success) {
           final prefs = await SharedPreferences.getInstance();
           await prefs.remove('last_poll_payload');
-          emit(state.copyWith(isSubmitting: false, isSuccess: true));
+          emit(state.copyWith(
+            isSubmitting: false,
+            isSuccess: true,
+            createdPost: _repository.lastCreatedPost,
+          ));
         } else {
           emit(
             state.copyWith(

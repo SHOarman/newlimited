@@ -115,10 +115,30 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<RejectFriendRequestOnProfile>(_onRejectFriendRequestOnProfile);
   }
 
+  static final Map<String, ({ProfileLoaded state, DateTime fetchedAt})> _cache = {};
+  static const Duration _cacheTtl = Duration(minutes: 2);
+
+  static void clearCache([String? key]) {
+    if (key != null) {
+      _cache.remove(key);
+    } else {
+      _cache.clear();
+    }
+  }
+
   void _onFetchProfileData(
     FetchProfileData event,
     Emitter<ProfileState> emit,
   ) async {
+    final cached = _cache['me'];
+    if (!event.forceRefresh &&
+        cached != null &&
+        DateTime.now().difference(cached.fetchedAt) < _cacheTtl) {
+      print('⚡ Using cached own profile (skipping redundant reload)');
+      emit(cached.state);
+      return;
+    }
+
     emit(ProfileLoading());
     try {
       // 1. Fetch the Profile first to get the ID with 15-second timeout guard
@@ -144,16 +164,17 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         "Fetched: ${userStories?.length ?? 0} stories, ${userPosts?.length ?? 0} posts, ${highlights?.length ?? 0} highlights",
       );
 
-      // 3. Emit the final Loaded state
-      emit(
-        ProfileLoaded(
-          user: profile,
-          userStories: userStories,
-          userPosts: userPosts,
-          friends: friends,
-          highlights: highlights,
-        ),
+      // 3. Emit the final Loaded state and cache it
+      final loadedState = ProfileLoaded(
+        user: profile,
+        userStories: userStories,
+        userPosts: userPosts,
+        friends: friends,
+        highlights: highlights,
       );
+      _cache['me'] = (state: loadedState, fetchedAt: DateTime.now());
+      _cache[profile.id] = (state: loadedState, fetchedAt: DateTime.now());
+      emit(loadedState);
     } catch (e) {
       print("Profile Load Error: $e");
       emit(ProfileError(e.toString()));
@@ -164,6 +185,15 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     FetchProfileDataById event,
     Emitter<ProfileState> emit,
   ) async {
+    final cached = _cache[event.id];
+    if (!event.forceRefresh &&
+        cached != null &&
+        DateTime.now().difference(cached.fetchedAt) < _cacheTtl) {
+      print('⚡ Using cached profile for ${event.id} (skipping redundant reload)');
+      emit(cached.state);
+      return;
+    }
+
     emit(ProfileLoading());
     try {
       ProfileModel? profile = await repository
@@ -204,18 +234,18 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         }
       }
 
-      emit(
-        ProfileLoaded(
-          user: profile.copyWith(
-            friendshipStatus: adjustedFriendshipStatus,
-            friendRequestId: incomingRequestId,
-          ),
-          userStories: userStories,
-          userPosts: userPosts,
-          friends: friends,
-          highlights: highlights,
+      final loadedState = ProfileLoaded(
+        user: profile.copyWith(
+          friendshipStatus: adjustedFriendshipStatus,
+          friendRequestId: incomingRequestId,
         ),
+        userStories: userStories,
+        userPosts: userPosts,
+        friends: friends,
+        highlights: highlights,
       );
+      _cache[event.id] = (state: loadedState, fetchedAt: DateTime.now());
+      emit(loadedState);
     } catch (e) {
       print("Error fetching profile by ID: $e");
       emit(ProfileError(e.toString()));

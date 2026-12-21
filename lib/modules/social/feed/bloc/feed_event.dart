@@ -1,6 +1,16 @@
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+
 abstract class FeedEvent {}
 
-class FeedRequested extends FeedEvent {}
+class FeedRequested extends FeedEvent {
+  final bool forceRefresh;
+  FeedRequested({this.forceRefresh = false});
+}
+
+class PostCreated extends FeedEvent {
+  final PostModel post;
+  PostCreated(this.post);
+}
 
 class LoadMoreFeedRequested extends FeedEvent {}
 

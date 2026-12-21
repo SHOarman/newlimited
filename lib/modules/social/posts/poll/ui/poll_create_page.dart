@@ -67,7 +67,7 @@ class PollCreatePage extends StatelessWidget {
           return BlocConsumer<PollCreateBloc, PollCreateState>(
             listener: (context, state) {
               if (state.isSuccess) {
-                Navigator.pop(context, true);
+                Navigator.pop(context, state.createdPost ?? true);
               } else if (state.error != null && state.error!.isNotEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text(state.error!)),

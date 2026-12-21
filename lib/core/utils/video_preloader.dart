@@ -7,7 +7,7 @@ class VideoPreloader {
   static final Map<String, Future<void>> _initFutures = {};
   static final List<String> _keys = [];
   static final Set<String> _activeUrls = {}; // Currently in-use on-screen, never evict
-  static const int _maxCacheSize = 2;
+  static const int _maxCacheSize = 1;
 
   static void markActive(String url) => _activeUrls.add(url);
   static void unmarkActive(String url) => _activeUrls.remove(url);

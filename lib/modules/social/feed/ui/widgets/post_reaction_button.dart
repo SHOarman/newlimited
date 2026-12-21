@@ -145,47 +145,44 @@ class PostReactionButton extends StatelessWidget {
   String _toBackendReaction(String uiReaction) {
     switch (uiReaction.toLowerCase()) {
       case 'love':
-        return 'like';
-      case 'helpful':
-        return 'thumbs_up';
-      case 'learned':
-        return 'haha';
-      case 'insightful':
-        return 'insightful';
-      case 'appreciate':
-        return 'sad';
-      case 'congratulations':
-        return 'angry';
-      case 'wow':
-        return 'wow';
+      case 'like':
+        return 'love';
       case 'disagree':
         return 'disagree';
+      case 'congratulations':
+        return 'congratulations';
+      case 'learned':
+        return 'learned';
+      case 'wow':
+        return 'wow';
+      case 'appreciate':
+        return 'appreciate';
+      case 'insightful':
+        return 'insightful';
       default:
-        return uiReaction;
+        return 'love';
     }
   }
 
   String _toUiReaction(String backendReaction) {
     switch (backendReaction.toLowerCase()) {
+      case 'love':
       case 'like':
         return 'love';
-      case 'thumbs_up':
-        return 'helpful';
-      case 'haha':
-      case 'laugh':
-        return 'learned';
-      case 'insightful':
-        return 'insightful';
-      case 'sad':
-        return 'appreciate';
-      case 'angry':
-        return 'congratulations';
-      case 'wow':
-        return 'wow';
       case 'disagree':
         return 'disagree';
+      case 'congratulations':
+        return 'congratulations';
+      case 'learned':
+        return 'learned';
+      case 'wow':
+        return 'wow';
+      case 'appreciate':
+        return 'appreciate';
+      case 'insightful':
+        return 'insightful';
       default:
-        return backendReaction;
+        return backendReaction.toLowerCase();
     }
   }
 
@@ -223,7 +220,7 @@ class PostReactionButton extends StatelessWidget {
       context.read<FeedBloc>().add(
         PostReactionToggled(
           postId: post.id,
-          reaction: 'like',
+          reaction: 'love',
           isRemoving: false,
         ),
       );

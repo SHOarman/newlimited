@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -261,7 +262,7 @@ class ProfileHighlights extends StatelessWidget {
           CircleAvatar(
             radius: 24,
             backgroundColor: Colors.grey[200],
-            backgroundImage: hasCover ? NetworkImage(highlight.coverMedia!) : null,
+            backgroundImage: hasCover ? CachedNetworkImageProvider(highlight.coverMedia!, maxWidth: 200) : null,
             child: !hasCover
                 ? const Icon(Icons.history, color: Colors.grey, size: 24)
                 : null,

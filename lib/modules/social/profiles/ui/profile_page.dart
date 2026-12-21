@@ -7,9 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
@@ -42,21 +45,14 @@ class ProfilePage extends StatelessWidget {
 
   String? get _currentUserId => getIt<AuthLocalDataSource>().getUserIdSync();
 
-  void _fetchInitialData(ProfileBloc bloc) async {
-    try {
-      final currentUserId = await getIt<AuthLocalDataSource>().getUserId();
-      final isOwn = userId.isEmpty || userId == currentUserId;
-      if (isOwn) {
-        bloc.add(FetchProfileData());
-      } else {
-        bloc.add(FetchProfileDataById(userId));
-      }
-    } catch (e) {
-      if (userId.isNotEmpty) {
-        bloc.add(FetchProfileDataById(userId));
-      } else {
-        bloc.add(FetchProfileData());
-      }
+  void _fetchInitialData(ProfileBloc bloc) {
+    final currentUserId = _currentUserId;
+    final isOwn = userId.isEmpty ||
+        (currentUserId != null && currentUserId.isNotEmpty && userId == currentUserId);
+    if (isOwn) {
+      bloc.add(FetchProfileData());
+    } else {
+      bloc.add(FetchProfileDataById(userId));
     }
   }
 
@@ -445,6 +441,9 @@ class ProfilePage extends StatelessWidget {
                         if (user.coverPhoto.isNotEmpty)
                           CachedNetworkImage(
                             imageUrl: user.coverPhoto,
+                            memCacheWidth: 800,
+                            fadeInDuration: const Duration(milliseconds: 100),
+                            fadeOutDuration: const Duration(milliseconds: 100),
                             fit: BoxFit.cover,
                             placeholder: (context, url) => const Center(
                               child: CircularProgressIndicator(color: Colors.white),
@@ -523,6 +522,9 @@ class ProfilePage extends StatelessWidget {
                           child: user.profilePicture.isNotEmpty
                               ? CachedNetworkImage(
                                   imageUrl: user.profilePicture,
+                                  memCacheWidth: 300,
+                                  fadeInDuration: const Duration(milliseconds: 100),
+                                  fadeOutDuration: const Duration(milliseconds: 100),
                                   fit: BoxFit.cover,
                                   placeholder: (context, url) => const Center(
                                     child: CircularProgressIndicator(color: primaryColor),
@@ -742,10 +744,13 @@ class ProfilePage extends StatelessWidget {
                         ),
                       )
                     : mediaUrl.isNotEmpty
-                        ? Image.network(
-                            mediaUrl,
+                        ? CachedNetworkImage(
+                            imageUrl: mediaUrl,
+                            memCacheWidth: 400,
+                            fadeInDuration: const Duration(milliseconds: 100),
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Center(
+                            placeholder: (_, __) => Container(color: Colors.grey[200]),
+                            errorWidget: (_, __, ___) => const Center(
                               child: Icon(Icons.broken_image, color: Colors.grey),
                             ),
                           )
@@ -968,7 +973,7 @@ class ProfilePage extends StatelessWidget {
               },
               leading: CircleAvatar(
                 backgroundImage: user.profilePicture.isNotEmpty
-                    ? NetworkImage(user.profilePicture)
+                    ? CachedNetworkImageProvider(user.profilePicture, maxWidth: 160)
                     : null,
                 child: user.profilePicture.isEmpty
                     ? const Icon(Icons.person, size: 30, color: Colors.grey)
@@ -986,59 +991,76 @@ class ProfilePage extends StatelessWidget {
               ),
               trailing: const Icon(Icons.more_horiz),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  RichText(
-                    text: TextSpan(
-                      style: const TextStyle(color: Colors.black),
-                      children: [
-                        TextSpan(
-                          text: "${user.fullName} ",
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+            if (post.caption.isNotEmpty || hashtags.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (post.caption.isNotEmpty)
+                      Text(
+                        post.caption,
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 15,
                         ),
-                        TextSpan(text: post.caption),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    children: hashtags
-                        .map(
-                          (h) => Text(
-                            "#${h.name}",
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 10),
-                ],
+                      ),
+                    if (hashtags.isNotEmpty) const SizedBox(height: 6),
+                    if (hashtags.isNotEmpty)
+                      Wrap(
+                        spacing: 8,
+                        children: hashtags
+                            .map(
+                              (h) => Text(
+                                "#${h.name}",
+                                style: TextStyle(
+                                  color: color,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
+                ),
               ),
-            ),
             PostContentSelector(post: post),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  BlocBuilder<FeedBloc, FeedState>(
+                    builder: (context, feedState) {
+                      PostModel effectivePost = post;
+                      if (feedState is FeedLoaded) {
+                        final match = feedState.allPosts
+                            .where((p) => p.id == post.id)
+                            .firstOrNull;
+                        if (match != null) {
+                          effectivePost = post.copyWith(
+                            totalLikeCount: match.totalLikeCount,
+                            userReaction: match.userReaction,
+                          );
+                        }
+                      }
+                      return PostReactionButton(
+                        post: effectivePost,
+                        textColor: Colors.grey[700] ?? Colors.black,
+                      );
+                    },
+                  ),
                   _actionIcon(
                     "assets/icons/newcomment.png",
                     post.totalCommentCount.toString(),
                     "comment",
                   ),
-                  const SizedBox(width: 25),
                   _actionIcon(
                     "assets/icons/newview.png",
                     post.totalViewCount.toInt().toString(),
                     "view",
                   ),
-                  const SizedBox(width: 25),
                   _actionIcon(
                     "assets/icons/newshear.png",
                     post.totalShareCount.toString(),
@@ -1136,7 +1158,7 @@ class ProfilePage extends StatelessWidget {
                   backgroundColor: Colors.grey[200],
                   radius: 14,
                   backgroundImage: review.author.profilePicture.isNotEmpty 
-                      ? NetworkImage(review.author.profilePicture) : null,
+                      ? CachedNetworkImageProvider(review.author.profilePicture, maxWidth: 120) : null,
                   child: review.author.profilePicture.isEmpty 
                       ? const Icon(Icons.person, color: Colors.grey, size: 16) : null,
                 ),

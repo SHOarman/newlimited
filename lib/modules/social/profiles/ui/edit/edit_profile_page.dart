@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
@@ -328,10 +329,13 @@ class EditProfilePage extends StatelessWidget {
                               ? Image.network((coverImage as dynamic).path, fit: BoxFit.cover)
                               : Image.file(coverImage as File, fit: BoxFit.cover))
                           : (user.coverPhoto.isNotEmpty
-                                ? Image.network(
-                                    user.coverPhoto,
+                                ? CachedNetworkImage(
+                                    imageUrl: user.coverPhoto,
+                                    memCacheWidth: 800,
+                                    fadeInDuration: const Duration(milliseconds: 100),
                                     fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stackTrace) {
+                                    placeholder: (context, url) => Container(color: Colors.grey[200]),
+                                    errorWidget: (context, url, error) {
                                       return Container(color: Colors.grey[200]);
                                     },
                                   )
@@ -388,7 +392,9 @@ class EditProfilePage extends StatelessWidget {
                               ? (kIsWeb
                                   ? NetworkImage((profileImage as dynamic).path) as ImageProvider
                                   : FileImage(profileImage as File))
-                              : NetworkImage(user.profilePicture) as ImageProvider,
+                              : (user.profilePicture.isNotEmpty
+                                  ? CachedNetworkImageProvider(user.profilePicture, maxWidth: 300) as ImageProvider
+                                  : null),
                         ),
                       ),
                       Container(

@@ -1,11 +1,15 @@
 
 abstract class ProfileEvent {}
 
-class FetchProfileData extends ProfileEvent {}
+class FetchProfileData extends ProfileEvent {
+  final bool forceRefresh;
+  FetchProfileData({this.forceRefresh = false});
+}
 
 class FetchProfileDataById extends ProfileEvent {
   final String id;
-  FetchProfileDataById(this.id);
+  final bool forceRefresh;
+  FetchProfileDataById(this.id, {this.forceRefresh = false});
 }
 
 class ChangeTab extends ProfileEvent {

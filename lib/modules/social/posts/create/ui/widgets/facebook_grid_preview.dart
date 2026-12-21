@@ -20,18 +20,25 @@ class FacebookGridPreview extends StatelessWidget {
 
     Widget buildImageWidget(XFile file, {BoxFit fit = BoxFit.cover, VoidCallback? onRemove}) {
       final index = images.indexOf(file);
+      final isHeif = file.path.toLowerCase().endsWith('.heic') ||
+          file.path.toLowerCase().endsWith('.heif');
       return Stack(
         children: [
           Positioned.fill(
             child: GestureDetector(
-              onTap: () => showFullScreenGallery(context, images, index >= 0 ? index : 0),
+              onTap: () => showFullScreenGallery(
+                context,
+                images,
+                index >= 0 ? index : 0,
+                onRemove: (idx) => bloc.add(ImageRemoved(idx)),
+              ),
               child: kIsWeb
                   ? WebPickedImagePreview(path: file.path, fit: fit)
                   : Image.file(
                       File(file.path),
                       fit: fit,
-                      cacheWidth: 400,
-                      cacheHeight: 400,
+                      alignment: const Alignment(0, -0.25),
+                      cacheWidth: isHeif ? null : 400,
                     ),
             ),
           ),
@@ -177,143 +184,108 @@ class FacebookGridPreview extends StatelessWidget {
       );
     }
 
-    if (count == 4) {
-      return AspectRatio(
-        aspectRatio: 0.95,
-        child: Stack(
-          children: [
-            Container(
-              color: Colors.grey[200],
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3, // Left main image (60% width)
-                    child: buildImageWidget(
-                      images[0],
-                      onRemove: () => bloc.add(ImageRemoved(0)),
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                  Expanded(
-                    flex: 2, // Right column: 3 stacked images (40% width)
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: buildImageWidget(
-                            images[1],
-                            onRemove: () => bloc.add(ImageRemoved(1)),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Expanded(
-                          child: buildImageWidget(
-                            images[2],
-                            onRemove: () => bloc.add(ImageRemoved(2)),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Expanded(
-                          child: buildImageWidget(
-                            images[3],
-                            onRemove: () => bloc.add(ImageRemoved(3)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            buildAddMediaBadge(),
-          ],
-        ),
-      );
-    }
-
-    // 5 or more images
+    // 4 or more images in 2x2 equal square grid
+    final extraCount = count - 4;
     return AspectRatio(
-      aspectRatio: 0.95,
+      aspectRatio: 1.0,
       child: Stack(
         children: [
           Container(
             color: Colors.grey[200],
-            child: Row(
+            child: Column(
               children: [
                 Expanded(
-                  flex: 3, // Left main image (60% width)
-                  child: buildImageWidget(
-                    images[0],
-                    onRemove: () => bloc.add(ImageRemoved(0)),
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Expanded(
-                  flex: 2, // Right column: 3 stacked images (40% width)
-                  child: Column(
+                  child: Row(
                     children: [
+                      Expanded(
+                        child: buildImageWidget(
+                          images[0],
+                          onRemove: () => bloc.add(ImageRemoved(0)),
+                        ),
+                      ),
+                      const SizedBox(width: 3),
                       Expanded(
                         child: buildImageWidget(
                           images[1],
                           onRemove: () => bloc.add(ImageRemoved(1)),
                         ),
                       ),
-                      const SizedBox(height: 3),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Expanded(
+                  child: Row(
+                    children: [
                       Expanded(
                         child: buildImageWidget(
                           images[2],
                           onRemove: () => bloc.add(ImageRemoved(2)),
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(width: 3),
                       Expanded(
-                        child: GestureDetector(
-                          onTap: () => showFullScreenGallery(context, images, 3),
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: kIsWeb
-                                    ? WebPickedImagePreview(path: images[3].path)
-                                    : Image.file(
-                                        File(images[3].path),
-                                        fit: BoxFit.cover,
-                                        cacheWidth: 400,
-                                        cacheHeight: 400,
-                                      ),
-                              ),
-                              Positioned.fill(
-                                child: Container(
-                                  color: Colors.black.withValues(alpha: 0.55),
-                                  child: Center(
-                                    child: Text(
-                                      "+${count - 3}",
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
+                        child: extraCount > 0
+                            ? GestureDetector(
+                                onTap: () => showFullScreenGallery(
+                                  context,
+                                  images,
+                                  3,
+                                  onRemove: (idx) => bloc.add(ImageRemoved(idx)),
+                                ),
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: kIsWeb
+                                          ? WebPickedImagePreview(path: images[3].path)
+                                          : Image.file(
+                                              File(images[3].path),
+                                              fit: BoxFit.cover,
+                                              alignment: const Alignment(0, -0.25),
+                                              cacheWidth: (images[3].path.toLowerCase().endsWith('.heic') ||
+                                                      images[3].path.toLowerCase().endsWith('.heif'))
+                                                  ? null
+                                                  : 400,
+                                            ),
+                                    ),
+                                    Positioned.fill(
+                                      child: Container(
+                                        color: Colors.black.withValues(alpha: 0.55),
+                                        child: Center(
+                                          child: Text(
+                                            "+$extraCount",
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 22,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 6,
-                                right: 6,
-                                child: GestureDetector(
-                                  onTap: () => bloc.add(ImageRemoved(3)),
-                                  child: const CircleAvatar(
-                                    radius: 12,
-                                    backgroundColor: Colors.black54,
-                                    child: Icon(
-                                      Icons.close,
-                                      size: 14,
-                                      color: Colors.white,
+                                    Positioned(
+                                      top: 6,
+                                      right: 6,
+                                      child: GestureDetector(
+                                        onTap: () => bloc.add(ImageRemoved(3)),
+                                        child: const CircleAvatar(
+                                          radius: 12,
+                                          backgroundColor: Colors.black54,
+                                          child: Icon(
+                                            Icons.close,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
+                              )
+                            : buildImageWidget(
+                                images[3],
+                                onRemove: () => bloc.add(ImageRemoved(3)),
                               ),
-                            ],
-                          ),
-                        ),
                       ),
                     ],
                   ),

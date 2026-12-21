@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -86,23 +87,22 @@ class PostCard extends StatelessWidget {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: user.profilePicture.isNotEmpty
-                        ? Image.network(
-                            user.profilePicture,
+                        ? CachedNetworkImage(
+                            imageUrl: user.profilePicture,
+                            memCacheWidth: 160,
+                            fadeInDuration: const Duration(milliseconds: 100),
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return const Center(
-                                child: SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Color(0xfff50083),
-                                  ),
+                            placeholder: (context, url) => const Center(
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xfff50083),
                                 ),
-                              );
-                            },
-                            errorBuilder: (_, __, ___) =>
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) =>
                                 const Icon(Icons.person, color: Colors.white),
                           )
                         : const Icon(Icons.person, color: Colors.white),
@@ -563,10 +563,13 @@ class PostCard extends StatelessWidget {
               ),
               clipBehavior: Clip.antiAlias,
               child: friend.avatarUrl.isNotEmpty
-                  ? Image.network(
-                      friend.avatarUrl,
+                  ? CachedNetworkImage(
+                      imageUrl: friend.avatarUrl,
+                      memCacheWidth: 160,
+                      fadeInDuration: const Duration(milliseconds: 100),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
+                      placeholder: (_, __) => Container(color: Colors.grey[300]),
+                      errorWidget: (_, __, ___) =>
                           const Icon(Icons.person, color: Colors.white),
                     )
                   : const Icon(Icons.person, color: Colors.white),
@@ -652,7 +655,7 @@ class PostCard extends StatelessWidget {
             leading: CircleAvatar(
               backgroundColor: Colors.grey[200],
               backgroundImage: innerPost.user?.profilePicture.isNotEmpty == true 
-                  ? NetworkImage(innerPost.user!.profilePicture) 
+                  ? CachedNetworkImageProvider(innerPost.user!.profilePicture, maxWidth: 160) 
                   : null,
               child: (innerPost.user?.profilePicture.isEmpty ?? true)
                   ? const Icon(Icons.person, color: Colors.grey) 
@@ -738,7 +741,7 @@ class PostCard extends StatelessWidget {
                             radius: 24,
                             backgroundColor: Colors.grey[200],
                             backgroundImage: userDetails.profilePicture.isNotEmpty
-                                ? NetworkImage(userDetails.profilePicture)
+                                ? CachedNetworkImageProvider(userDetails.profilePicture, maxWidth: 160)
                                 : null,
                             child: userDetails.profilePicture.isEmpty
                                 ? const Icon(Icons.person, color: Colors.grey, size: 28)

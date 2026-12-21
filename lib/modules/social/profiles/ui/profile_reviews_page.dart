@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
@@ -277,7 +278,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
             radius: 40,
             backgroundColor: Colors.pink[200],
             backgroundImage: widget.user.profilePicture.isNotEmpty
-                ? NetworkImage(widget.user.profilePicture)
+                ? CachedNetworkImageProvider(widget.user.profilePicture, maxWidth: 240)
                 : null,
             child: widget.user.profilePicture.isEmpty
                 ? const Icon(Icons.person, size: 40, color: Colors.white)
@@ -428,7 +429,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
           Row(
             children: [
               CircleAvatar(
-                backgroundImage: avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
+                backgroundImage: avatarUrl.isNotEmpty ? CachedNetworkImageProvider(avatarUrl, maxWidth: 160) : null,
                 backgroundColor: Colors.grey[200],
                 radius: 20,
                 child: avatarUrl.isEmpty ? const Icon(Icons.person, color: Colors.grey) : null,

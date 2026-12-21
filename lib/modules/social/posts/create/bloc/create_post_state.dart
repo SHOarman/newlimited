@@ -1,4 +1,5 @@
 import 'package:image_picker/image_picker.dart';
+import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
 
 class CreatePostState {
@@ -13,6 +14,7 @@ class CreatePostState {
   final bool isBottomSheetOpen;
   final bool isSubmitting;
   final bool isSuccess;
+  final PostModel? createdPost;
   final UserDetails? userDetails;
 
   final String audienceType;
@@ -38,6 +40,7 @@ class CreatePostState {
     this.isBottomSheetOpen = true,
     this.isSubmitting = false,
     this.isSuccess = false,
+    this.createdPost,
     this.audienceType = "Public",
     this.selectedAlbum = "Album",
     this.albums = const ['Timeline', 'Camera', 'Downloads'],
@@ -67,6 +70,7 @@ class CreatePostState {
     bool? isBottomSheetOpen,
     bool? isSubmitting,
     bool? isSuccess,
+    PostModel? createdPost,
     bool removeVideo = false,
     bool removeThumbnail = false,
     String? audienceType,
@@ -92,6 +96,7 @@ class CreatePostState {
       isBottomSheetOpen: isBottomSheetOpen ?? this.isBottomSheetOpen,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       isSuccess: isSuccess ?? this.isSuccess,
+      createdPost: createdPost ?? this.createdPost,
       audienceType: audienceType ?? this.audienceType,
       selectedAlbum: selectedAlbum ?? this.selectedAlbum,
       albums: albums ?? this.albums,

@@ -52,7 +52,7 @@ class CreatePostPage extends StatelessWidget {
 
           return BlocConsumer<CreatePostBloc, CreatePostState>(
             listener: (context, state) {
-              if (state.isSuccess) Navigator.pop(context, true);
+              if (state.isSuccess) Navigator.pop(context, state.createdPost ?? true);
             },
             builder: (context, state) {
               final content = Stack(
@@ -95,13 +95,67 @@ class CreatePostPage extends StatelessWidget {
               ),
             ),
             if (state.isSubmitting)
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  borderRadius: isWide ? BorderRadius.circular(12) : BorderRadius.zero,
-                ),
-                child: const Center(
-                  child: CircularProgressIndicator(color: primaryColor),
+              Positioned.fill(
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius:
+                      isWide ? BorderRadius.circular(12) : BorderRadius.zero,
+                  child: Center(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 32),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 22,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black26,
+                            blurRadius: 16,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: CircularProgressIndicator(
+                              color: primaryColor,
+                              strokeWidth: 3,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            state.videoFile != null
+                                ? 'Optimizing & uploading video...'
+                                : 'Creating post...',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          if (state.videoFile != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Please wait a moment',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.grey[600],
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -171,13 +225,10 @@ class CreatePostPage extends StatelessWidget {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            child: state.isSubmitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : const Text('Post', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: Text(
+              state.isSubmitting ? 'Posting...' : 'Post',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
           ),
         ),
       ],
@@ -302,6 +353,7 @@ class CreatePostPage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
         child: VideoPreview(
           file: state.videoFile!,
+          isPaused: state.isSubmitting,
           onRemove: () => context.read<CreatePostBloc>().add(VideoRemoved()),
         ),
       );
@@ -526,117 +578,166 @@ class CreatePostPage extends StatelessWidget {
   }
 }
 
-class VideoPreview extends StatelessWidget {
+class VideoPreview extends StatefulWidget {
   final XFile file;
+  final bool isPaused;
   final VoidCallback onRemove;
 
-  final ValueNotifier<VideoPlayerController?> _controllerNotifier = ValueNotifier<VideoPlayerController?>(null);
-
-  VideoPreview({
+  const VideoPreview({
     super.key,
     required this.file,
+    this.isPaused = false,
     required this.onRemove,
-  }) {
+  });
+
+  @override
+  State<VideoPreview> createState() => _VideoPreviewState();
+}
+
+class _VideoPreviewState extends State<VideoPreview> {
+  VideoPlayerController? _controller;
+  bool _isInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
     _initializePlayer();
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path) {
+      _disposeController();
+      _initializePlayer();
+    } else if (widget.isPaused && !oldWidget.isPaused) {
+      try {
+        _controller?.pause();
+      } catch (_) {}
+    }
   }
 
   Future<void> _initializePlayer() async {
     try {
       final controller = kIsWeb
-          ? VideoPlayerController.networkUrl(Uri.parse(file.path))
-          : VideoPlayerController.file(File(file.path));
+          ? VideoPlayerController.networkUrl(Uri.parse(widget.file.path))
+          : VideoPlayerController.file(File(widget.file.path));
+      _controller = controller;
       await controller.initialize();
-      _controllerNotifier.value = controller;
-      controller.setLooping(true);
-      controller.play();
+      if (!mounted || _controller != controller) {
+        await controller.dispose();
+        return;
+      }
+      await controller.setLooping(true);
+      await controller.play();
+      if (mounted) {
+        setState(() {
+          _isInitialized = true;
+        });
+      }
     } catch (e) {
       print("Error initializing video preview: $e");
     }
   }
 
+  void _disposeController() {
+    final ctrl = _controller;
+    _controller = null;
+    _isInitialized = false;
+    if (ctrl != null) {
+      try {
+        ctrl.pause();
+      } catch (_) {}
+      try {
+        ctrl.dispose();
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposeController();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<VideoPlayerController?>(
-      valueListenable: _controllerNotifier,
-      builder: (context, controller, _) {
-        if (controller == null || !controller.value.isInitialized) {
-          return Container(
-            height: 200,
-            width: double.infinity,
-            color: Colors.black,
-            child: const Center(
-              child: CircularProgressIndicator(color: Colors.white),
-            ),
-          );
-        }
+    final controller = _controller;
+    if (controller == null || !_isInitialized || !controller.value.isInitialized) {
+      return Container(
+        height: 200,
+        width: double.infinity,
+        color: Colors.black,
+        child: const Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+      );
+    }
 
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                color: Colors.black,
-                constraints: const BoxConstraints(maxHeight: 350),
-                child: ValueListenableBuilder<VideoPlayerValue>(
-                  valueListenable: controller,
-                  builder: (context, value, child) {
-                    if (!value.isInitialized) {
-                      return const SizedBox.shrink();
-                    }
-                    return AspectRatio(
-                      aspectRatio: value.aspectRatio,
-                      child: VideoPlayer(
-                        controller,
-                        key: ValueKey(file.path),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            GestureDetector(
-              onTap: () {
-                if (controller.value.isPlaying) {
-                  controller.pause();
-                } else {
-                  controller.play();
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            color: Colors.black,
+            constraints: const BoxConstraints(maxHeight: 350),
+            child: ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (context, value, child) {
+                if (!value.isInitialized) {
+                  return const SizedBox.shrink();
                 }
+                return AspectRatio(
+                  aspectRatio: value.aspectRatio,
+                  child: VideoPlayer(
+                    controller,
+                    key: ValueKey(widget.file.path),
+                  ),
+                );
               },
-              child: ValueListenableBuilder<VideoPlayerValue>(
-                valueListenable: controller,
-                builder: (context, value, _) {
-                  return CircleAvatar(
-                    radius: 24,
-                    backgroundColor: Colors.black38,
-                    child: Icon(
-                      value.isPlaying ? Icons.pause : Icons.play_arrow,
-                      color: Colors.white,
-                      size: 28,
-                    ),
-                  );
-                },
-              ),
             ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: GestureDetector(
-                onTap: () {
-                  controller.pause();
-                  controller.dispose();
-                  onRemove();
-                },
-                child: const CircleAvatar(
-                  radius: 12,
-                  backgroundColor: Colors.black54,
-                  child: Icon(Icons.close, size: 14, color: Colors.white),
+          ),
+        ),
+        GestureDetector(
+          onTap: () {
+            if (controller.value.isPlaying) {
+              controller.pause();
+            } else {
+              controller.play();
+            }
+          },
+          child: ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              return CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.black38,
+                child: Icon(
+                  value.isPlaying ? Icons.pause : Icons.play_arrow,
+                  color: Colors.white,
+                  size: 28,
                 ),
-              ),
+              );
+            },
+          ),
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: GestureDetector(
+            onTap: () {
+              _disposeController();
+              widget.onRemove();
+            },
+            child: const CircleAvatar(
+              radius: 12,
+              backgroundColor: Colors.black54,
+              child: Icon(Icons.close, size: 14, color: Colors.white),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:video_player/video_player.dart';
@@ -7,9 +8,11 @@ class VideoController extends GetxController {
   final isInitializing = <String, bool>{}.obs;
   final isMuted = false.obs;
   String? _activeUrl;
+  Timer? _debounceTimer;
 
   @override
   void onClose() {
+    _debounceTimer?.cancel();
     disposeAll();
     super.onClose();
   }
@@ -37,15 +40,16 @@ class VideoController extends GetxController {
     }
   }
 
-  void onVideoVisible(String url) async {
+  void onVideoVisible(String url) {
     if (url.isEmpty) return;
     _activeUrl = url;
+    _debounceTimer?.cancel();
 
-    // If it's already initialized, just resume it and release others
+    // If it's already initialized, resume immediately
     if (videos.containsKey(url)) {
       final ctrl = videos[url]!;
       if (ctrl.value.isInitialized) {
-        await _disposeOthers(url);
+        _disposeOthers(url);
         ctrl.setVolume(isMuted.value ? 0.0 : 1.0);
         if (!ctrl.value.isPlaying) {
           ctrl.play();
@@ -54,6 +58,15 @@ class VideoController extends GetxController {
       return;
     }
 
+    // Small debounce so fast scrolling doesn't thrash ExoPlayer decoders
+    _debounceTimer = Timer(const Duration(milliseconds: 150), () {
+      if (_activeUrl == url) {
+        _initializeAndPlay(url);
+      }
+    });
+  }
+
+  Future<void> _initializeAndPlay(String url) async {
     if (isInitializing[url] == true) return;
     isInitializing[url] = true;
 
@@ -97,6 +110,7 @@ class VideoController extends GetxController {
   void onVideoHidden(String url) {
     if (_activeUrl == url) {
       _activeUrl = null;
+      _debounceTimer?.cancel();
     }
     _disposeUrl(url);
   }
@@ -133,6 +147,7 @@ class VideoController extends GetxController {
   }
 
   void disposeAll() {
+    _debounceTimer?.cancel();
     _activeUrl = null;
     final allControllers = videos.values.toList();
     videos.clear();

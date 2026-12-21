@@ -2251,9 +2251,7 @@ class ApiClient {
           'Authorization': 'Bearer $accessToken',
         },
         body: jsonEncode({
-          "reaction": reaction,
-          "reaction_type": reaction,
-          "type": reaction,
+          "reaction": reaction.toLowerCase(),
         }),
       );
 
@@ -3247,14 +3245,15 @@ class ApiClient {
     return jsonDecode(response.body);
   }
 
-  // 2. Set Reaction (Like) on a comment
+  // 2. Set Reaction on a comment
   // Endpoint: /comments/:commentID/react | Method: POST
   Future<Map<String, dynamic>> setCommentReaction(
     String accessToken,
-    String commentId,
-  ) async {
+    String commentId, {
+    String reaction = "love",
+  }) async {
     final uri = Uri.parse("$baseUrl/comments/$commentId/react");
-    print("ðŸ”¥ SET REACTION â†’ POST $uri");
+    print("🔥 SET REACTION → POST $uri");
     final response = await http.post(
       uri,
       headers: {
@@ -3263,9 +3262,7 @@ class ApiClient {
         "Content-Type": "application/json",
       },
       body: jsonEncode({
-        "reaction": "like",
-        "reaction_type": "like",
-        "type": "like",
+        "reaction": reaction.toLowerCase(),
       }),
     );
     print("ðŸ”¥ SET REACTION STATUS: ${response.statusCode}");

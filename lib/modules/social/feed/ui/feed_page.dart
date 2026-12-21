@@ -130,7 +130,7 @@ class FeedPage extends StatelessWidget {
       if (state is FeedFailure) {
         return RefreshIndicator(
           onRefresh: () async {
-            context.read<FeedBloc>().add(FeedRequested());
+            context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
           },
           color: primaryColor,
           child: SingleChildScrollView(
@@ -153,7 +153,7 @@ class FeedPage extends StatelessWidget {
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {
-                      context.read<FeedBloc>().add(FeedRequested());
+                      context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: primaryColor,
@@ -175,7 +175,7 @@ class FeedPage extends StatelessWidget {
     if (posts.isEmpty) {
       return RefreshIndicator(
         onRefresh: () async {
-          context.read<FeedBloc>().add(FeedRequested());
+          context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
         },
         color: primaryColor,
         child: SingleChildScrollView(
@@ -210,7 +210,7 @@ class FeedPage extends StatelessWidget {
     return _KeepAliveWrapper(
       child: RefreshIndicator(
         onRefresh: () async {
-          context.read<FeedBloc>().add(FeedRequested());
+          context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
         },
         color: primaryColor,
         child: NotificationListener<ScrollNotification>(

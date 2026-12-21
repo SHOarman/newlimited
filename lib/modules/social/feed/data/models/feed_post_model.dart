@@ -7,6 +7,7 @@ class PostModel {
   final String caption;
   final String audienceType;
   final int totalLikeCount;
+  final Map<String, int> reactions;
   final int totalCommentCount;
   final double totalViewCount;
   final int totalShareCount;
@@ -26,6 +27,15 @@ class PostModel {
     this.caption = '',
     this.audienceType = 'public',
     this.totalLikeCount = 0,
+    this.reactions = const {
+      'love': 0,
+      'disagree': 0,
+      'congratulations': 0,
+      'learned': 0,
+      'wow': 0,
+      'appreciate': 0,
+      'insightful': 0,
+    },
     this.totalCommentCount = 0,
     this.totalViewCount = 0,
     this.totalShareCount = 0,
@@ -46,6 +56,7 @@ class PostModel {
     String? caption,
     String? audienceType,
     int? totalLikeCount,
+    Map<String, int>? reactions,
     int? totalCommentCount,
     double? totalViewCount,
     int? totalShareCount,
@@ -65,6 +76,7 @@ class PostModel {
       caption: caption ?? this.caption,
       audienceType: audienceType ?? this.audienceType,
       totalLikeCount: totalLikeCount ?? this.totalLikeCount,
+      reactions: reactions ?? this.reactions,
       totalCommentCount: totalCommentCount ?? this.totalCommentCount,
       totalViewCount: totalViewCount ?? this.totalViewCount,
       totalShareCount: totalShareCount ?? this.totalShareCount,
@@ -94,6 +106,17 @@ class PostModel {
     final stats = json['stats'] ?? {};
     final reactions = stats['reactions'] ?? {};
     final interaction = json['user_interaction'] ?? {};
+
+    // Parse the 7 reaction keys from stats.reactions
+    final Map<String, int> parsedReactions = {
+      'love': (reactions is Map && reactions['love'] is num) ? (reactions['love'] as num).toInt() : 0,
+      'disagree': (reactions is Map && reactions['disagree'] is num) ? (reactions['disagree'] as num).toInt() : 0,
+      'congratulations': (reactions is Map && reactions['congratulations'] is num) ? (reactions['congratulations'] as num).toInt() : 0,
+      'learned': (reactions is Map && reactions['learned'] is num) ? (reactions['learned'] as num).toInt() : 0,
+      'wow': (reactions is Map && reactions['wow'] is num) ? (reactions['wow'] as num).toInt() : 0,
+      'appreciate': (reactions is Map && reactions['appreciate'] is num) ? (reactions['appreciate'] as num).toInt() : 0,
+      'insightful': (reactions is Map && reactions['insightful'] is num) ? (reactions['insightful'] as num).toInt() : 0,
+    };
 
     // Calculate total reactions count from reactions map if present
     int totalReactions = 0;
@@ -184,7 +207,8 @@ class PostModel {
       // Stats from nested objects
       totalLikeCount: totalReactions > 0
           ? totalReactions
-          : (reactions['like'] ?? stats['like_count'] ?? json['like_count'] ?? stats['likes'] ?? json['total_likes'] ?? 0),
+          : (reactions['love'] ?? reactions['like'] ?? stats['like_count'] ?? json['like_count'] ?? stats['likes'] ?? json['total_likes'] ?? 0),
+      reactions: parsedReactions,
       totalCommentCount: stats['comment_count'] ?? json['comment_count'] ?? stats['comments'] ?? json['total_comments'] ?? 0,
       totalViewCount: (stats['view_count'] ?? json['view_count'] ?? 0).toDouble(),
       totalShareCount: stats['share_count'] ?? json['share_count'] ?? stats['shares'] ?? 0,
@@ -223,6 +247,7 @@ class PostModel {
       'caption': caption,
       'stats': {
         'like_count': totalLikeCount,
+        'reactions': reactions,
         'comment_count': totalCommentCount,
         'view_count': totalViewCount,
         'share_count': totalShareCount,

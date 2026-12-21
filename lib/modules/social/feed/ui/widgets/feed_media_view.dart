@@ -96,10 +96,12 @@ class FeedMediaView extends StatelessWidget {
 
     if (!_isReallyVideo) {
       return GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => _handleTap(context),
         child: CachedNetworkImage(
           imageUrl: url!,
           fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.25),
           width: double.infinity,
           memCacheWidth: 800,
           fadeInDuration: const Duration(milliseconds: 120),
@@ -232,49 +234,165 @@ class FeedMediaView extends StatelessWidget {
   }
 }
 
-class FullScreenImageViewer extends StatelessWidget {
+class FullScreenImageViewer extends StatefulWidget {
   final String imageUrl;
+  final List<String>? imageUrls;
+  final int initialIndex;
   final String title;
 
   const FullScreenImageViewer({
     super.key,
     required this.imageUrl,
+    this.imageUrls,
+    this.initialIndex = 0,
     required this.title,
   });
 
   @override
+  State<FullScreenImageViewer> createState() => _FullScreenImageViewerState();
+}
+
+class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
+  late final List<String> _urls;
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _urls = (widget.imageUrls != null && widget.imageUrls!.isNotEmpty)
+        ? widget.imageUrls!
+        : [widget.imageUrl];
+    _currentIndex = widget.initialIndex.clamp(0, _urls.length - 1);
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _goToPage(int index) {
+    if (index < 0 || index >= _urls.length) return;
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final bool isMulti = _urls.length > 1;
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         elevation: 0,
-        title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 16)),
+        title: Text(
+          isMulti ? '${_currentIndex + 1} / ${_urls.length}' : widget.title,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.close, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Center(
-        child: InteractiveViewer(
-          minScale: 1.0,
-          maxScale: 4.0,
-          child: CachedNetworkImage(
-            imageUrl: imageUrl,
-            fit: BoxFit.contain,
-            width: double.infinity,
-            height: double.infinity,
-            placeholder: (context, url) => const Center(
-              child: CircularProgressIndicator(color: Color(0xfff50083)),
-            ),
-            errorWidget: (context, url, error) => const Icon(
-              Icons.broken_image,
-              color: Colors.white,
-              size: 50,
-            ),
+      body: Stack(
+        alignment: Alignment.center,
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            itemCount: _urls.length,
+            onPageChanged: (index) {
+              setState(() => _currentIndex = index);
+            },
+            itemBuilder: (context, index) {
+              return Center(
+                child: CachedNetworkImage(
+                  imageUrl: _urls[index],
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: double.infinity,
+                  placeholder: (context, url) => const Center(
+                    child: CircularProgressIndicator(color: Color(0xfff50083)),
+                  ),
+                  errorWidget: (context, url, error) => const Icon(
+                    Icons.broken_image,
+                    color: Colors.white,
+                    size: 50,
+                  ),
+                ),
+              );
+            },
           ),
-        ),
+          if (isMulti && _currentIndex > 0)
+            Positioned(
+              left: 12,
+              child: GestureDetector(
+                onTap: () => _goToPage(_currentIndex - 1),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: const BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.chevron_left,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+              ),
+            ),
+          if (isMulti && _currentIndex < _urls.length - 1)
+            Positioned(
+              right: 12,
+              child: GestureDetector(
+                onTap: () => _goToPage(_currentIndex + 1),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: const BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.chevron_right,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+              ),
+            ),
+          if (isMulti)
+            Positioned(
+              bottom: 24,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(_urls.length, (i) {
+                  final active = i == _currentIndex;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: active ? 18 : 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: active ? const Color(0xfff50083) : Colors.white54,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  );
+                }),
+              ),
+            ),
+        ],
       ),
     );
   }
