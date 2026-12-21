@@ -537,21 +537,34 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     if (postIndex == -1) return;
 
     final oldPost = currentState.allPosts[postIndex];
-    final String oldReaction = oldPost.userReaction;
+    final String oldReaction = oldPost.userReaction.toLowerCase();
     final int oldLikeCount = oldPost.totalLikeCount;
+    final Map<String, int> oldReactions = Map<String, int>.from(oldPost.reactions);
+    final Map<String, int> newReactions = Map<String, int>.from(oldPost.reactions);
 
     // Calculate new values optimistically
     String newReaction = '';
     int newLikeCount = oldLikeCount;
+    final targetReaction = event.reaction.toLowerCase();
 
     if (event.isRemoving) {
       newReaction = '';
       newLikeCount = (oldLikeCount > 0) ? oldLikeCount - 1 : 0;
+      if (oldReaction.isNotEmpty) {
+        final prevCount = newReactions[oldReaction] ?? 0;
+        newReactions[oldReaction] = prevCount > 0 ? prevCount - 1 : 0;
+      }
     } else {
-      newReaction = event.reaction;
-      // If user had no reaction before, count increases. Otherwise, it stays the same (just changes type).
-      if (oldReaction.isEmpty) {
+      newReaction = targetReaction;
+      if (oldReaction.isNotEmpty && oldReaction != targetReaction) {
+        // Switching reaction: old - 1, new + 1, total stays same
+        final prevCount = newReactions[oldReaction] ?? 0;
+        newReactions[oldReaction] = prevCount > 0 ? prevCount - 1 : 0;
+        newReactions[targetReaction] = (newReactions[targetReaction] ?? 0) + 1;
+      } else if (oldReaction.isEmpty) {
+        // Brand new reaction: new + 1, total + 1
         newLikeCount = oldLikeCount + 1;
+        newReactions[targetReaction] = (newReactions[targetReaction] ?? 0) + 1;
       }
     }
 
@@ -559,6 +572,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     final updatedPost = oldPost.copyWith(
       userReaction: newReaction,
       totalLikeCount: newLikeCount,
+      reactions: newReactions,
     );
 
     // Update both lists
@@ -582,19 +596,20 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       } else {
         response = await repository.setPostReaction(
           postId: event.postId,
-          reaction: event.reaction,
+          reaction: targetReaction,
         );
       }
 
       // Log the API response to the console as requested by the user
-      print("🚀 API RESPONSE FOR POST REACTION (${event.reaction}, removing=${event.isRemoving}): $response");
+      print("🚀 API RESPONSE FOR POST REACTION ($targetReaction, removing=${event.isRemoving}): $response");
       
     } catch (e) {
       // Revert if API fails
       print("❌ POST REACTION API FAILED: $e. Reverting to old state.");
       final revertedPost = oldPost.copyWith(
-        userReaction: oldReaction,
+        userReaction: oldPost.userReaction,
         totalLikeCount: oldLikeCount,
+        reactions: oldReactions,
       );
 
       if (state is FeedLoaded) {
