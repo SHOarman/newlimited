@@ -57,12 +57,12 @@ class ApiClient {
     var response = await requestBuilder(initialToken);
 
     if (_isTokenExpired(response)) {
-      print("⚠️ Token is expired. Attempting automated token refresh...");
-      print("🔍 getRefreshToken callback is null? ${getRefreshToken == null}");
+      print("âš ï¸ Token is expired. Attempting automated token refresh...");
+      print("ðŸ” getRefreshToken callback is null? ${getRefreshToken == null}");
       final rToken = getRefreshToken != null ? await getRefreshToken!() : null;
-      print("🔍 Retrieved refresh token: '$rToken'");
+      print("ðŸ” Retrieved refresh token: '$rToken'");
       if (rToken == null || rToken.isEmpty) {
-        print("❌ No refresh token found. Aborting refresh.");
+        print("âŒ No refresh token found. Aborting refresh.");
         return response;
       }
 
@@ -99,21 +99,21 @@ class ApiClient {
         }
 
         if (newAccessToken != null && newAccessToken.isNotEmpty) {
-          print("✅ Token refresh succeeded.");
-          print("💾 Saving refreshed access token and refresh token...");
+          print("âœ… Token refresh succeeded.");
+          print("ðŸ’¾ Saving refreshed access token and refresh token...");
           if (onTokenRefreshed != null) {
             await onTokenRefreshed!(newAccessToken, newRefreshToken ?? "");
           }
-          print("🔄 Retrying original request with new token...");
+          print("ðŸ”„ Retrying original request with new token...");
           response = await requestBuilder(newAccessToken);
         } else {
-          print("❌ Refreshed token payload was invalid. Structure mismatch.");
+          print("âŒ Refreshed token payload was invalid. Structure mismatch.");
           if (onTokenRefreshed != null) {
             await onTokenRefreshed!("", "");
           }
         }
       } catch (e) {
-        print("❌ Failed to refresh token: $e");
+        print("âŒ Failed to refresh token: $e");
         if (onTokenRefreshed != null) {
           await onTokenRefreshed!("", "");
         }
@@ -125,7 +125,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> refreshAccessToken(String refreshToken) async {
     final uri = Uri.parse(baseUrl + refreshTokenEndpoint);
-    print("🚀 ApiClient POST Refresh Token: $uri");
+    print("ðŸš€ ApiClient POST Refresh Token: $uri");
     final response = await pkg_http.post(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -135,8 +135,8 @@ class ApiClient {
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     } else {
-      print("❌ Refresh token failed with status code: ${response.statusCode}");
-      print("❌ Response body: ${response.body}");
+      print("âŒ Refresh token failed with status code: ${response.statusCode}");
+      print("âŒ Response body: ${response.body}");
       Map<String, dynamic> error = {};
       try {
         error = jsonDecode(response.body);
@@ -229,15 +229,15 @@ class ApiClient {
         "email": email,
         "verification_code": verificationCode,
       });
-      print('╔══════════════════════════════════════╗');
-      print('║       📨 SENDING VERIFY OTP          ║');
-      print('╠══════════════════════════════════════╣');
-      print('║ URL    : $uri');
+      print('â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—');
+      print('â•‘       ðŸ“¨ SENDING VERIFY OTP          â•‘');
+      print('â• â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•£');
+      print('â•‘ URL    : $uri');
       final safeHeaders = Map<String, String>.from(headers);
       safeHeaders.updateAll((key, value) => key.toLowerCase() == 'authorization' ? 'Bearer [REDACTED]' : value);
       print("Headers: $safeHeaders");
-      print('║ Body   : $bodyData');
-      print('╚══════════════════════════════════════╝');
+      print('â•‘ Body   : $bodyData');
+      print('â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
       return http.post(uri, headers: headers, body: bodyData);
     }();
 
@@ -304,7 +304,7 @@ class ApiClient {
       body = jsonDecode(response.body);
     } catch (_) {}
 
-    // SUCCESS (200–299)
+    // SUCCESS (200â€“299)
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response.statusCode;
     } else {
@@ -426,7 +426,7 @@ class ApiClient {
         );
       }
 
-      print('🚀 Sending Profile Verification Multipart Request:');
+      print('ðŸš€ Sending Profile Verification Multipart Request:');
       print('URL: $uri');
       print('Fields: ${request.fields}');
       print(
@@ -476,7 +476,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('🚀 [API REQUEST] GET FEED CALL INITIATED');
+    print('ðŸš€ [API REQUEST] GET FEED CALL INITIATED');
     print(
         '----------------------------------------------------------------------');
     print('URL        : $uri');
@@ -510,7 +510,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('📥 [API RESPONSE] GET FEED RESPONSE RECEIVED');
+    print('ðŸ“¥ [API RESPONSE] GET FEED RESPONSE RECEIVED');
     print(
         '----------------------------------------------------------------------');
     print('Status Code: ${response.statusCode}');
@@ -673,7 +673,7 @@ class ApiClient {
 
   Future<dynamic> sendFriendRequest(String accessToken, String friendId) async {
     final uri = Uri.parse("$baseUrl/user/friend-requests");
-    print("🚀 Outgoing Friend Request API Call -> POST: $uri");
+    print("ðŸš€ Outgoing Friend Request API Call -> POST: $uri");
     print("Payload: {\"friend_id\": \"$friendId\"}");
 
     final response = await http.post(
@@ -690,7 +690,7 @@ class ApiClient {
       body = jsonDecode(response.body);
     } catch (_) {}
     print(
-      "📥 Incoming Friend Request Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Friend Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -708,7 +708,7 @@ class ApiClient {
     String friendId,
   ) async {
     final uri = Uri.parse("$baseUrl/user/friend-requests/$friendId");
-    print("🚀 Outgoing Cancel Friend Request API Call -> DELETE: $uri");
+    print("ðŸš€ Outgoing Cancel Friend Request API Call -> DELETE: $uri");
 
     final response = await http.delete(
       uri,
@@ -723,7 +723,7 @@ class ApiClient {
       body = jsonDecode(response.body);
     } catch (_) {}
     print(
-      "📥 Incoming Cancel Friend Request Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Cancel Friend Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -748,7 +748,7 @@ class ApiClient {
       "status": "ACCEPTED",
       "privacy_level": privacyLevel,
     };
-    print("🚀 Outgoing Accept Friend Request API Call -> PUT: $uri");
+    print("ðŸš€ Outgoing Accept Friend Request API Call -> PUT: $uri");
     print("Payload: $payload");
 
     final response = await http.put(
@@ -765,7 +765,7 @@ class ApiClient {
       body = jsonDecode(response.body);
     } catch (_) {}
     print(
-      "📥 Incoming Accept Friend Request Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Accept Friend Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -785,7 +785,7 @@ class ApiClient {
     String requestId,
   ) async {
     final uri = Uri.parse("$baseUrl/user/friend-requests/$requestId");
-    print("🚀 Outgoing Reject Friend Request API Call -> DELETE: $uri");
+    print("ðŸš€ Outgoing Reject Friend Request API Call -> DELETE: $uri");
 
     final response = await http.delete(
       uri,
@@ -803,7 +803,7 @@ class ApiClient {
       }
     } catch (_) {}
     print(
-      "📥 Incoming Reject Friend Request Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Reject Friend Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -853,215 +853,119 @@ class ApiClient {
   ) async {
     var uri = Uri.parse("$baseUrl/post/create");
 
+    final bool hasFiles = request.video != null ||
+        request.thumbnail != null ||
+        (request.images != null && request.images!.isNotEmpty);
+
     return _executeWithRetry((t) async {
+      // Text-only & poll posts -> application/json (no dummy file)
+      if (!hasFiles) {
+        final Map<String, dynamic> jsonBody = {
+          "caption": request.content.isNotEmpty ? request.content : request.title,
+          "hashtags": request.hashtags,
+          "audience": request.audience,
+        };
+        if (request.poll != null && request.poll!.isNotEmpty) {
+          jsonBody["poll"] = jsonDecode(request.poll!);
+        }
+        if (request.productId != null) {
+          jsonBody["product_id"] = request.productId;
+        }
+        if (request.visibilityIds != null && request.visibilityIds!.isNotEmpty) {
+          jsonBody["visibility_ids"] = request.visibilityIds;
+          jsonBody["group_id"] = request.visibilityIds!.first;
+        }
+
+        print("Create post (JSON) body: ${jsonEncode(jsonBody)}");
+        final response = await pkg_http.post(
+          uri,
+          headers: {
+            "Authorization": "Bearer $t",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+          },
+          body: jsonEncode(jsonBody),
+        );
+        print("Create post response status: ${response.statusCode}");
+        print("Create post response body: ${response.body}");
+        return response;
+      }
+
+      // Image / video posts -> multipart/form-data (same as Swagger):
+      // caption, hashtags, and every file under the "media" key
       var multipartRequest = pkg_http.MultipartRequest("POST", uri);
       multipartRequest.headers.addAll({"Authorization": "Bearer $t"});
 
       /// text fields
-      multipartRequest.fields["title"] = request.title;
-      multipartRequest.fields["content"] = request.content;
-      multipartRequest.fields["caption"] = request.content.isNotEmpty ? request.content : request.title;
+      multipartRequest.fields["caption"] =
+          request.content.isNotEmpty ? request.content : request.title;
       multipartRequest.fields["hashtags"] = jsonEncode(request.hashtags);
-      multipartRequest.fields["type"] = request.type;
       multipartRequest.fields["audience"] = request.audience;
 
-      if (request.poll != null) {
+      if (request.poll != null && request.poll!.isNotEmpty) {
         multipartRequest.fields["poll"] = request.poll!;
       }
-
       if (request.productOverlays != null) {
         multipartRequest.fields["product_overlays"] = request.productOverlays!;
       }
-
       if (request.productId != null) {
         multipartRequest.fields["product_id"] = request.productId!;
       }
-
       if (request.visibilityIds != null) {
-        multipartRequest.fields["visibility_ids"] = jsonEncode(
-          request.visibilityIds,
-        );
+        multipartRequest.fields["visibility_ids"] =
+            jsonEncode(request.visibilityIds);
         if (request.visibilityIds!.isNotEmpty) {
           multipartRequest.fields["group_id"] = request.visibilityIds!.first;
-          multipartRequest.fields["groupId"] = request.visibilityIds!.first;
         }
+      }
+      if (request.album != null) {
+        multipartRequest.fields["album"] = request.album!;
+      }
+
+      Future<void> addMediaFile(XFile file, String type, String subtype) async {
+        final contentType = _getMediaType(file.name, type, subtype);
+        if (kIsWeb) {
+          final bytes = await file.readAsBytes();
+          multipartRequest.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "media",
+              bytes,
+              filename: file.name,
+              contentType: contentType,
+            ),
+          );
+        } else {
+          multipartRequest.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "media",
+              file.path,
+              filename: file.name,
+              contentType: contentType,
+            ),
+          );
+        }
+      }
+
+      /// images (each one once, no duplicates)
+      final List<XFile> imageList = [];
+      if (request.images != null && request.images!.isNotEmpty) {
+        imageList.addAll(request.images!);
+      } else if (request.thumbnail != null && request.video == null) {
+        imageList.add(request.thumbnail!);
+      }
+      for (final image in imageList) {
+        await addMediaFile(image, 'image', 'jpeg');
       }
 
       /// video
       if (request.video != null) {
-        if (kIsWeb) {
-          final bytes = await request.video!.readAsBytes();
-          multipartRequest.files.add(
-            pkg_http.MultipartFile.fromBytes(
-              "video",
-              bytes,
-              filename: request.video!.name,
-              contentType: _getMediaType(request.video!.name, 'video', 'mp4'),
-            ),
-          );
-        } else {
-          multipartRequest.files.add(
-            await pkg_http.MultipartFile.fromPath(
-              "video",
-              request.video!.path,
-              filename: request.video!.name,
-              contentType: _getMediaType(request.video!.name, 'video', 'mp4'),
-            ),
-          );
-        }
-      } else if (request.thumbnail != null) {
-        if (kIsWeb) {
-          final bytes = await request.thumbnail!.readAsBytes();
-          multipartRequest.files.add(
-            pkg_http.MultipartFile.fromBytes(
-              "video",
-              bytes,
-              filename: request.thumbnail!.name,
-              contentType: _getMediaType(request.thumbnail!.name, 'image', 'jpeg'),
-            ),
-          );
-        } else {
-          multipartRequest.files.add(
-            await pkg_http.MultipartFile.fromPath(
-              "video",
-              request.thumbnail!.path,
-              filename: request.thumbnail!.name,
-              contentType: _getMediaType(request.thumbnail!.name, 'image', 'jpeg'),
-            ),
-          );
-        }
-      } else if (request.images != null && request.images!.isNotEmpty) {
-        final img = request.images!.first;
-        if (kIsWeb) {
-          final bytes = await img.readAsBytes();
-          multipartRequest.files.add(
-            pkg_http.MultipartFile.fromBytes(
-              "video",
-              bytes,
-              filename: img.name,
-              contentType: _getMediaType(img.name, 'image', 'jpeg'),
-            ),
-          );
-        } else {
-          multipartRequest.files.add(
-            await pkg_http.MultipartFile.fromPath(
-              "video",
-              img.path,
-              filename: img.name,
-              contentType: _getMediaType(img.name, 'image', 'jpeg'),
-            ),
-          );
-        }
-      } else {
-        // Fallback for text-only posts since backend requires a file in 'video' field
-        final dummyBytes = base64Decode(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-        );
-        multipartRequest.files.add(
-          pkg_http.MultipartFile.fromBytes(
-            "video",
-            dummyBytes,
-            filename: "post.png",
-            contentType: MediaType('image', 'png'),
-          ),
-        );
+        await addMediaFile(request.video!, 'video', 'mp4');
       }
 
-      /// thumbnail
-      if (request.thumbnail != null) {
-        if (kIsWeb) {
-          final bytes = await request.thumbnail!.readAsBytes();
-          multipartRequest.files.add(
-            pkg_http.MultipartFile.fromBytes(
-              "thumbnail",
-              bytes,
-              filename: request.thumbnail!.name,
-              contentType: _getMediaType(
-                request.thumbnail!.name,
-                'image',
-                'jpeg',
-              ),
-            ),
-          );
-        } else {
-          multipartRequest.files.add(
-            await pkg_http.MultipartFile.fromPath(
-              "thumbnail",
-              request.thumbnail!.path,
-              filename: request.thumbnail!.name,
-              contentType: _getMediaType(
-                request.thumbnail!.name,
-                'image',
-                'jpeg',
-              ),
-            ),
-          );
-        }
-      }
-
-      /// multiple images
-      if (request.images != null && request.images!.isNotEmpty) {
-        for (var image in request.images!) {
-          if (kIsWeb) {
-            final bytes = await image.readAsBytes();
-            multipartRequest.files.add(
-              pkg_http.MultipartFile.fromBytes(
-                "media",
-                bytes,
-                filename: image.name,
-                contentType: _getMediaType(image.name, 'image', 'jpeg'),
-              ),
-            );
-            multipartRequest.files.add(
-              pkg_http.MultipartFile.fromBytes(
-                "images",
-                bytes,
-                filename: image.name,
-                contentType: _getMediaType(image.name, 'image', 'jpeg'),
-              ),
-            );
-            multipartRequest.files.add(
-              pkg_http.MultipartFile.fromBytes(
-                "images[]",
-                bytes,
-                filename: image.name,
-                contentType: _getMediaType(image.name, 'image', 'jpeg'),
-              ),
-            );
-          } else {
-            multipartRequest.files.add(
-              await pkg_http.MultipartFile.fromPath(
-                "media",
-                image.path,
-                filename: image.name,
-                contentType: _getMediaType(image.name, 'image', 'jpeg'),
-              ),
-            );
-            multipartRequest.files.add(
-              await pkg_http.MultipartFile.fromPath(
-                "images",
-                image.path,
-                filename: image.name,
-                contentType: _getMediaType(image.name, 'image', 'jpeg'),
-              ),
-            );
-            multipartRequest.files.add(
-              await pkg_http.MultipartFile.fromPath(
-                "images[]",
-                image.path,
-                filename: image.name,
-                contentType: _getMediaType(image.name, 'image', 'jpeg'),
-              ),
-            );
-          }
-        }
-      }
-
-      /// album
-      if (request.album != null) {
-        multipartRequest.fields["album"] = request.album!;
-        multipartRequest.fields["selected_album"] = request.album!;
-      }
+      print(
+        "Create post (form-data) fields: ${multipartRequest.fields}, "
+        "media files: ${multipartRequest.files.map((f) => f.filename).toList()}",
+      );
 
       /// send request
       final streamedResponse = await multipartRequest.send();
@@ -1076,7 +980,7 @@ class ApiClient {
 
   Future<dynamic> sendFollowRequest(String accessToken, String userId) async {
     final uri = Uri.parse("$baseUrl/user/follow");
-    print("🚀 Outgoing Follow Request API Call -> POST: $uri");
+    print("ðŸš€ Outgoing Follow Request API Call -> POST: $uri");
     print("Payload: {\"to_user_id\": \"$userId\"}");
 
     final response = await http.post(
@@ -1093,7 +997,7 @@ class ApiClient {
       body = jsonDecode(response.body);
     } catch (_) {}
     print(
-      "📥 Incoming Follow Request Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Follow Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -1108,7 +1012,7 @@ class ApiClient {
 
   Future<dynamic> sendUnfollowRequest(String accessToken, String userId) async {
     final uri = Uri.parse("$baseUrl/user/unfollow/$userId");
-    print("🚀 Outgoing Unfollow Request API Call -> PUT: $uri");
+    print("ðŸš€ Outgoing Unfollow Request API Call -> PUT: $uri");
 
     final response = await http.put(
       uri,
@@ -1123,7 +1027,7 @@ class ApiClient {
       body = jsonDecode(response.body);
     } catch (_) {}
     print(
-      "📥 Incoming Unfollow Request Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Unfollow Request Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -1294,7 +1198,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('🚀 [API REQUEST] GET REVIEWS CALL INITIATED');
+    print('ðŸš€ [API REQUEST] GET REVIEWS CALL INITIATED');
     print(
         '----------------------------------------------------------------------');
     print('URL        : $uri');
@@ -1318,7 +1222,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('📥 [API RESPONSE] GET REVIEWS RESPONSE RECEIVED');
+    print('ðŸ“¥ [API RESPONSE] GET REVIEWS RESPONSE RECEIVED');
     print(
         '----------------------------------------------------------------------');
     print('Status Code: ${response.statusCode}');
@@ -1357,7 +1261,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('🚀 [API REQUEST] SUBMIT REVIEW CALL INITIATED');
+    print('ðŸš€ [API REQUEST] SUBMIT REVIEW CALL INITIATED');
     print(
         '----------------------------------------------------------------------');
     print('URL        : $uri');
@@ -1379,7 +1283,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('📥 [API RESPONSE] SUBMIT REVIEW RESPONSE RECEIVED');
+    print('ðŸ“¥ [API RESPONSE] SUBMIT REVIEW RESPONSE RECEIVED');
     print(
         '----------------------------------------------------------------------');
     print('Status Code: ${response.statusCode}');
@@ -1411,7 +1315,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('🚀 [API REQUEST] LIKE REVIEW CALL INITIATED');
+    print('ðŸš€ [API REQUEST] LIKE REVIEW CALL INITIATED');
     print(
         '----------------------------------------------------------------------');
     print('URL        : $uri');
@@ -1431,7 +1335,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('📥 [API RESPONSE] LIKE REVIEW RESPONSE RECEIVED');
+    print('ðŸ“¥ [API RESPONSE] LIKE REVIEW RESPONSE RECEIVED');
     print(
         '----------------------------------------------------------------------');
     print('Status Code: ${response.statusCode}');
@@ -1466,7 +1370,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('🚀 [API REQUEST] DELETE REVIEW CALL INITIATED');
+    print('ðŸš€ [API REQUEST] DELETE REVIEW CALL INITIATED');
     print(
         '----------------------------------------------------------------------');
     print('URL        : $uri');
@@ -1486,7 +1390,7 @@ class ApiClient {
     print('\n\n');
     print(
         '======================================================================');
-    print('📥 [API RESPONSE] DELETE REVIEW RESPONSE RECEIVED');
+    print('ðŸ“¥ [API RESPONSE] DELETE REVIEW RESPONSE RECEIVED');
     print(
         '----------------------------------------------------------------------');
     print('Status Code: ${response.statusCode}');
@@ -1519,7 +1423,7 @@ class ApiClient {
     String visibility = 'public',
   }) async {
     final uri = Uri.parse("$baseUrl/posts/$postId/share/internal");
-    print('\n\n🚀 [API REQUEST] SHARE POST: $uri');
+    print('\n\nðŸš€ [API REQUEST] SHARE POST: $uri');
 
     final payload = {'visibility': visibility};
     if (caption.isNotEmpty) {
@@ -1537,7 +1441,7 @@ class ApiClient {
     );
 
     print(
-        '📥 [API RESPONSE] SHARE POST Status: ${response.statusCode}, Body: ${response.body}\n\n');
+        'ðŸ“¥ [API RESPONSE] SHARE POST Status: ${response.statusCode}, Body: ${response.body}\n\n');
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isNotEmpty) {
@@ -1563,7 +1467,7 @@ class ApiClient {
     required String description,
   }) async {
     final uri = Uri.parse("$baseUrl/user/report");
-    print('\n\n🚀 [API REQUEST] REPORT USER: $uri');
+    print('\n\nðŸš€ [API REQUEST] REPORT USER: $uri');
 
     final request = MultipartRequest('POST', uri)
       ..headers.addAll({
@@ -1577,7 +1481,7 @@ class ApiClient {
     final streamedResponse = await request.send();
     final response = await Response.fromStream(streamedResponse);
     print(
-        '📥 [API RESPONSE] Status: ${response.statusCode}, Body: ${response.body}\n\n');
+        'ðŸ“¥ [API RESPONSE] Status: ${response.statusCode}, Body: ${response.body}\n\n');
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isNotEmpty) {
@@ -1808,7 +1712,7 @@ class ApiClient {
     }
   }
 
-  /// Fetch user stories — GET /stories/get-user-stories/:id
+  /// Fetch user stories â€” GET /stories/get-user-stories/:id
   Future<List<StoryModel>> getUserStoriesById(
     String accessToken,
     String userId,
@@ -1847,7 +1751,7 @@ class ApiClient {
     }
   }
 
-  /// Mark a story as viewed — POST /stories/{storyId}/view
+  /// Mark a story as viewed â€” POST /stories/{storyId}/view
   Future<dynamic> markStoryViewed(
     String accessToken,
     String storyId,
@@ -1866,14 +1770,14 @@ class ApiClient {
         );
       }, accessToken);
       print(
-        "📖 Mark story viewed [$storyId] by [$viewerId] → ${response.statusCode}: ${response.body}",
+        "ðŸ“– Mark story viewed [$storyId] by [$viewerId] â†’ ${response.statusCode}: ${response.body}",
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return jsonDecode(response.body);
       }
-      // Not throwing on failure — viewing is best-effort
+      // Not throwing on failure â€” viewing is best-effort
     } catch (e) {
-      print("⚠️ Failed to mark story viewed: $e");
+      print("âš ï¸ Failed to mark story viewed: $e");
     }
   }
 
@@ -1891,7 +1795,7 @@ class ApiClient {
         },
       );
       print(
-        "📖 Story viewers response: ${response.statusCode} -> ${response.body}",
+        "ðŸ“– Story viewers response: ${response.statusCode} -> ${response.body}",
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
@@ -1903,7 +1807,7 @@ class ApiClient {
       }
       return [];
     } catch (e) {
-      print("⚠️ Error fetching story viewers: $e");
+      print("âš ï¸ Error fetching story viewers: $e");
       return [];
     }
   }
@@ -2653,7 +2557,7 @@ class ApiClient {
       print("Vote API Status: ${response.statusCode}");
       print("Vote API Body: ${response.body}");
 
-      return response; // 🔹 Return the whole response object
+      return response; // ðŸ”¹ Return the whole response object
     } catch (e) {
       throw Exception("Failed to connect to server: $e");
     }
@@ -3090,7 +2994,7 @@ class ApiClient {
     String? language,
   }) async {
     final uri = Uri.parse("$baseUrl/sound/$soundId");
-    print("🚀 Outgoing Update Sound API Call -> PUT: $uri");
+    print("ðŸš€ Outgoing Update Sound API Call -> PUT: $uri");
 
     final request = pkg_http.MultipartRequest("PUT", uri);
     request.headers.addAll({
@@ -3120,7 +3024,7 @@ class ApiClient {
     } catch (_) {}
 
     print(
-      "📥 Incoming Update Sound Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Update Sound Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -3137,7 +3041,7 @@ class ApiClient {
   // Endpoint: /sound/:id | Method: DELETE
   Future<bool> deleteSound(String accessToken, String soundId) async {
     final uri = Uri.parse("$baseUrl/sound/$soundId");
-    print("🚀 Outgoing Delete Sound API Call -> DELETE: $uri");
+    print("ðŸš€ Outgoing Delete Sound API Call -> DELETE: $uri");
 
     final response = await http.delete(
       uri,
@@ -3154,7 +3058,7 @@ class ApiClient {
     } catch (_) {}
 
     print(
-      "📥 Incoming Delete Sound Response: Status ${response.statusCode} -> Body: $body",
+      "ðŸ“¥ Incoming Delete Sound Response: Status ${response.statusCode} -> Body: $body",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -3302,7 +3206,7 @@ class ApiClient {
     String commentId,
   ) async {
     final uri = Uri.parse("$baseUrl/comments/$commentId/react");
-    print("🔥 SET REACTION → POST $uri");
+    print("ðŸ”¥ SET REACTION â†’ POST $uri");
     final response = await http.post(
       uri,
       headers: {
@@ -3316,8 +3220,8 @@ class ApiClient {
         "type": "like",
       }),
     );
-    print("🔥 SET REACTION STATUS: ${response.statusCode}");
-    print("🔥 SET REACTION BODY: ${response.body}");
+    print("ðŸ”¥ SET REACTION STATUS: ${response.statusCode}");
+    print("ðŸ”¥ SET REACTION BODY: ${response.body}");
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final body = response.body.trim();
       if (body.isEmpty) return {};
@@ -3333,7 +3237,7 @@ class ApiClient {
     String commentId,
   ) async {
     final uri = Uri.parse("$baseUrl/comments/$commentId/react");
-    print("💔 REMOVE REACTION → DELETE $uri");
+    print("ðŸ’” REMOVE REACTION â†’ DELETE $uri");
     final response = await http.delete(
       uri,
       headers: {
@@ -3342,8 +3246,8 @@ class ApiClient {
         "Content-Type": "application/json",
       },
     );
-    print("💔 REMOVE REACTION STATUS: ${response.statusCode}");
-    print("💔 REMOVE REACTION BODY: ${response.body}");
+    print("ðŸ’” REMOVE REACTION STATUS: ${response.statusCode}");
+    print("ðŸ’” REMOVE REACTION BODY: ${response.body}");
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final body = response.body.trim();
       if (body.isEmpty) return {};
@@ -3359,7 +3263,7 @@ class ApiClient {
     String commentId,
   ) async {
     final uri = Uri.parse("$baseUrl/comments/$commentId/reactions");
-    print("📋 GET REACTIONS → GET $uri");
+    print("ðŸ“‹ GET REACTIONS â†’ GET $uri");
     final response = await http.get(
       uri,
       headers: {
@@ -3368,8 +3272,8 @@ class ApiClient {
         "Content-Type": "application/json",
       },
     );
-    print("📋 GET REACTIONS STATUS: ${response.statusCode}");
-    print("📋 GET REACTIONS BODY: ${response.body}");
+    print("ðŸ“‹ GET REACTIONS STATUS: ${response.statusCode}");
+    print("ðŸ“‹ GET REACTIONS BODY: ${response.body}");
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final body = response.body.trim();
       if (body.isEmpty) return {};
@@ -3562,22 +3466,22 @@ class ApiClient {
           );
         }
 
-        print("🚀 Group Create - Request URL: POST $uri");
-        print("🚀 Group Create - Request Fields: ${request.fields}");
+        print("ðŸš€ Group Create - Request URL: POST $uri");
+        print("ðŸš€ Group Create - Request Fields: ${request.fields}");
         print(
-          "🚀 Group Create - Request Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
+          "ðŸš€ Group Create - Request Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
         );
 
         final streamedResponse = await request.send();
         return pkg_http.Response.fromStream(streamedResponse);
       }, accessToken);
 
-      print("📥 Group Create - Response Status: ${response.statusCode}");
-      print("📥 Group Create - Response Body: ${response.body}");
+      print("ðŸ“¥ Group Create - Response Status: ${response.statusCode}");
+      print("ðŸ“¥ Group Create - Response Body: ${response.body}");
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final Map<String, dynamic> decoded = jsonDecode(response.body);
-        print("🎉 Group created successfully! Response details: $decoded");
+        print("ðŸŽ‰ Group created successfully! Response details: $decoded");
         return decoded;
       }
 
@@ -3587,7 +3491,7 @@ class ApiClient {
         statusCode: response.statusCode,
       );
     } catch (e) {
-      print("❌ Error in createGroup API: $e");
+      print("âŒ Error in createGroup API: $e");
       rethrow;
     }
   }
@@ -3598,7 +3502,7 @@ class ApiClient {
     String groupId,
   ) async {
     final uri = Uri.parse("$baseUrl/user/group/$groupId");
-    print("🚀 Group Details Fetch - Request URL: GET $uri");
+    print("ðŸš€ Group Details Fetch - Request URL: GET $uri");
     final response = await http.get(
       uri,
       headers: {
@@ -3606,8 +3510,8 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
       },
     );
-    print("📥 Group Details Fetch - Response Status: ${response.statusCode}");
-    print("📥 Group Details Fetch - Response Body: ${response.body}");
+    print("ðŸ“¥ Group Details Fetch - Response Status: ${response.statusCode}");
+    print("ðŸ“¥ Group Details Fetch - Response Body: ${response.body}");
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return jsonDecode(response.body);
     }
@@ -3621,7 +3525,7 @@ class ApiClient {
   // 3. Get Groups (by user ID / retrieve all): GET /user/groups
   Future<Map<String, dynamic>> getGroups(String accessToken) async {
     final uri = Uri.parse("$baseUrl/user/groups");
-    print("🚀 Groups List Fetch - Request URL: GET $uri");
+    print("ðŸš€ Groups List Fetch - Request URL: GET $uri");
     final response = await http.get(
       uri,
       headers: {
@@ -3629,8 +3533,8 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
       },
     );
-    print("📥 Groups List Fetch - Response Status: ${response.statusCode}");
-    print("📥 Groups List Fetch - Response Body: ${response.body}");
+    print("ðŸ“¥ Groups List Fetch - Response Status: ${response.statusCode}");
+    print("ðŸ“¥ Groups List Fetch - Response Body: ${response.body}");
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return jsonDecode(response.body);
     }
@@ -3692,22 +3596,22 @@ class ApiClient {
           );
         }
 
-        print("🚀 Group Update - Request URL: PUT $uri");
-        print("🚀 Group Update - Request Fields: ${request.fields}");
+        print("ðŸš€ Group Update - Request URL: PUT $uri");
+        print("ðŸš€ Group Update - Request Fields: ${request.fields}");
         print(
-          "🚀 Group Update - Request Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
+          "ðŸš€ Group Update - Request Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
         );
 
         final streamedResponse = await request.send();
         return pkg_http.Response.fromStream(streamedResponse);
       }, accessToken);
 
-      print("📥 Group Update - Response Status: ${response.statusCode}");
-      print("📥 Group Update - Response Body: ${response.body}");
+      print("ðŸ“¥ Group Update - Response Status: ${response.statusCode}");
+      print("ðŸ“¥ Group Update - Response Body: ${response.body}");
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final Map<String, dynamic> decoded = jsonDecode(response.body);
-        print("🎉 Group updated successfully! Response details: $decoded");
+        print("ðŸŽ‰ Group updated successfully! Response details: $decoded");
         return decoded;
       }
 
@@ -3717,7 +3621,7 @@ class ApiClient {
         statusCode: response.statusCode,
       );
     } catch (e) {
-      print("❌ Error in updateGroup API: $e");
+      print("âŒ Error in updateGroup API: $e");
       rethrow;
     }
   }
@@ -3944,7 +3848,7 @@ class ApiClient {
     String groupId,
   ) async {
     final uri = Uri.parse("$baseUrl/groups/$groupId/posts");
-    print("🚀 Fetching group posts: $uri");
+    print("ðŸš€ Fetching group posts: $uri");
     try {
       final response = await http.get(
         uri,
@@ -3953,7 +3857,7 @@ class ApiClient {
           'Authorization': 'Bearer $accessToken',
         },
       );
-      print("📥 Group Posts Response [${response.statusCode}]: ${response.body}");
+      print("ðŸ“¥ Group Posts Response [${response.statusCode}]: ${response.body}");
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final body = jsonDecode(response.body);
         if (body['data'] != null && body['data'] is List) {
@@ -3994,7 +3898,7 @@ class ApiClient {
     final cleanTag = hashtag.startsWith('#') ? hashtag.substring(1) : hashtag;
     final uri =
         Uri.parse("$baseUrl/hashtags/$cleanTag/posts?page=$page&limit=$limit");
-    print("🚀 Outgoing Get Posts By Hashtag API Call -> GET: $uri");
+    print("ðŸš€ Outgoing Get Posts By Hashtag API Call -> GET: $uri");
 
     final response = await http.get(
       uri,
@@ -4011,7 +3915,7 @@ class ApiClient {
     } catch (_) {}
 
     print(
-      "📥 Incoming Hashtag Posts Response: Status ${response.statusCode} -> Count: ${(body['data'] as List?)?.length}",
+      "ðŸ“¥ Incoming Hashtag Posts Response: Status ${response.statusCode} -> Count: ${(body['data'] as List?)?.length}",
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -4694,26 +4598,26 @@ class AuthenticatedHttpClient {
 
   void _logRequest(
       String method, Uri url, Map<String, String>? headers, Object? body) {
-    print("🌐 === HTTP REQUEST ===");
-    print("➡️ Method: $method");
-    print("➡️ URL: $url");
+    print("ðŸŒ === HTTP REQUEST ===");
+    print("âž¡ï¸ Method: $method");
+    print("âž¡ï¸ URL: $url");
     if (headers != null) {
       final safeHeaders = Map<String, String>.from(headers);
       safeHeaders.updateAll((key, value) => key.toLowerCase() == 'authorization' ? 'Bearer [REDACTED]' : value);
       print("Headers: $safeHeaders");
     }
     if (body != null) {
-      print("➡️ Body: $body");
+      print("âž¡ï¸ Body: $body");
     }
     print("=======================");
   }
 
   void _logResponse(String method, Uri url, pkg_http.Response response) {
-    print("🌐 === HTTP RESPONSE ===");
-    print("⬅️ Method: $method");
-    print("⬅️ URL: $url");
-    print("⬅️ Status Code: ${response.statusCode}");
-    print("⬅️ Body: ${response.body}");
+    print("ðŸŒ === HTTP RESPONSE ===");
+    print("â¬…ï¸ Method: $method");
+    print("â¬…ï¸ URL: $url");
+    print("â¬…ï¸ Status Code: ${response.statusCode}");
+    print("â¬…ï¸ Body: ${response.body}");
     print("========================");
   }
 

@@ -61,7 +61,7 @@ import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
 final getIt = GetIt.instance;
 
 Future<void> setupDI() async {
-  const baseUrl = "https://limlat-inc-581100985663.us-central1.run.app/api";
+  const baseUrl = "http://localhost:8080/api";
 
   getIt.registerSingleton<ApiClient>(ApiClient(baseUrl));
 

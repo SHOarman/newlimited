@@ -42,6 +42,11 @@ class ToggleBottomSheet extends CreatePostEvent {
 
 class SubmitPost extends CreatePostEvent {}
 
+class PollAttachedChanged extends CreatePostEvent {
+  final bool hasPoll;
+  PollAttachedChanged(this.hasPoll);
+}
+
 
 class AudienceTypeChanged extends CreatePostEvent {
   final String type;

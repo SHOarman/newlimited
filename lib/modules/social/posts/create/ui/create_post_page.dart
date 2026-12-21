@@ -71,6 +71,20 @@ class CreatePostPage extends StatelessWidget {
                           _buildInputArea(context, isWide),
                           if (state.showTrendingHashtags == true && state.trendingHashtags.isNotEmpty)
                             _buildTrendingHashtags(context, state, isWide),
+                          if (state.hasPoll)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                              child: Chip(
+                                avatar: const Icon(Icons.poll, color: primaryColor, size: 18),
+                                label: const Text(
+                                  'Poll attached',
+                                  style: TextStyle(fontWeight: FontWeight.w600, color: primaryColor),
+                                ),
+                                backgroundColor: primaryColor.withValues(alpha: 0.08),
+                                deleteIcon: const Icon(Icons.close, size: 18, color: primaryColor),
+                                onDeleted: () => context.read<CreatePostBloc>().add(PollAttachedChanged(false)),
+                              ),
+                            ),
                           _buildMediaPreview(context, state),
                         ],
                       ),

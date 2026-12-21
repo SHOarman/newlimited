@@ -106,9 +106,15 @@ class PostModel {
     }
 
     // 3. Handle Media Logic
+    // Prefer the full `media` array when present (multi-media / mixed posts also include `media_url` for media[0])
     List<MediaModel> mediaList = [];
 
-    if (mediaUrl.isNotEmpty) {
+    if (json['media'] != null && json['media'] is List && (json['media'] as List).isNotEmpty) {
+      mediaList = (json['media'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map((i) => MediaModel.fromJson(i))
+          .toList();
+    } else if (mediaUrl.isNotEmpty) {
       final lower = mediaUrl.toLowerCase();
       final isVideoExtension = lower.endsWith('.mp4') ||
           lower.endsWith('.mov') ||
@@ -136,25 +142,43 @@ class PostModel {
           providerId: '',
         ),
       ];
-    } else if (json['media'] != null && json['media'] is List) {
-      mediaList = (json['media'] as List)
-          .map((i) => MediaModel.fromJson(i))
-          .toList();
     }
 
-    final lowerUrl = mediaUrl.toLowerCase();
-    final bool hasVideo = postType == 'video' ||
-        mediaList.any((m) => m.mediaType == 'video') ||
-        lowerUrl.endsWith('.mp4') ||
-        lowerUrl.endsWith('.mov') ||
-        lowerUrl.endsWith('.webm') ||
-        lowerUrl.endsWith('.mkv');
+    // Text / poll posts created from the app carry a 1x1 dummy PNG (backend requires a file).
+    // It is not real content, so never render it.
+    final bool isTextOrPoll = postType == 'text' || postType == 'poll';
+    if (isTextOrPoll) {
+      mediaList = [];
+    }
+
+    // Hide placeholder / duplicate captions on poll posts
+    String caption = json['caption']?.toString() ?? '';
+    final pollJson = json['poll'];
+    if (pollJson is Map) {
+      final question = pollJson['question']?.toString().trim() ?? '';
+      final trimmed = caption.trim();
+      if (trimmed == 'Post' || (question.isNotEmpty && trimmed == question)) {
+        caption = '';
+      }
+    }
+
+    final lowerUrl = isTextOrPoll ? '' : mediaUrl.toLowerCase();
+    final bool isMultiOrMixed = postType == 'mixed' || mediaList.length > 1;
+    final bool hasVideo = !isMultiOrMixed &&
+        (postType == 'video' ||
+            mediaList.any((m) => m.mediaType == 'video') ||
+            lowerUrl.endsWith('.mp4') ||
+            lowerUrl.endsWith('.mov') ||
+            lowerUrl.endsWith('.webm') ||
+            lowerUrl.endsWith('.mkv'));
 
     return PostModel(
       id: postId,
       userId: json['user']?['id']?.toString() ?? '',
-      type: hasVideo ? 'video' : postType,
-      caption: json['caption']?.toString() ?? '',
+      type: isMultiOrMixed
+          ? (postType.isNotEmpty ? postType : 'mixed')
+          : (hasVideo ? 'video' : postType),
+      caption: caption,
       audienceType: json['audience_type']?.toString() ?? 'public',
 
       // Stats from nested objects
@@ -313,6 +337,9 @@ class PollModel {
   final bool allowMultiple;
   final List<PollOptionModel> options;
   final DateTime? expiresAt;
+  final int totalVotes;
+  final bool hasVoted;
+  final String? userVotedOptionId;
 
   PollModel({
     this.id = '',
@@ -320,21 +347,69 @@ class PollModel {
     this.allowMultiple = false,
     this.options = const [],
     this.expiresAt,
+    this.totalVotes = 0,
+    this.hasVoted = false,
+    this.userVotedOptionId,
   });
 
   factory PollModel.fromJson(Map<String, dynamic> json) {
+    final parsedOptions = json['options'] != null && json['options'] is List
+        ? (json['options'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((i) => PollOptionModel.fromJson(i))
+            .toList()
+        : <PollOptionModel>[];
+
+    final rawVoted = json['user_vote'] ??
+        json['user_voted_option_id'] ??
+        json['voted_option_id'] ??
+        json['selected_option_id'];
+    String? votedId = rawVoted?.toString();
+    if (votedId == null || votedId.isEmpty) {
+      for (final opt in parsedOptions) {
+        if (opt.isVoted) {
+          votedId = opt.id;
+          break;
+        }
+      }
+    }
+
+    final int sumVotes = parsedOptions.fold(0, (sum, o) => sum + o.voteCount);
+    final int parsedTotal = (json['total_votes'] as num?)?.toInt() ?? sumVotes;
+
     return PollModel(
       id: json['id']?.toString() ?? '',
       question: json['question']?.toString() ?? '',
       allowMultiple: json['allow_multiple'] ?? false,
-      options: json['options'] != null && json['options'] is List
-          ? (json['options'] as List)
-                .map((i) => PollOptionModel.fromJson(i))
-                .toList()
-          : [],
+      options: parsedOptions,
       expiresAt: json['expires_at'] != null
-          ? DateTime.tryParse(json['expires_at'])
+          ? DateTime.tryParse(json['expires_at'].toString())
           : null,
+      totalVotes: parsedTotal > 0 ? parsedTotal : sumVotes,
+      hasVoted: json['has_voted'] == true || (votedId != null && votedId.isNotEmpty),
+      userVotedOptionId: votedId,
+    );
+  }
+
+  PollModel copyWith({
+    String? id,
+    String? question,
+    bool? allowMultiple,
+    List<PollOptionModel>? options,
+    DateTime? expiresAt,
+    int? totalVotes,
+    bool? hasVoted,
+    String? userVotedOptionId,
+  }) {
+    return PollModel(
+      id: id ?? this.id,
+      question: question ?? this.question,
+      allowMultiple: allowMultiple ?? this.allowMultiple,
+      options: options ?? this.options,
+      expiresAt: expiresAt ?? this.expiresAt,
+      totalVotes: totalVotes ?? this.totalVotes,
+      hasVoted: hasVoted ?? this.hasVoted,
+      userVotedOptionId: userVotedOptionId ?? this.userVotedOptionId,
     );
   }
 
@@ -342,6 +417,9 @@ class PollModel {
     return {
       'id': id,
       'question': question,
+      'total_votes': totalVotes,
+      'has_voted': hasVoted,
+      'user_vote': userVotedOptionId,
       'options': options.map((i) => i.toJson()).toList(),
     };
   }
@@ -352,24 +430,48 @@ class PollOptionModel {
   final String optionText;
   final int position;
   final int voteCount;
+  final bool isVoted;
 
   PollOptionModel({
     this.id = '',
     this.optionText = '',
     this.position = 0,
     this.voteCount = 0,
+    this.isVoted = false,
   });
+
+  PollOptionModel copyWith({
+    String? id,
+    String? optionText,
+    int? position,
+    int? voteCount,
+    bool? isVoted,
+  }) {
+    return PollOptionModel(
+      id: id ?? this.id,
+      optionText: optionText ?? this.optionText,
+      position: position ?? this.position,
+      voteCount: voteCount ?? this.voteCount,
+      isVoted: isVoted ?? this.isVoted,
+    );
+  }
 
   factory PollOptionModel.fromJson(Map<String, dynamic> json) {
     return PollOptionModel(
       id: json['id']?.toString() ?? '',
       optionText: json['option_text']?.toString() ?? '',
-      position: json['position'] ?? 0,
-      voteCount: json['vote_count'] ?? 0,
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      voteCount: (json['vote_count'] as num?)?.toInt() ?? 0,
+      isVoted: json['is_voted'] == true,
     );
   }
 
   Map<String, dynamic> toJson() {
-    return {'id': id, 'option_text': optionText, 'vote_count': voteCount};
+    return {
+      'id': id,
+      'option_text': optionText,
+      'vote_count': voteCount,
+      'is_voted': isVoted,
+    };
   }
 }

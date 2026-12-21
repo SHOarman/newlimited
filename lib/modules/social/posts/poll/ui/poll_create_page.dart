@@ -66,7 +66,13 @@ class PollCreatePage extends StatelessWidget {
 
           return BlocConsumer<PollCreateBloc, PollCreateState>(
             listener: (context, state) {
-              if (state.isSuccess) Navigator.pop(context, true);
+              if (state.isSuccess) {
+                Navigator.pop(context, true);
+              } else if (state.error != null && state.error!.isNotEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(state.error!)),
+                );
+              }
             },
             builder: (context, state) {
               return Scaffold(
@@ -257,7 +263,11 @@ class PollCreatePage extends StatelessWidget {
                           height: 50,
                           child: ElevatedButton(
                             onPressed: (state.isFormValid && !state.isSubmitting)
-                                ? () => context.read<PollCreateBloc>().add(SubmitPoll())
+                                ? () => context.read<PollCreateBloc>().add(
+                                      SubmitPoll(
+                                        audience: _selectedAudienceNotifier.value,
+                                      ),
+                                    )
                                 : null,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: primaryColor,

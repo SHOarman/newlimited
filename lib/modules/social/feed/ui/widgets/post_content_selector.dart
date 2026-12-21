@@ -3,6 +3,7 @@ import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart'
 import 'package:limlit_new/modules/social/feed/ui/widgets/content_image.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/content_text.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/content_video.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_poll.dart';
 
 class PostContentSelector extends StatelessWidget {
   final PostModel post;
@@ -11,19 +12,27 @@ class PostContentSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (post.media.isEmpty) {
-      return const SizedBox.shrink(); // Show nothing for the image part
+    final bool hasMedia = post.media.isNotEmpty;
+    final bool hasPoll = post.poll != null;
+
+    if (!hasMedia && !hasPoll) {
+      return const SizedBox.shrink();
     }
+
     String type = post.type;
-    if (post.media[0].mediaType != type) {
-      type = post.media[0].mediaType;
+    if (hasMedia) {
+      if (type == 'mixed' || post.media.length > 1) {
+        type = 'image';
+      } else if (post.media[0].mediaType != type) {
+        type = post.media[0].mediaType;
+      }
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Show Media based on FeedType
-        _buildMainContent(type),
+        if (hasMedia) _buildMainContent(type),
+        if (hasPoll) PostPoll(poll: post.poll!, postId: post.id),
       ],
     );
   }

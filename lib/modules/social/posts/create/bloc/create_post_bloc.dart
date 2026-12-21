@@ -122,6 +122,10 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
       (event, emit) => emit(state.copyWith(isBottomSheetOpen: event.isOpen)),
     );
 
+    on<PollAttachedChanged>((event, emit) {
+      emit(state.copyWith(hasPoll: event.hasPoll));
+    });
+
     on<SubmitPost>((event, emit) async {
       emit(state.copyWith(isSubmitting: true));
 
@@ -141,7 +145,9 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
         title: state.title.isEmpty ? "Post" : state.title,
         content: state.content,
         hashtags: state.hashtags,
-        type: hasVideo ? "video" : (hasImage ? "image" : "text"),
+        type: hasVideo
+            ? "video"
+            : (hasImage ? "image" : (poll != null ? "poll" : "text")),
         audience: state.audienceType.toLowerCase().replaceAll(' ', '_'),
         video: hasVideo ? state.videoFile : (hasImage ? thumbFile : null),
         thumbnail: (hasVideo && thumbFile != null)
@@ -156,8 +162,11 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
       );
 
       final success = await repository.createPost(request);
+      if (success) {
+        await pref.remove("last_poll_payload");
+      }
       print("Post creation success: $success");
-      emit(state.copyWith(isSubmitting: false, isSuccess: success));
+      emit(state.copyWith(isSubmitting: false, isSuccess: success, hasPoll: success ? false : state.hasPoll));
     });
 
     on<AudienceTypeChanged>((event, emit) {

@@ -25,6 +25,7 @@ class CreatePostState {
   
   final List<String> trendingHashtags;
   final bool showTrendingHashtags;
+  final bool hasPoll;
 
   const CreatePostState({
     this.userDetails,
@@ -45,13 +46,15 @@ class CreatePostState {
     this.visibilityIds,
     this.trendingHashtags = const [],
     this.showTrendingHashtags = false,
+    this.hasPoll = false,
   });
 
   bool get isPostEnabled =>
       content.trim().isNotEmpty ||
       videoFile != null ||
       thumbnailFile != null ||
-      imageFiles.isNotEmpty;
+      imageFiles.isNotEmpty ||
+      hasPoll;
 
   CreatePostState copyWith({
     UserDetails? userDetails,
@@ -74,6 +77,7 @@ class CreatePostState {
     List<String>? visibilityIds,
     List<String>? trendingHashtags,
     bool? showTrendingHashtags,
+    bool? hasPoll,
   }) {
     return CreatePostState(
       userDetails: userDetails ?? this.userDetails,
@@ -96,6 +100,7 @@ class CreatePostState {
       visibilityIds: visibilityIds ?? this.visibilityIds,
       trendingHashtags: trendingHashtags ?? this.trendingHashtags,
       showTrendingHashtags: showTrendingHashtags ?? this.showTrendingHashtags,
+      hasPoll: hasPoll ?? this.hasPoll,
     );
   }
 }

@@ -18,4 +18,7 @@ class RemovePollOption extends PollCreateEvent {
   RemovePollOption(this.index);
 }
 
-class SubmitPoll extends PollCreateEvent {}
+class SubmitPoll extends PollCreateEvent {
+  final String audience;
+  SubmitPoll({this.audience = 'Public'});
+}

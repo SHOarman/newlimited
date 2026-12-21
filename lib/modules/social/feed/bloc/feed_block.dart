@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/modules/social/connections/follower/domain/follower_repository.dart';
@@ -108,8 +110,13 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       emit(FeedLoading());
     }
     try {
-      List<PostModel>? posts = await repository.getFeed(page: 1, limit: 30);
+      List<PostModel>? posts = await repository.getFeed(page: 1, limit: 15);
       posts ??= [];
+      posts.sort((a, b) {
+        final aDate = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bDate = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return bDate.compareTo(aDate);
+      });
 
       List<UserStoryGroup>? stories = await repository.getStories();
       print(
@@ -120,6 +127,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
       List<StoryModel?>? userStories = await repository.getUserStories(userId);
       UserDetails details = await repository.getAuthUserDetails();
+      final savedPollSelections = await _loadPollSelections(userId, posts);
       print('Fetched ${posts.length} posts from repository');
 
       emit(FeedSuccess(posts));
@@ -129,7 +137,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
           allPosts: posts.isEmpty ? [] : posts,
           visiblePosts: posts,
           appliedFilter: null,
-          selectedPollOptions: {},
+          selectedPollOptions: savedPollSelections,
           userName: userName,
           userId: userId,
           stories: stories,
@@ -197,7 +205,9 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
           allPosts: posts.isEmpty ? [] : posts,
           visiblePosts: posts,
           appliedFilter: null,
-          selectedPollOptions: {},
+          selectedPollOptions: state is FeedLoaded
+              ? (state as FeedLoaded).selectedPollOptions
+              : savedPollSelections,
           userName: userName,
           userId: userId,
           stories: stories,
@@ -229,7 +239,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
     try {
       final nextPage = currentState.currentPage + 1;
-      List<PostModel>? newPosts = await repository.getFeed(page: nextPage, limit: 30);
+      List<PostModel>? newPosts = await repository.getFeed(page: nextPage, limit: 15);
 
       if (newPosts != null && newPosts.isNotEmpty) {
         // Filter out duplicates by post.id so identical posts from repeated pages don't loop
@@ -362,6 +372,44 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     );
   }
 
+  Future<Map<String, String>> _loadPollSelections(
+    String userId,
+    List<PostModel> posts,
+  ) async {
+    final Map<String, String> selections = {};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('saved_poll_votes_$userId');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k != null && v != null && v.toString().isNotEmpty) {
+              selections[k.toString()] = v.toString();
+            }
+          });
+        }
+      }
+    } catch (_) {}
+    for (final p in posts) {
+      final voted = p.poll?.userVotedOptionId;
+      if (p.poll != null && voted != null && voted.isNotEmpty) {
+        selections[p.poll!.id] = voted;
+      }
+    }
+    return selections;
+  }
+
+  Future<void> _savePollSelections(
+    String userId,
+    Map<String, String> selections,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('saved_poll_votes_$userId', jsonEncode(selections));
+    } catch (_) {}
+  }
+
   void _onPollOptionSelected(
     PollOptionSelected event,
     Emitter<FeedState> emit,
@@ -377,11 +425,42 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
     // Save old state for error recovery
     final String? oldSelection = newSelections[event.pollId];
+    if (oldSelection == event.optionId) return;
 
-    // Optimistic update: Mark the option as selected
+    List<PostModel> _updatePollCounts(List<PostModel> posts, String? prevId, String? nextId) {
+      return posts.map((post) {
+        if (post.poll == null || post.poll!.id != event.pollId) return post;
+        final updatedOptions = post.poll!.options.map((opt) {
+          int count = opt.voteCount;
+          if (prevId != null && opt.id == prevId && count > 0) count -= 1;
+          if (nextId != null && opt.id == nextId) count += 1;
+          return opt.copyWith(
+            voteCount: count,
+            isVoted: nextId != null && opt.id == nextId,
+          );
+        }).toList();
+        final newTotal = updatedOptions.fold(0, (sum, o) => sum + o.voteCount);
+        return post.copyWith(
+          poll: post.poll!.copyWith(
+            options: updatedOptions,
+            totalVotes: newTotal,
+            hasVoted: nextId != null && nextId.isNotEmpty,
+            userVotedOptionId: nextId,
+          ),
+        );
+      }).toList();
+    }
+
+    // Optimistic update: Mark the option as selected & update vote counts
     newSelections[event.pollId] = event.optionId;
+    final updatedAll = _updatePollCounts(currentState.allPosts, oldSelection, event.optionId);
+    final updatedVisible = _updatePollCounts(currentState.visiblePosts, oldSelection, event.optionId);
 
-    emit(currentState.copyWith(selectedPollOptions: newSelections));
+    emit(currentState.copyWith(
+      selectedPollOptions: newSelections,
+      allPosts: updatedAll,
+      visiblePosts: updatedVisible,
+    ));
 
     // Log to verify - you will see they are now correct
     print(
@@ -399,15 +478,21 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       if (response.statusCode != 200 && response.statusCode != 201) {
         throw Exception("API Error");
       }
+      await _savePollSelections(currentState.userId ?? '', newSelections);
     } catch (e) {
       // 3. Revert UI on failure
-      final reverted = Map<String, String>.from(newSelections);
+      final latestState = state is FeedLoaded ? state as FeedLoaded : currentState;
+      final reverted = Map<String, String>.from(latestState.selectedPollOptions);
       if (oldSelection == null) {
         reverted.remove(event.pollId);
       } else {
         reverted[event.pollId] = oldSelection;
       }
-      emit(currentState.copyWith(selectedPollOptions: reverted));
+      emit(latestState.copyWith(
+        selectedPollOptions: reverted,
+        allPosts: _updatePollCounts(latestState.allPosts, event.optionId, oldSelection),
+        visiblePosts: _updatePollCounts(latestState.visiblePosts, event.optionId, oldSelection),
+      ));
 
       Fluttertoast.showToast(msg: "Vote failed. Please try again.");
     }

@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/social/posts/create/data/models/create_post_request.dart';
+import 'package:limlit_new/modules/social/posts/create/domain/create_post_repository.dart';
 import 'package:limlit_new/modules/social/posts/poll/bloc/poll_create_event.dart';
 import 'package:limlit_new/modules/social/posts/poll/bloc/poll_create_state.dart';
 import 'package:limlit_new/modules/social/posts/poll/data/models/poll_create_request.dart';
@@ -8,7 +11,11 @@ import 'package:limlit_new/modules/social/posts/poll/data/models/poll_opttion_re
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PollCreateBloc extends Bloc<PollCreateEvent, PollCreateState> {
-  PollCreateBloc() : super(PollCreateState.initial()) {
+  final CreatePostRepository _repository;
+
+  PollCreateBloc({CreatePostRepository? repository})
+      : _repository = repository ?? getIt<CreatePostRepository>(),
+        super(PollCreateState.initial()) {
     on<PollQuestionChanged>((e, emit) {
       emit(state.copyWith(question: e.question));
     });
@@ -30,33 +37,54 @@ class PollCreateBloc extends Bloc<PollCreateEvent, PollCreateState> {
     });
 
     on<SubmitPoll>((e, emit) async {
-      if (state.question.isEmpty ||
-          state.options.any((o) => o.trim().isEmpty)) {
+      final question = state.question.trim();
+      if (question.isEmpty || state.options.any((o) => o.trim().isEmpty)) {
         emit(state.copyWith(error: "All fields required"));
         return;
       }
 
-      emit(state.copyWith(isSubmitting: true));
-      final prefs = await SharedPreferences.getInstance();
+      emit(state.copyWith(isSubmitting: true, error: null));
 
-      final payload = PollCreateRequest(
-        question: state.question,
-        allowMultiple: true,
-        expiresAt: DateTime.parse("2025-09-30T00:00:00Z"),
-        options: state.options.asMap().entries.map((entry) {
-          int idx = entry.key + 1; // position starts at 1
-          String text = entry.value;
-          return PollOptionRequest(optionText: text, position: idx);
-        }).toList(),
-      );
+      try {
+        final payload = PollCreateRequest(
+          question: question,
+          allowMultiple: false,
+          expiresAt: DateTime.now().toUtc().add(const Duration(days: 7)),
+          options: state.options.asMap().entries.map((entry) {
+            int idx = entry.key + 1; // position starts at 1
+            String text = entry.value.trim();
+            return PollOptionRequest(optionText: text, position: idx);
+          }).toList(),
+        );
 
-      // 🔴 Send payload.toJson() to API here
-      String pollJson = jsonEncode(payload.toJson());
+        final String pollJson = jsonEncode(payload.toJson());
+        print("Submitting poll: $pollJson");
 
-      prefs.setString('last_poll_payload', pollJson);
-      print("Submitting poll: $pollJson");
+        final request = CreatePostRequest(
+          title: question,
+          content: question,
+          hashtags: const [],
+          type: "poll",
+          audience: e.audience.toLowerCase().replaceAll(' ', '_'),
+          poll: pollJson,
+        );
 
-      emit(state.copyWith(isSubmitting: false, isSuccess: true));
+        final success = await _repository.createPost(request);
+        if (success) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('last_poll_payload');
+          emit(state.copyWith(isSubmitting: false, isSuccess: true));
+        } else {
+          emit(
+            state.copyWith(
+              isSubmitting: false,
+              error: "Failed to post poll. Please try again.",
+            ),
+          );
+        }
+      } catch (err) {
+        emit(state.copyWith(isSubmitting: false, error: err.toString()));
+      }
     });
   }
 }

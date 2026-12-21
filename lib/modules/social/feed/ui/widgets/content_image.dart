@@ -7,6 +7,15 @@ class ContentImage extends StatelessWidget {
   final PostModel post;
   const ContentImage({super.key, required this.post});
 
+  Widget _buildMediaTile(MediaModel item) {
+    return FeedMediaView(
+      url: item.url,
+      isVideo: item.mediaType == 'video',
+      thumbnailUrl: item.thumbnailUrl,
+      autoPlay: false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<MediaModel> mediaList = post.media;
@@ -22,10 +31,7 @@ class ContentImage extends StatelessWidget {
     if (validMedia.length == 1) {
       return AspectRatio(
         aspectRatio: 1.1,
-        child: FeedMediaView(
-          url: validMedia[0].url,
-          isVideo: false,
-        ),
+        child: _buildMediaTile(validMedia[0]),
       );
     }
 
@@ -35,19 +41,9 @@ class ContentImage extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: FeedMediaView(
-                url: validMedia[0].url,
-                isVideo: false,
-              ),
-            ),
+            Expanded(child: _buildMediaTile(validMedia[0])),
             const SizedBox(width: 3),
-            Expanded(
-              child: FeedMediaView(
-                url: validMedia[1].url,
-                isVideo: false,
-              ),
-            ),
+            Expanded(child: _buildMediaTile(validMedia[1])),
           ],
         ),
       );
@@ -61,30 +57,17 @@ class ContentImage extends StatelessWidget {
           children: [
             Expanded(
               flex: 3, // Left 60% width
-              child: FeedMediaView(
-                url: validMedia[0].url,
-                isVideo: false,
-              ),
+              child: _buildMediaTile(validMedia[0]),
             ),
             const SizedBox(width: 3),
             Expanded(
-              flex: 2, // Right 40% width (stacked 2 images)
+              flex: 2, // Right 40% width (stacked 2 items)
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: FeedMediaView(
-                      url: validMedia[1].url,
-                      isVideo: false,
-                    ),
-                  ),
+                  Expanded(child: _buildMediaTile(validMedia[1])),
                   const SizedBox(height: 3),
-                  Expanded(
-                    child: FeedMediaView(
-                      url: validMedia[2].url,
-                      isVideo: false,
-                    ),
-                  ),
+                  Expanded(child: _buildMediaTile(validMedia[2])),
                 ],
               ),
             ),
@@ -93,7 +76,7 @@ class ContentImage extends StatelessWidget {
       );
     }
 
-    // 4 or more images in Facebook style 60/40 collage
+    // 4 or more items in Facebook style 60/40 collage
     final remaining = validMedia.length - 3;
     return AspectRatio(
       aspectRatio: 0.95,
@@ -102,10 +85,7 @@ class ContentImage extends StatelessWidget {
         children: [
           Expanded(
             flex: 3, // Left 60% width
-            child: FeedMediaView(
-              url: validMedia[0].url,
-              isVideo: false,
-            ),
+            child: _buildMediaTile(validMedia[0]),
           ),
           const SizedBox(width: 3),
           Expanded(
@@ -113,28 +93,15 @@ class ContentImage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: FeedMediaView(
-                    url: validMedia[1].url,
-                    isVideo: false,
-                  ),
-                ),
+                Expanded(child: _buildMediaTile(validMedia[1])),
                 const SizedBox(height: 3),
-                Expanded(
-                  child: FeedMediaView(
-                    url: validMedia[2].url,
-                    isVideo: false,
-                  ),
-                ),
+                Expanded(child: _buildMediaTile(validMedia[2])),
                 const SizedBox(height: 3),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      FeedMediaView(
-                        url: validMedia[3].url,
-                        isVideo: false,
-                      ),
+                      _buildMediaTile(validMedia[3]),
                       if (remaining > 1)
                         Container(
                           color: Colors.black.withValues(alpha: 0.55),

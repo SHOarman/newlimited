@@ -379,7 +379,7 @@ class GroupDetailPage extends StatelessWidget {
                                                 child: OutlinedButton.icon(
                                                   onPressed: () async {
                                                     try {
-                                                      final groupLink = "https://limlat-inc-581100985663.us-central1.run.app/api/user/groups/${currentGroup.id}";
+                                                      final groupLink = "http://localhost:8080/api/user/groups/${currentGroup.id}";
                                                       await Clipboard.setData(ClipboardData(text: groupLink));
                                                       if (context.mounted) {
                                                         ScaffoldMessenger.of(context).showSnackBar(
