@@ -13,6 +13,7 @@ class PostReactionButton extends StatelessWidget {
   final bool showCount;
   final double iconSize;
   final bool isVertical;
+  final void Function(String reaction, bool isRemoving)? onReactionChanged;
 
   static OverlayEntry? _overlayEntry;
   static Timer? _hideTimer;
@@ -25,6 +26,7 @@ class PostReactionButton extends StatelessWidget {
     this.showCount = true,
     this.iconSize = 28,
     this.isVertical = false,
+    this.onReactionChanged,
   });
 
   void _showPopover(BuildContext context) {
@@ -197,6 +199,11 @@ class PostReactionButton extends StatelessWidget {
     final targetBackendReaction = _toBackendReaction(reaction);
     final isRemoving = currentBackendReaction.toLowerCase() == targetBackendReaction.toLowerCase();
 
+    if (onReactionChanged != null) {
+      onReactionChanged!(targetBackendReaction, isRemoving);
+      return;
+    }
+
     context.read<FeedBloc>().add(
       PostReactionToggled(
         postId: post.id,
@@ -208,6 +215,15 @@ class PostReactionButton extends StatelessWidget {
 
   void _onTap(BuildContext context) {
     final currentBackendReaction = post.userReaction;
+    if (onReactionChanged != null) {
+      if (currentBackendReaction.isNotEmpty) {
+        onReactionChanged!(currentBackendReaction, true);
+      } else {
+        onReactionChanged!('love', false);
+      }
+      return;
+    }
+
     if (currentBackendReaction.isNotEmpty) {
       context.read<FeedBloc>().add(
         PostReactionToggled(

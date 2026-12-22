@@ -10,7 +10,10 @@ class FetchGroupDetailsEvent extends GroupEvent {
   FetchGroupDetailsEvent(this.groupId);
 }
 
-class FetchGroupsListEvent extends GroupEvent {}
+class FetchGroupsListEvent extends GroupEvent {
+  final String? search;
+  FetchGroupsListEvent({this.search});
+}
 
 class UpdateGroupEvent extends GroupEvent {
   final String groupId;

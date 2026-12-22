@@ -31,7 +31,8 @@ class GroupDetailsError extends GroupState {
 class GroupsListLoading extends GroupState {}
 class GroupsListLoaded extends GroupState {
   final List<GroupModel> groups;
-  GroupsListLoaded(this.groups);
+  final List<GroupModel> discoverGroups;
+  GroupsListLoaded(this.groups, {this.discoverGroups = const []});
 }
 class GroupsListError extends GroupState {
   final String error;

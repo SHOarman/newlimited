@@ -1,4 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:limlit_new/modules/social/groups/controllers/group_detail_controller.dart';
+import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 
 class AuthLocalDataSource {
   final FlutterSecureStorage storage;
@@ -71,6 +74,11 @@ class AuthLocalDataSource {
   }
 
   Future<void> saveUserId(String userId) async {
+    if (cachedUserId != null && cachedUserId != userId) {
+      ProfileBloc.clearCache();
+      GroupDetailController.cachedCurrentUser = null;
+      GroupModel.knownMemberCounts.clear();
+    }
     cachedUserId = userId;
     await storage.write(key: _userIdKey, value: userId);
   }
@@ -161,6 +169,9 @@ class AuthLocalDataSource {
     cachedIsAdmin = null;
     cachedUserId = null;
     cachedUsername = null;
+    ProfileBloc.clearCache();
+    GroupDetailController.cachedCurrentUser = null;
+    GroupModel.knownMemberCounts.clear();
     await storage.deleteAll();
   }
 }

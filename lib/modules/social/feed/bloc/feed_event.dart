@@ -147,3 +147,27 @@ class SharePostInternalEvent extends FeedEvent {
   final String visibility;
   SharePostInternalEvent(this.postId, this.caption, this.visibility);
 }
+
+class SyncGroupMembershipInFeed extends FeedEvent {
+  final String groupId;
+  final bool isMember;
+  SyncGroupMembershipInFeed(this.groupId, {required this.isMember});
+}
+
+class SyncPostStatsInFeed extends FeedEvent {
+  final String postId;
+  final String? userReaction;
+  final int? totalLikeCount;
+  final Map<String, int>? reactions;
+  final int? totalCommentCount;
+  final int? totalShareCount;
+
+  SyncPostStatsInFeed(
+    this.postId, {
+    this.userReaction,
+    this.totalLikeCount,
+    this.reactions,
+    this.totalCommentCount,
+    this.totalShareCount,
+  });
+}

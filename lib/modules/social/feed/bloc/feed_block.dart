@@ -17,6 +17,8 @@ import 'package:limlit_new/modules/social/connections/follower/data/model/follow
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 
 class FeedBloc extends Bloc<FeedEvent, FeedState> {
+  static FeedBloc? activeInstance;
+
   final FeedRepository repository;
   DateTime? _lastFetchedAt;
   bool _isFetching = false;
@@ -24,6 +26,41 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
   static const Duration _cacheTtl = Duration(minutes: 2);
 
   FeedBloc(this.repository) : super(FeedInitial()) {
+    activeInstance = this;
+    on<SyncGroupMembershipInFeed>((event, emit) {
+      if (state is! FeedLoaded) return;
+      final currentState = state as FeedLoaded;
+      emit(_mapPostsInState(currentState, (p) {
+        if (p.group != null && p.group!.id == event.groupId) {
+          final isOwner = p.group!.isOwner;
+          final effectiveMember = isOwner || event.isMember;
+          return p.copyWith(
+            group: p.group!.copyWith(
+              isMember: effectiveMember,
+              canJoin: !effectiveMember,
+              canLeave: !isOwner && effectiveMember,
+            ),
+          );
+        }
+        return p;
+      }));
+    });
+    on<SyncPostStatsInFeed>((event, emit) {
+      if (state is! FeedLoaded) return;
+      final currentState = state as FeedLoaded;
+      emit(_mapPostsInState(currentState, (p) {
+        if (p.id == event.postId) {
+          return p.copyWith(
+            userReaction: event.userReaction ?? p.userReaction,
+            totalLikeCount: event.totalLikeCount ?? p.totalLikeCount,
+            reactions: event.reactions ?? p.reactions,
+            totalCommentCount: event.totalCommentCount ?? p.totalCommentCount,
+            totalShareCount: event.totalShareCount ?? p.totalShareCount,
+          );
+        }
+        return p;
+      }));
+    });
     on<FeedRequested>(_onFeedRequested);
     on<FeedTabRequested>(_onFeedTabRequested);
     on<LoadMoreTabFeedRequested>(_onLoadMoreTabFeedRequested);

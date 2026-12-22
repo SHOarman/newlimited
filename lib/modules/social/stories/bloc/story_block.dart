@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:limlit_new/core/utils/image_utils.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_event.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_state.dart';
@@ -50,7 +51,11 @@ class StoryBloc extends Bloc<StoryEvent, StoryState> {
       try {
         final List<XFile> images = await _picker.pickMultiImage();
         if (images.isNotEmpty) {
-          final List<File> files = images.map((img) => File(img.path)).toList();
+          final List<File> files = [];
+          for (final img in images) {
+            final safePath = await ensureJpegPath(img.path);
+            files.add(File(safePath));
+          }
           emit(
             state.copyWith(
               selectedImage: files.first,
@@ -70,7 +75,8 @@ class StoryBloc extends Bloc<StoryEvent, StoryState> {
         imageQuality: 85,
       );
       if (file != null) {
-        final File capturedFile = File(file.path);
+        final safePath = await ensureJpegPath(file.path);
+        final File capturedFile = File(safePath);
         emit(
           state.copyWith(
             selectedImage: capturedFile,

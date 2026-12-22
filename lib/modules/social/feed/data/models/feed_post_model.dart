@@ -1,11 +1,106 @@
 import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
 
+class PostGroupInfo {
+  final String id;
+  final String name;
+  final String coverUrl;
+  final String privacyLevel;
+  final int membersCount;
+  final bool allowPostApproval;
+  final bool isOwner;
+  final bool isMember;
+  final String myRole;
+  final String myStatus;
+  final bool canJoin;
+  final bool canLeave;
+
+  const PostGroupInfo({
+    this.id = '',
+    this.name = '',
+    this.coverUrl = '',
+    this.privacyLevel = 'PUBLIC',
+    this.membersCount = 1,
+    this.allowPostApproval = false,
+    this.isOwner = false,
+    this.isMember = false,
+    this.myRole = '',
+    this.myStatus = '',
+    this.canJoin = false,
+    this.canLeave = false,
+  });
+
+  bool get isModerator =>
+      isOwner ||
+      myRole.toLowerCase() == 'owner' ||
+      myRole.toLowerCase() == 'admin' ||
+      myRole.toLowerCase() == 'moderator';
+
+  PostGroupInfo copyWith({
+    String? id,
+    String? name,
+    String? coverUrl,
+    String? privacyLevel,
+    int? membersCount,
+    bool? allowPostApproval,
+    bool? isOwner,
+    bool? isMember,
+    String? myRole,
+    String? myStatus,
+    bool? canJoin,
+    bool? canLeave,
+  }) {
+    return PostGroupInfo(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      coverUrl: coverUrl ?? this.coverUrl,
+      privacyLevel: privacyLevel ?? this.privacyLevel,
+      membersCount: membersCount ?? this.membersCount,
+      allowPostApproval: allowPostApproval ?? this.allowPostApproval,
+      isOwner: isOwner ?? this.isOwner,
+      isMember: isMember ?? this.isMember,
+      myRole: myRole ?? this.myRole,
+      myStatus: myStatus ?? this.myStatus,
+      canJoin: canJoin ?? this.canJoin,
+      canLeave: canLeave ?? this.canLeave,
+    );
+  }
+
+  factory PostGroupInfo.fromJson(Map<String, dynamic> json) {
+    final role = (json['my_role'] ?? '').toString();
+    final owner = json['is_owner'] == true || role.toLowerCase() == 'owner';
+    final member = json['is_member'] == true || owner;
+    return PostGroupInfo(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      coverUrl: (json['cover_url'] ?? json['cover_photo'] ?? '').toString(),
+      privacyLevel: (json['privacy_level'] ?? 'PUBLIC').toString(),
+      membersCount: (json['members_count'] is num)
+          ? (json['members_count'] as num).toInt()
+          : ((json['total_member_count'] is num)
+              ? (json['total_member_count'] as num).toInt()
+              : 1),
+      allowPostApproval: json['allow_post_approval'] == true,
+      isOwner: owner,
+      isMember: member,
+      myRole: role,
+      myStatus: (json['my_status'] ?? '').toString(),
+      canJoin: !member && (json['can_join'] == true),
+      canLeave: !owner && (json['can_leave'] == true),
+    );
+  }
+}
+
 class PostModel {
   final String id;
   final String userId;
   final String type; // video, text_post, image, etc.
   final String caption;
   final String audienceType;
+  final String groupId;
+  final PostGroupInfo? group;
+  final bool isPinned;
+  final String approvalStatus; // 'approved' | 'pending' | 'rejected'
+  final String rejectionReason;
   final int totalLikeCount;
   final Map<String, int> reactions;
   final int totalCommentCount;
@@ -27,6 +122,11 @@ class PostModel {
     this.type = '',
     this.caption = '',
     this.audienceType = 'public',
+    this.groupId = '',
+    this.group,
+    this.isPinned = false,
+    this.approvalStatus = 'approved',
+    this.rejectionReason = '',
     this.totalLikeCount = 0,
     this.reactions = const {
       'love': 0,
@@ -57,6 +157,11 @@ class PostModel {
     String? type,
     String? caption,
     String? audienceType,
+    String? groupId,
+    PostGroupInfo? group,
+    bool? isPinned,
+    String? approvalStatus,
+    String? rejectionReason,
     int? totalLikeCount,
     Map<String, int>? reactions,
     int? totalCommentCount,
@@ -78,6 +183,11 @@ class PostModel {
       type: type ?? this.type,
       caption: caption ?? this.caption,
       audienceType: audienceType ?? this.audienceType,
+      groupId: groupId ?? this.groupId,
+      group: group ?? this.group,
+      isPinned: isPinned ?? this.isPinned,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
       totalLikeCount: totalLikeCount ?? this.totalLikeCount,
       reactions: reactions ?? this.reactions,
       totalCommentCount: totalCommentCount ?? this.totalCommentCount,
@@ -200,14 +310,27 @@ class PostModel {
             lowerUrl.endsWith('.webm') ||
             lowerUrl.endsWith('.mkv'));
 
+    final PostGroupInfo? parsedGroup = (json['group'] is Map<String, dynamic>)
+        ? PostGroupInfo.fromJson(json['group'] as Map<String, dynamic>)
+        : null;
+    final String parsedGroupId =
+        (json['group_id'] ?? parsedGroup?.id ?? '').toString();
+
     return PostModel(
       id: postId,
-      userId: json['user']?['id']?.toString() ?? '',
+      userId: json['user']?['id']?.toString() ?? json['user_id']?.toString() ?? '',
       type: isMultiOrMixed
           ? (postType.isNotEmpty ? postType : 'mixed')
           : (hasVideo ? 'video' : postType),
       caption: caption,
-      audienceType: json['audience_type']?.toString() ?? 'public',
+      audienceType: parsedGroupId.isNotEmpty
+          ? 'group'
+          : (json['audience_type']?.toString() ?? 'public'),
+      groupId: parsedGroupId,
+      group: parsedGroup,
+      isPinned: json['is_pinned'] == true,
+      approvalStatus: (json['approval_status'] ?? 'approved').toString(),
+      rejectionReason: (json['rejection_reason'] ?? '').toString(),
 
       // Stats from nested objects
       totalLikeCount: totalReactions > 0

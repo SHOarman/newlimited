@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:limlit_new/core/utils/image_utils.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
@@ -44,13 +45,21 @@ class EditProfilePage extends StatelessWidget {
     );
     if (image != null) {
       if (isProfile) {
-        _profileImageNotifier.value = kIsWeb ? image : File(image.path);
+        if (kIsWeb) {
+          _profileImageNotifier.value = image;
+        } else {
+          final safePath = await ensureJpegPath(image.path, maxDimension: 800, quality: 80);
+          _profileImageNotifier.value = File(safePath);
+        }
       } else {
+        final safePath = kIsWeb
+            ? image.path
+            : await ensureJpegPath(image.path, maxDimension: 1280, quality: 82);
         if (context.mounted) {
           final croppedFile = await Navigator.push<dynamic>(
             context,
             MaterialPageRoute(
-              builder: (_) => CoverFitEditor(imagePath: image.path),
+              builder: (_) => CoverFitEditor(imagePath: safePath),
             ),
           );
           if (croppedFile != null) {

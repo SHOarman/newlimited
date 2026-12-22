@@ -38,28 +38,28 @@ class GroupRepositoryImpl implements GroupRepository {
   }
 
   @override
-  Future<List<GroupModel>> getGroups() async {
+  Future<List<GroupModel>> getGroups({
+    String? tab,
+    int page = 1,
+    int limit = 20,
+    String? search,
+    bool excludeJoined = false,
+  }) async {
     final token = await _getToken();
-    final response = await remoteDataSource.getGroups(token);
-    final List<dynamic> list = response['data'] ?? response;
-    final groups = list.map((json) => GroupModel.fromJson(json)).toList();
-
-    try {
-      await Future.wait(groups.map((group) async {
-        try {
-          final membersResp = await remoteDataSource.getGroupMembers(token, group.id);
-          final List<dynamic>? membersList = membersResp['data'] is List ? membersResp['data'] : null;
-          if (membersList != null) {
-            GroupModel.updateKnownMemberCount(group.id, membersList.length);
-          }
-        } catch (_) {}
-      }));
-    } catch (_) {}
-
-    return groups.map((g) {
-      final actualCount = GroupModel.getKnownMemberCount(g.id, g.membersCount);
-      return g.copyWith(membersCount: actualCount);
-    }).toList();
+    final response = await remoteDataSource.getGroups(
+      token,
+      tab: tab,
+      page: page,
+      limit: limit,
+      search: search,
+      excludeJoined: excludeJoined,
+    );
+    final dynamic rawData = response is Map ? response['data'] : response;
+    if (rawData is! List) return const [];
+    return rawData
+        .whereType<Map<String, dynamic>>()
+        .map((json) => GroupModel.fromJson(json))
+        .toList();
   }
 
   @override

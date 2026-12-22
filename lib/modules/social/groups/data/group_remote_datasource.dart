@@ -19,8 +19,22 @@ class GroupRemoteDataSource {
     return apiClient.getGroupById(accessToken, groupId);
   }
 
-  Future<dynamic> getGroups(String accessToken) async {
-    return apiClient.getGroups(accessToken);
+  Future<dynamic> getGroups(
+    String accessToken, {
+    String? tab,
+    int page = 1,
+    int limit = 20,
+    String? search,
+    bool excludeJoined = false,
+  }) async {
+    return apiClient.getGroups(
+      accessToken,
+      tab: tab,
+      page: page,
+      limit: limit,
+      search: search,
+      excludeJoined: excludeJoined,
+    );
   }
 
   Future<dynamic> updateGroup(

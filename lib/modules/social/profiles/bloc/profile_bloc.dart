@@ -116,29 +116,53 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
   }
 
   static final Map<String, ({ProfileLoaded state, DateTime fetchedAt})> _cache = {};
+  static String? _cacheOwnerId;
   static const Duration _cacheTtl = Duration(minutes: 2);
+
+  static bool _isFetchingMe = false;
 
   static void clearCache([String? key]) {
     if (key != null) {
       _cache.remove(key);
     } else {
       _cache.clear();
+      _cacheOwnerId = null;
+      _isFetchingMe = false;
     }
   }
 
-  void _onFetchProfileData(
+  static void _ensureCacheOwner(String viewerId) {
+    if (_cacheOwnerId != null && _cacheOwnerId != viewerId) {
+      _cache.clear();
+      _isFetchingMe = false;
+    }
+    _cacheOwnerId = viewerId;
+  }
+
+  Future<void> _onFetchProfileData(
     FetchProfileData event,
     Emitter<ProfileState> emit,
   ) async {
-    final cached = _cache['me'];
+    final viewerId = getIt<AuthLocalDataSource>().getUserIdSync() ?? '';
+    _ensureCacheOwner(viewerId);
+
+    final meKey = 'me_$viewerId';
+    final cached = viewerId.isNotEmpty ? _cache[meKey] : null;
     if (!event.forceRefresh &&
         cached != null &&
+        cached.state.user.id == viewerId &&
         DateTime.now().difference(cached.fetchedAt) < _cacheTtl) {
       print('⚡ Using cached own profile (skipping redundant reload)');
       emit(cached.state);
       return;
     }
 
+    if (_isFetchingMe && !event.forceRefresh) {
+      print('⚡ Own profile fetch already in progress (skipping duplicate request)');
+      return;
+    }
+
+    _isFetchingMe = true;
     emit(ProfileLoading());
     try {
       // 1. Fetch the Profile first to get the ID with 15-second timeout guard
@@ -164,7 +188,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         "Fetched: ${userStories?.length ?? 0} stories, ${userPosts?.length ?? 0} posts, ${highlights?.length ?? 0} highlights",
       );
 
-      // 3. Emit the final Loaded state and cache it
+      // 3. Emit the final Loaded state and cache it scoped to this user
       final loadedState = ProfileLoaded(
         user: profile,
         userStories: userStories,
@@ -172,12 +196,16 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         friends: friends,
         highlights: highlights,
       );
-      _cache['me'] = (state: loadedState, fetchedAt: DateTime.now());
-      _cache[profile.id] = (state: loadedState, fetchedAt: DateTime.now());
+      final activeOwner = viewerId.isNotEmpty ? viewerId : profile.id;
+      _cacheOwnerId = activeOwner;
+      _cache['me_$activeOwner'] = (state: loadedState, fetchedAt: DateTime.now());
+      _cache['${activeOwner}_${profile.id}'] = (state: loadedState, fetchedAt: DateTime.now());
       emit(loadedState);
     } catch (e) {
       print("Profile Load Error: $e");
       emit(ProfileError(e.toString()));
+    } finally {
+      _isFetchingMe = false;
     }
   }
 
@@ -185,9 +213,14 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     FetchProfileDataById event,
     Emitter<ProfileState> emit,
   ) async {
-    final cached = _cache[event.id];
+    final viewerId = getIt<AuthLocalDataSource>().getUserIdSync() ?? '';
+    _ensureCacheOwner(viewerId);
+
+    final targetKey = '${viewerId}_${event.id}';
+    final cached = _cache[targetKey];
     if (!event.forceRefresh &&
         cached != null &&
+        cached.state.user.id == event.id &&
         DateTime.now().difference(cached.fetchedAt) < _cacheTtl) {
       print('⚡ Using cached profile for ${event.id} (skipping redundant reload)');
       emit(cached.state);
@@ -244,7 +277,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         friends: friends,
         highlights: highlights,
       );
-      _cache[event.id] = (state: loadedState, fetchedAt: DateTime.now());
+      _cache[targetKey] = (state: loadedState, fetchedAt: DateTime.now());
       emit(loadedState);
     } catch (e) {
       print("Error fetching profile by ID: $e");

@@ -17,6 +17,7 @@ class EditGroupPage extends StatelessWidget {
   late final TextEditingController _locationController;
 
   late final ValueNotifier<String> _privacyLevelNotifier;
+  late final ValueNotifier<bool> _allowPostApprovalNotifier;
   late final ValueNotifier<String> _categoryNotifier;
   final ValueNotifier<XFile?> _coverImageNotifier = ValueNotifier<XFile?>(null);
 
@@ -39,6 +40,7 @@ class EditGroupPage extends StatelessWidget {
     final groupPrivacy = group.privacyLevel.toUpperCase();
     final initialPrivacy = (groupPrivacy == 'PRIVATE' || groupPrivacy == 'PUBLIC') ? groupPrivacy : 'PUBLIC';
     _privacyLevelNotifier = ValueNotifier<String>(initialPrivacy);
+    _allowPostApprovalNotifier = ValueNotifier<bool>(group.allowPostApproval);
 
     final groupCategory = group.category;
     final initialCategory = _categories.firstWhere(
@@ -69,7 +71,7 @@ class EditGroupPage extends StatelessWidget {
         "location": _locationController.text.trim(),
         "tags": [category.toLowerCase()],
         "rules": _rulesController.text.trim(),
-        "allow_post_approval": false,
+        "allow_post_approval": _allowPostApprovalNotifier.value,
         "invite_only": privacyLevel == 'PRIVATE',
       };
 
@@ -219,6 +221,7 @@ class EditGroupPage extends StatelessWidget {
                               child: DropdownButton<String>(
                                 value: privacyLevel,
                                 isExpanded: true,
+                                itemHeight: 60,
                                 onChanged: (val) {
                                   if (val != null) _privacyLevelNotifier.value = val;
                                 },
@@ -228,9 +231,15 @@ class EditGroupPage extends StatelessWidget {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text("Public", style: TextStyle(fontWeight: FontWeight.bold)),
-                                        Text("Anyone can see who's in the group and what they post", style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                        Text(
+                                          "Anyone can see who's in the group and what they post",
+                                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -239,9 +248,15 @@ class EditGroupPage extends StatelessWidget {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text("Private", style: TextStyle(fontWeight: FontWeight.bold)),
-                                        Text("Only members can see who's in the group and what they post", style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                        Text(
+                                          "Only members can see who's in the group and what they post",
+                                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -372,7 +387,48 @@ class EditGroupPage extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 40),
+                      const SizedBox(height: 20),
+
+                      // Post Approval Toggle
+                      _buildSectionTitle("Post Approval", Icons.verified_user_outlined),
+                      const SizedBox(height: 8),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _allowPostApprovalNotifier,
+                        builder: (context, allowPostApproval, _) {
+                          return Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.grey[300]!),
+                            ),
+                            child: SwitchListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 4,
+                              ),
+                              activeColor: primaryColor,
+                              title: const Text(
+                                "Require Post Approval",
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              subtitle: Text(
+                                "Admins must approve member posts before they appear in the group",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                              value: allowPostApproval,
+                              onChanged: (val) =>
+                                  _allowPostApprovalNotifier.value = val,
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 32),
 
                       // Submit button
                       SizedBox(

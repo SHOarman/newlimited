@@ -15,6 +15,13 @@ class GroupModel {
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final int membersCount;
+  final bool isOwner;
+  final bool isMember;
+  final String myRole;
+  final bool canJoin;
+  final bool canLeave;
+
+  bool get isUserOwner => isOwner || myRole.toLowerCase() == 'owner';
 
   GroupModel({
     this.id = '',
@@ -33,9 +40,27 @@ class GroupModel {
     this.createdAt,
     this.updatedAt,
     this.membersCount = 1,
+    this.isOwner = false,
+    this.isMember = false,
+    this.myRole = '',
+    this.canJoin = true,
+    this.canLeave = false,
   });
 
   factory GroupModel.fromJson(Map<String, dynamic> json) {
+    final String parsedRole = (json['my_role'] ?? json['myRole'] ?? '').toString();
+    final bool parsedIsOwner =
+        (json['is_owner'] ?? json['isOwner']) == true ||
+        parsedRole.toLowerCase() == 'owner';
+    final bool parsedIsMember =
+        (json['is_member'] ?? json['isMember']) == true || parsedIsOwner;
+    final dynamic rawCanJoin = json['can_join'] ?? json['canJoin'];
+    final dynamic rawCanLeave = json['can_leave'] ?? json['canLeave'];
+    final bool parsedCanJoin =
+        rawCanJoin is bool ? rawCanJoin : (!parsedIsOwner && !parsedIsMember);
+    final bool parsedCanLeave =
+        rawCanLeave is bool ? rawCanLeave : (!parsedIsOwner && parsedIsMember);
+
     return GroupModel(
       id: json['id']?.toString() ?? '',
       ownerId: json['owner_id']?.toString() ?? json['ownerId']?.toString() ?? '',
@@ -48,6 +73,7 @@ class GroupModel {
           json['coverPhotoUrl']?.toString() ??
           json['cover_photo']?.toString() ??
           json['coverPhoto']?.toString() ??
+          json['cover_url']?.toString() ??
           '',
       avatarUrl: json['avatar_url']?.toString() ??
           json['avatarUrl']?.toString() ??
@@ -64,6 +90,11 @@ class GroupModel {
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
       membersCount: _parseMembersCount(json),
+      isOwner: parsedIsOwner,
+      isMember: parsedIsMember,
+      myRole: parsedRole,
+      canJoin: parsedCanJoin,
+      canLeave: parsedCanLeave,
     );
   }
 
@@ -128,6 +159,11 @@ class GroupModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     int? membersCount,
+    bool? isOwner,
+    bool? isMember,
+    String? myRole,
+    bool? canJoin,
+    bool? canLeave,
   }) {
     return GroupModel(
       id: id ?? this.id,
@@ -146,6 +182,11 @@ class GroupModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       membersCount: membersCount ?? this.membersCount,
+      isOwner: isOwner ?? this.isOwner,
+      isMember: isMember ?? this.isMember,
+      myRole: myRole ?? this.myRole,
+      canJoin: canJoin ?? this.canJoin,
+      canLeave: canLeave ?? this.canLeave,
     );
   }
 
@@ -167,6 +208,11 @@ class GroupModel {
       'created_at': createdAt?.toIso8601String(),
       'updated_at': updatedAt?.toIso8601String(),
       'members_count': membersCount,
+      'is_owner': isOwner,
+      'is_member': isMember,
+      'my_role': myRole,
+      'can_join': canJoin,
+      'can_leave': canLeave,
     };
   }
 }

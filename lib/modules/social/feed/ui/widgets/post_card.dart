@@ -4,8 +4,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/core/utils/base_bloc.dart';
 import 'package:limlit_new/core/utils/deferred_widget.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart' deferred as comments;
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
@@ -13,6 +15,9 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
+import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
+import 'package:limlit_new/modules/social/groups/ui/group_detail_page.dart';
 import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
@@ -72,6 +77,15 @@ class PostCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (post.group != null && post.group!.id.isNotEmpty)
+              _GroupFeedPostHeader(
+                post: post,
+                user: user,
+                groupInfo: post.group!,
+                primaryColor: primaryColor,
+                onMoreTap: () => _showPostOptions(context, post, state),
+              )
+            else
             ListTile(
               onTap: () {
                 FeedMediaView.pauseAll();
@@ -277,15 +291,16 @@ class PostCard extends StatelessWidget {
                       textColor: Colors.black,
                       onTap: () {},
                     ),
-                    _buildActionItem(
-                      imagePath: 'assets/icons/newshear.png',
-                      count: post.totalShareCount.toString(),
-                      textColor: Colors.black,
-                      onTap: () {
-                        context.read<FeedBloc>().add(FetchFriendsData());
-                        _showShareSheet(context, post.id);
-                      },
-                    ),
+                    if (post.group?.privacyLevel.toUpperCase() != 'PRIVATE')
+                      _buildActionItem(
+                        imagePath: 'assets/icons/newshear.png',
+                        count: post.totalShareCount.toString(),
+                        textColor: Colors.black,
+                        onTap: () {
+                          context.read<FeedBloc>().add(FetchFriendsData());
+                          _showShareSheet(context, post.id);
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -668,47 +683,190 @@ class PostCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ListTile(
-              onTap: () {
-                if (innerPost.user != null) {
-                  FeedMediaView.pauseAll();
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
-                  );
-                }
-              },
-              leading: CircleAvatar(
-                backgroundColor: Colors.grey[200],
-                backgroundImage: innerPost.user?.profilePicture.isNotEmpty == true
-                    ? CachedNetworkImageProvider(innerPost.user!.profilePicture, maxWidth: 160)
-                    : null,
-                child: (innerPost.user?.profilePicture.isEmpty ?? true)
-                    ? const Icon(Icons.person, color: Colors.grey)
-                    : null,
-              ),
-              title: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      innerPost.user?.fullName ?? '',
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+            if (innerPost.group != null && innerPost.group!.name.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                child: Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () {
+                        FeedMediaView.pauseAll();
+                        final g = innerPost.group!;
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => BlocProvider<GroupBloc>(
+                              create: (_) => getIt<GroupBloc>(),
+                              child: GroupDetailPage(
+                                group: GroupModel(
+                                  id: g.id,
+                                  name: g.name,
+                                  coverPhotoUrl: g.coverUrl,
+                                  privacyLevel: g.privacyLevel,
+                                  membersCount: g.membersCount,
+                                  allowPostApproval: g.allowPostApproval,
+                                  isOwner: g.isOwner,
+                                  isMember: g.isMember,
+                                  myRole: g.myRole,
+                                  canJoin: g.canJoin,
+                                  canLeave: g.canLeave,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: Colors.grey[200],
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: innerPost.group!.coverUrl.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: innerPost.group!.coverUrl,
+                                      memCacheWidth: 120,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, __, ___) => const Icon(Icons.groups, color: Colors.grey, size: 18),
+                                    )
+                                  : const Icon(Icons.groups, color: Colors.grey, size: 18),
+                            ),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 1.5),
+                                  color: Colors.grey[300],
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: innerPost.user?.profilePicture.isNotEmpty == true
+                                    ? CachedNetworkImage(
+                                        imageUrl: innerPost.user!.profilePicture,
+                                        memCacheWidth: 80,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : const Icon(Icons.person, size: 11, color: Colors.white),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  if (innerPost.user?.isVerified == true) ...[
-                    const SizedBox(width: 4),
-                    const Icon(Icons.verified, color: Colors.blue, size: 14),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            onTap: () {
+                              FeedMediaView.pauseAll();
+                              final g = innerPost.group!;
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => BlocProvider<GroupBloc>(
+                                    create: (_) => getIt<GroupBloc>(),
+                                    child: GroupDetailPage(
+                                      group: GroupModel(
+                                        id: g.id,
+                                        name: g.name,
+                                        coverPhotoUrl: g.coverUrl,
+                                        privacyLevel: g.privacyLevel,
+                                        membersCount: g.membersCount,
+                                        allowPostApproval: g.allowPostApproval,
+                                        isOwner: g.isOwner,
+                                        isMember: g.isMember,
+                                        myRole: g.myRole,
+                                        canJoin: g.canJoin,
+                                        canLeave: g.canLeave,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Text(
+                              innerPost.group!.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () {
+                              if (innerPost.user != null) {
+                                FeedMediaView.pauseAll();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
+                                );
+                              }
+                            },
+                            child: Text(
+                              '${innerPost.user?.fullName ?? ''}'
+                              '${innerPost.createdAt != null ? ' • ${DateFormat('MMM dd, yyyy, hh:mm a').format(innerPost.createdAt!.toLocal())}' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: Colors.grey[600], fontSize: 11),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
-                ],
+                ),
+              )
+            else
+              ListTile(
+                onTap: () {
+                  if (innerPost.user != null) {
+                    FeedMediaView.pauseAll();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
+                    );
+                  }
+                },
+                leading: CircleAvatar(
+                  backgroundColor: Colors.grey[200],
+                  backgroundImage: innerPost.user?.profilePicture.isNotEmpty == true
+                      ? CachedNetworkImageProvider(innerPost.user!.profilePicture, maxWidth: 160)
+                      : null,
+                  child: (innerPost.user?.profilePicture.isEmpty ?? true)
+                      ? const Icon(Icons.person, color: Colors.grey)
+                      : null,
+                ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        innerPost.user?.fullName ?? '',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                      ),
+                    ),
+                    if (innerPost.user?.isVerified == true) ...[
+                      const SizedBox(width: 4),
+                      const Icon(Icons.verified, color: Colors.blue, size: 14),
+                    ],
+                  ],
+                ),
+                subtitle: Text(
+                  innerPost.createdAt != null
+                      ? DateFormat('MMM dd, yyyy, hh:mm a').format(innerPost.createdAt!.toLocal())
+                      : '',
+                  style: TextStyle(color: Colors.grey[600], fontSize: 10),
+                ),
               ),
-              subtitle: Text(
-                innerPost.createdAt != null
-                    ? DateFormat('MMM dd, yyyy, hh:mm a').format(innerPost.createdAt!.toLocal())
-                    : '',
-                style: TextStyle(color: Colors.grey[600], fontSize: 10),
-              ),
-            ),
             if (innerPost.caption.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
@@ -937,6 +1095,273 @@ class PostCard extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _GroupFeedPostHeader extends StatefulWidget {
+  final PostModel post;
+  final UserModel user;
+  final PostGroupInfo groupInfo;
+  final Color primaryColor;
+  final VoidCallback onMoreTap;
+
+  const _GroupFeedPostHeader({
+    required this.post,
+    required this.user,
+    required this.groupInfo,
+    required this.primaryColor,
+    required this.onMoreTap,
+  });
+
+  @override
+  State<_GroupFeedPostHeader> createState() => _GroupFeedPostHeaderState();
+}
+
+class _GroupFeedPostHeaderState extends State<_GroupFeedPostHeader> {
+  late bool _canJoin;
+  bool _isJoining = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _canJoin = !widget.groupInfo.isMember && widget.groupInfo.canJoin;
+  }
+
+  @override
+  void didUpdateWidget(covariant _GroupFeedPostHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.groupInfo.id != widget.groupInfo.id ||
+        oldWidget.groupInfo.canJoin != widget.groupInfo.canJoin ||
+        oldWidget.groupInfo.isMember != widget.groupInfo.isMember) {
+      _canJoin = !widget.groupInfo.isMember && widget.groupInfo.canJoin;
+    }
+  }
+
+  Future<void> _handleJoin() async {
+    if (_isJoining || !_canJoin) return;
+    setState(() => _isJoining = true);
+    try {
+      final token = await getIt<AuthLocalDataSource>().getToken();
+      if (token != null) {
+        await getIt<ApiClient>().joinGroup(token, widget.groupInfo.id);
+        FeedBloc.activeInstance?.add(
+          SyncGroupMembershipInFeed(widget.groupInfo.id, isMember: true),
+        );
+        if (mounted) {
+          setState(() {
+            _canJoin = false;
+            _isJoining = false;
+          });
+          Fluttertoast.showToast(msg: "Joined ${widget.groupInfo.name}!");
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isJoining = false);
+        Fluttertoast.showToast(msg: "Failed to join group");
+      }
+    }
+  }
+
+  void _openGroup() {
+    FeedMediaView.pauseAll();
+    final g = widget.groupInfo;
+    final groupModel = GroupModel(
+      id: g.id,
+      name: g.name,
+      coverPhotoUrl: g.coverUrl,
+      privacyLevel: g.privacyLevel,
+      membersCount: g.membersCount,
+      allowPostApproval: g.allowPostApproval,
+      isOwner: g.isOwner,
+      isMember: g.isMember || !_canJoin,
+      myRole: g.myRole,
+      canJoin: _canJoin,
+      canLeave: g.canLeave,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => BlocProvider<GroupBloc>(
+          create: (_) => getIt<GroupBloc>(),
+          child: GroupDetailPage(group: groupModel),
+        ),
+      ),
+    );
+  }
+
+  void _openAuthorProfile() {
+    FeedMediaView.pauseAll();
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ProfilePage(userId: widget.user.id)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = widget.groupInfo;
+    final u = widget.user;
+    final timeStr = widget.post.createdAt != null
+        ? DateFormat('MMM dd, yyyy, hh:mm a').format(widget.post.createdAt!.toLocal())
+        : '';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 4, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Stacked Facebook-style Group Cover + Author Avatar
+          GestureDetector(
+            onTap: _openGroup,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: g.coverUrl.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: g.coverUrl,
+                            memCacheWidth: 160,
+                            fadeInDuration: Duration.zero,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) =>
+                                const Icon(Icons.groups, color: Colors.white, size: 22),
+                          )
+                        : const Icon(Icons.groups, color: Colors.white, size: 22),
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: GestureDetector(
+                      onTap: _openAuthorProfile,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.grey[400],
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: u.profilePicture.isNotEmpty
+                            ? CachedNetworkImage(
+                                imageUrl: u.profilePicture,
+                                memCacheWidth: 80,
+                                fadeInDuration: Duration.zero,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    const Icon(Icons.person, color: Colors.white, size: 12),
+                              )
+                            : const Icon(Icons.person, color: Colors.white, size: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // Group Name (top) + Author Name & time (bottom)
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: _openGroup,
+                        child: Text(
+                          g.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_canJoin) ...[
+                      const SizedBox(width: 6),
+                      const Text('•', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: _handleJoin,
+                        child: _isJoining
+                            ? SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: widget.primaryColor,
+                                ),
+                              )
+                            : Text(
+                                'Join',
+                                style: TextStyle(
+                                  color: widget.primaryColor,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                GestureDetector(
+                  onTap: _openAuthorProfile,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          u.fullName.isNotEmpty ? u.fullName : u.username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.grey[700],
+                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      if (u.isVerified) ...[
+                        const SizedBox(width: 3),
+                        const Icon(Icons.verified, color: Colors.blue, size: 13),
+                      ],
+                      if (timeStr.isNotEmpty) ...[
+                        Text(
+                          ' • $timeStr',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.grey[500], fontSize: 10.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          IconButton(
+            icon: const Icon(Icons.more_vert, color: Colors.black87),
+            onPressed: widget.onMoreTap,
+          ),
+        ],
+      ),
     );
   }
 }

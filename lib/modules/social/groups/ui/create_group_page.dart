@@ -10,9 +10,12 @@ class CreateGroupPage extends StatelessWidget {
   final _descriptionController = TextEditingController();
   final _rulesController = TextEditingController();
   final _locationController = TextEditingController();
+  final _customCategoryController = TextEditingController();
 
   final ValueNotifier<String> _privacyLevelNotifier = ValueNotifier<String>('PUBLIC');
-  final ValueNotifier<String> _categoryNotifier = ValueNotifier<String>('Technology');
+  final ValueNotifier<bool> _allowPostApprovalNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<List<String>> _selectedCategoriesNotifier =
+      ValueNotifier<List<String>>(['Technology']);
 
   final List<String> _categories = const [
     'Technology',
@@ -21,24 +24,76 @@ class CreateGroupPage extends StatelessWidget {
     'Business',
     'Startup',
     'Networking',
-    'General'
+    'Community',
+    'Education',
+    'Sports',
+    'Entertainment',
+    'Gaming',
+    'General',
   ];
 
   CreateGroupPage({super.key});
 
+  void _toggleCategory(String cat) {
+    final current = List<String>.from(_selectedCategoriesNotifier.value);
+    final existingIdx = current.indexWhere((c) => c.toLowerCase() == cat.toLowerCase());
+    if (existingIdx != -1) {
+      if (current.length > 1) {
+        current.removeAt(existingIdx);
+      }
+    } else {
+      current.add(cat);
+    }
+    _selectedCategoriesNotifier.value = current;
+  }
+
+  void _addCustomCategory() {
+    final raw = _customCategoryController.text.trim();
+    if (raw.isEmpty) return;
+
+    final parts = raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return;
+
+    final current = List<String>.from(_selectedCategoriesNotifier.value);
+    for (final part in parts) {
+      final exists = current.any((c) => c.toLowerCase() == part.toLowerCase());
+      if (!exists) {
+        current.add(part);
+      }
+    }
+    _selectedCategoriesNotifier.value = current;
+    _customCategoryController.clear();
+  }
+
   Future<void> _submitForm(BuildContext context) async {
     if (_formKey.currentState!.validate()) {
+      // Include any typed custom category even if user didn't tap Add
+      _addCustomCategory();
+
       final privacyLevel = _privacyLevelNotifier.value;
-      final category = _categoryNotifier.value;
+      final selectedCategories = _selectedCategoriesNotifier.value.isNotEmpty
+          ? _selectedCategoriesNotifier.value
+          : ['General'];
+      final categoryString = selectedCategories.join(', ');
+      final tagsList = selectedCategories
+          .map((c) => c.trim().toLowerCase())
+          .where((c) => c.isNotEmpty)
+          .toSet()
+          .toList();
+
       final groupData = {
         "name": _nameController.text.trim(),
         "description": _descriptionController.text.trim(),
         "privacy_level": privacyLevel,
-        "category": category,
+        "category": categoryString,
         "location": _locationController.text.trim(),
-        "tags": [category.toLowerCase()],
+        "tags": tagsList,
         "rules": _rulesController.text.trim(),
-        "allow_post_approval": false,
+        "allow_post_approval": _allowPostApprovalNotifier.value,
         "invite_only": privacyLevel == 'PRIVATE',
         "group_cover_path": null,
         "avatar_path": null,
@@ -178,6 +233,7 @@ class CreateGroupPage extends StatelessWidget {
                               child: DropdownButton<String>(
                                 value: privacyLevel,
                                 isExpanded: true,
+                                itemHeight: 60,
                                 onChanged: (val) {
                                   if (val != null) _privacyLevelNotifier.value = val;
                                 },
@@ -185,22 +241,34 @@ class CreateGroupPage extends StatelessWidget {
                                   DropdownMenuItem(
                                     value: 'PUBLIC',
                                     child: Column(
+                                      mainAxisSize: MainAxisSize.min,
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
-                                        Text("Public", style: TextStyle(fontWeight: FontWeight.bold)),
-                                        Text("Anyone can see who's in the group and what they post", style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                        Text("Public", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                        Text(
+                                          "Anyone can see who's in the group and what they post",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                                        ),
                                       ],
                                     ),
                                   ),
                                   DropdownMenuItem(
                                     value: 'PRIVATE',
                                     child: Column(
+                                      mainAxisSize: MainAxisSize.min,
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
-                                        Text("Private", style: TextStyle(fontWeight: FontWeight.bold)),
-                                        Text("Only members can see who's in the group and what they post", style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                        Text("Private", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                        Text(
+                                          "Only members can see who's in the group and what they post",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -274,39 +342,148 @@ class CreateGroupPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
 
-                      // Category Dropdown
-                      _buildSectionTitle("Category", Icons.label_outline),
+                      // Categories (Multi-select + Custom text input)
+                      _buildSectionTitle("Categories", Icons.label_outline),
                       const SizedBox(height: 4),
                       Text(
-                        "Help people find your group by choosing a category",
+                        "Select one or more categories, or type your own",
                         style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                       ),
-                      const SizedBox(height: 8),
-                      ValueListenableBuilder<String>(
-                        valueListenable: _categoryNotifier,
-                        builder: (context, category, _) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey[300]!),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String>(
-                                value: category,
-                                isExpanded: true,
-                                onChanged: (val) {
-                                  if (val != null) _categoryNotifier.value = val;
-                                },
-                                items: _categories.map((cat) {
-                                  return DropdownMenuItem(
-                                    value: cat,
-                                    child: Text(cat),
-                                  );
-                                }).toList(),
+                      const SizedBox(height: 10),
+                      ValueListenableBuilder<List<String>>(
+                        valueListenable: _selectedCategoriesNotifier,
+                        builder: (context, selected, _) {
+                          final customSelected = selected
+                              .where((c) => !_categories.any(
+                                  (p) => p.toLowerCase() == c.toLowerCase()))
+                              .toList();
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  ..._categories.map((cat) {
+                                    final isSelected = selected.any(
+                                      (c) => c.toLowerCase() == cat.toLowerCase(),
+                                    );
+                                    return FilterChip(
+                                      label: Text(
+                                        cat,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                          color: isSelected
+                                              ? primaryColor
+                                              : Colors.black87,
+                                        ),
+                                      ),
+                                      selected: isSelected,
+                                      onSelected: (_) => _toggleCategory(cat),
+                                      selectedColor:
+                                          primaryColor.withValues(alpha: 0.12),
+                                      checkmarkColor: primaryColor,
+                                      backgroundColor: Colors.white,
+                                      side: BorderSide(
+                                        color: isSelected
+                                            ? primaryColor
+                                            : Colors.grey[300]!,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                    );
+                                  }),
+                                  ...customSelected.map((customCat) {
+                                    return InputChip(
+                                      label: Text(
+                                        customCat,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: primaryColor,
+                                        ),
+                                      ),
+                                      selected: true,
+                                      selectedColor:
+                                          primaryColor.withValues(alpha: 0.12),
+                                      deleteIconColor: primaryColor,
+                                      onDeleted: () => _toggleCategory(customCat),
+                                      side: const BorderSide(color: primaryColor),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                    );
+                                  }),
+                                ],
                               ),
-                            ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _customCategoryController,
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) => _addCustomCategory(),
+                                      decoration: InputDecoration(
+                                        hintText: "Add custom category (e.g. Travel, Photography)...",
+                                        hintStyle: TextStyle(
+                                          fontSize: 13,
+                                          color: Colors.grey[500],
+                                        ),
+                                        filled: true,
+                                        fillColor: Colors.white,
+                                        contentPadding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                          borderSide: BorderSide(
+                                            color: Colors.grey[300]!,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                          borderSide: const BorderSide(
+                                            color: primaryColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    height: 46,
+                                    child: ElevatedButton(
+                                      onPressed: _addCustomCategory,
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: primaryColor,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        "Add",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           );
                         },
                       ),
@@ -331,7 +508,48 @@ class CreateGroupPage extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 40),
+                      const SizedBox(height: 20),
+
+                      // Post Approval Toggle
+                      _buildSectionTitle("Post Approval", Icons.verified_user_outlined),
+                      const SizedBox(height: 8),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _allowPostApprovalNotifier,
+                        builder: (context, allowPostApproval, _) {
+                          return Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.grey[300]!),
+                            ),
+                            child: SwitchListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 4,
+                              ),
+                              activeColor: primaryColor,
+                              title: const Text(
+                                "Require Post Approval",
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              subtitle: Text(
+                                "Admins must approve member posts before they appear in the group",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                              value: allowPostApproval,
+                              onChanged: (val) =>
+                                  _allowPostApprovalNotifier.value = val,
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 32),
 
                       // Submit button
                       SizedBox(

@@ -3876,10 +3876,31 @@ class ApiClient {
     );
   }
 
-  // 3. Get Groups (by user ID / retrieve all): GET /user/groups
-  Future<Map<String, dynamic>> getGroups(String accessToken) async {
-    final uri = Uri.parse("$baseUrl/user/groups");
-    print("ðŸš€ Groups List Fetch - Request URL: GET $uri");
+  // 3. Get Groups (My Groups / Discover): GET /user/groups?tab=discover|my&page=1&limit=20
+  Future<Map<String, dynamic>> getGroups(
+    String accessToken, {
+    String? tab,
+    int page = 1,
+    int limit = 20,
+    String? search,
+    bool excludeJoined = false,
+  }) async {
+    final Map<String, String> queryParams = {
+      'page': page.toString(),
+      'limit': limit.toString(),
+    };
+    if (tab != null && tab.isNotEmpty) {
+      queryParams['tab'] = tab;
+    }
+    if (excludeJoined) {
+      queryParams['exclude_joined'] = 'true';
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      queryParams['search'] = search.trim();
+    }
+
+    final uri = Uri.parse("$baseUrl/user/groups").replace(queryParameters: queryParams);
+    print("🚀 Groups List Fetch - Request URL: GET $uri");
     final response = await http.get(
       uri,
       headers: {
@@ -3887,8 +3908,7 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
       },
     );
-    print("ðŸ“¥ Groups List Fetch - Response Status: ${response.statusCode}");
-    print("ðŸ“¥ Groups List Fetch - Response Body: ${response.body}");
+    print("📥 Groups List Fetch - Response Status: ${response.statusCode}");
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return jsonDecode(response.body);
     }
@@ -4196,34 +4216,256 @@ class ApiClient {
     );
   }
 
-  // 13. Get group posts: GET /groups/:groupId/posts
+  // 13. Get group posts (full paginated response + group info + pending_count + 403 detection)
+  Future<Map<String, dynamic>> getGroupPostsPage(
+    String accessToken,
+    String groupId, {
+    int page = 1,
+    int limit = 15,
+    String? cursor,
+    String? type,
+  }) async {
+    final Map<String, String> queryParams = {'limit': limit.toString()};
+    if (cursor != null && cursor.isNotEmpty) {
+      queryParams['cursor'] = cursor;
+    } else {
+      queryParams['page'] = page.toString();
+    }
+    if (type != null && type.isNotEmpty) {
+      queryParams['type'] = type;
+    }
+
+    final uri = Uri.parse("$baseUrl/groups/$groupId/posts")
+        .replace(queryParameters: queryParams);
+    print("🚀 Fetching group posts page: $uri");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    if (response.statusCode == 403) {
+      return {
+        'status': 403,
+        'forbidden': true,
+        'posts': <PostModel>[],
+        'pending_count': 0,
+        'next_cursor': '',
+        'has_next_page': false,
+      };
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = jsonDecode(response.body);
+      final List<PostModel> posts = (body['data'] is List)
+          ? (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((p) => PostModel.fromJson(p))
+              .toList()
+          : <PostModel>[];
+      final nextCursor = (body['next_cursor'] ?? '').toString();
+      final hasNext = body['has_next_page'] == true && nextCursor.isNotEmpty;
+      final pendingCount = (body['pending_count'] is num)
+          ? (body['pending_count'] as num).toInt()
+          : 0;
+      return {
+        'status': response.statusCode,
+        'forbidden': false,
+        'group': body['group'],
+        'posts': posts,
+        'pending_count': pendingCount,
+        'next_cursor': nextCursor,
+        'has_next_page': hasNext,
+      };
+    }
+
+    throw ApiException(
+      message: 'Failed to load group posts',
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<List<PostModel>?> getGroupPosts(
     String accessToken,
     String groupId,
   ) async {
-    final uri = Uri.parse("$baseUrl/groups/$groupId/posts");
-    print("ðŸš€ Fetching group posts: $uri");
     try {
-      final response = await http.get(
-        uri,
-        headers: {
-          'Accept': 'application/json',
-          'Authorization': 'Bearer $accessToken',
-        },
-      );
-      print("ðŸ“¥ Group Posts Response [${response.statusCode}]: ${response.body}");
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final body = jsonDecode(response.body);
-        if (body['data'] != null && body['data'] is List) {
-          return (body['data'] as List)
-              .map((postJson) => PostModel.fromJson(postJson))
-              .toList();
-        }
-      }
+      final res = await getGroupPostsPage(accessToken, groupId);
+      return (res['posts'] as List<PostModel>?) ?? <PostModel>[];
     } catch (e) {
       print("Error fetching group posts: $e");
+      return <PostModel>[];
     }
-    return <PostModel>[];
+  }
+
+  // 14. Get pending/rejected group posts: GET /groups/:groupID/posts/pending?status=pending|rejected
+  Future<Map<String, dynamic>> getGroupPendingPosts(
+    String accessToken,
+    String groupId, {
+    String status = 'pending',
+    int page = 1,
+    int limit = 15,
+  }) async {
+    final uri = Uri.parse("$baseUrl/groups/$groupId/posts/pending").replace(
+      queryParameters: {
+        'status': status,
+        'page': page.toString(),
+        'limit': limit.toString(),
+      },
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = jsonDecode(response.body);
+      final List<PostModel> posts = (body['data'] is List)
+          ? (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((p) => PostModel.fromJson(p))
+              .toList()
+          : <PostModel>[];
+      return {
+        'can_moderate': body['can_moderate'] == true,
+        'posts': posts,
+        'total_count': (body['total_count'] is num)
+            ? (body['total_count'] as num).toInt()
+            : posts.length,
+      };
+    }
+
+    throw ApiException(
+      message: 'Failed to load pending posts',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 15. Approve group post: POST /groups/:groupID/posts/:postID/approve
+  Future<Map<String, dynamic>> approveGroupPost(
+    String accessToken,
+    String groupId,
+    String postId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/groups/$groupId/posts/$postId/approve");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty ? jsonDecode(response.body) : {'status': 200};
+    }
+    throw ApiException(
+      message: 'Failed to approve post',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 16. Reject group post: POST /groups/:groupID/posts/:postID/reject
+  Future<Map<String, dynamic>> rejectGroupPost(
+    String accessToken,
+    String groupId,
+    String postId, {
+    String? reason,
+  }) async {
+    final uri = Uri.parse("$baseUrl/groups/$groupId/posts/$postId/reject");
+    final body = (reason != null && reason.trim().isNotEmpty)
+        ? jsonEncode({'reason': reason.trim()})
+        : jsonEncode({});
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: body,
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty ? jsonDecode(response.body) : {'status': 200};
+    }
+    throw ApiException(
+      message: 'Failed to reject post',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 17. Pin/Unpin group post: POST /groups/:groupID/posts/:postID/pin
+  Future<Map<String, dynamic>> pinGroupPost(
+    String accessToken,
+    String groupId,
+    String postId, {
+    bool? pinned,
+  }) async {
+    final uri = Uri.parse("$baseUrl/groups/$groupId/posts/$postId/pin");
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(pinned != null ? {'pinned': pinned} : {}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty ? jsonDecode(response.body) : {'status': 200};
+    }
+    throw ApiException(
+      message: 'Failed to update pin status',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // 18. Get member's posts inside a group: GET /groups/:groupID/members/:userID/posts
+  Future<Map<String, dynamic>> getGroupMemberPosts(
+    String accessToken,
+    String groupId,
+    String userId, {
+    int page = 1,
+    int limit = 15,
+  }) async {
+    final uri = Uri.parse("$baseUrl/groups/$groupId/members/$userId/posts")
+        .replace(queryParameters: {
+      'page': page.toString(),
+      'limit': limit.toString(),
+    });
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = jsonDecode(response.body);
+      final List<PostModel> posts = (body['data'] is List)
+          ? (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((p) => PostModel.fromJson(p))
+              .toList()
+          : <PostModel>[];
+      return {
+        'member': body['member'],
+        'group': body['group'],
+        'posts': posts,
+        'total_count': (body['total_count'] is num)
+            ? (body['total_count'] as num).toInt()
+            : posts.length,
+      };
+    }
+    throw ApiException(
+      message: 'Failed to load member posts',
+      statusCode: response.statusCode,
+    );
   }
 
   Future<pkg_http.Response> getTrendingHashtags(String token) async {

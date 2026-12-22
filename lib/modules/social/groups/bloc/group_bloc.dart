@@ -30,8 +30,25 @@ class GroupBloc extends Bloc<GroupEvent, GroupState> {
     on<FetchGroupsListEvent>((event, emit) async {
       emit(GroupsListLoading());
       try {
-        final groups = await groupRepository.getGroups();
-        emit(GroupsListLoaded(groups));
+        final results = await Future.wait([
+          groupRepository.getGroups(
+            tab: 'my',
+            page: 1,
+            limit: 20,
+            search: event.search,
+          ),
+          groupRepository.getGroups(
+            tab: 'discover',
+            page: 1,
+            limit: 20,
+            search: event.search,
+            excludeJoined: true,
+          ),
+        ]);
+        emit(GroupsListLoaded(
+          results[0],
+          discoverGroups: results[1],
+        ));
       } catch (e) {
         emit(GroupsListError(e.toString()));
       }

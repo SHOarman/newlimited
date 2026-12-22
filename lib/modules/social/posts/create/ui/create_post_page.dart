@@ -21,6 +21,7 @@ class CreatePostPage extends StatelessWidget {
   final String? initialAudience;
   final List<String>? initialVisibilityIds;
   final String? groupName;
+  final String? groupPrivacy;
 
   final TextEditingController _textController = TextEditingController();
 
@@ -31,6 +32,7 @@ class CreatePostPage extends StatelessWidget {
     this.initialAudience,
     this.initialVisibilityIds,
     this.groupName,
+    this.groupPrivacy,
   });
 
   @override
@@ -52,7 +54,22 @@ class CreatePostPage extends StatelessWidget {
 
           return BlocConsumer<CreatePostBloc, CreatePostState>(
             listener: (context, state) {
-              if (state.isSuccess) Navigator.pop(context, state.createdPost ?? true);
+              if (state.isSuccess) {
+                final created = state.createdPost;
+                final isPending = created != null &&
+                    created.approvalStatus.toLowerCase() == 'pending';
+                if (isPending) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text("Your post has been submitted for admin approval"),
+                      backgroundColor: Colors.orange,
+                    ),
+                  );
+                  Navigator.pop(context, {'post': created, 'pending': true});
+                } else {
+                  Navigator.pop(context, created ?? true);
+                }
+              }
             },
             builder: (context, state) {
               final content = Stack(
@@ -236,8 +253,14 @@ class CreatePostPage extends StatelessWidget {
   }
 
   Widget _buildUserInfoSection(BuildContext context, CreatePostState state) {
-    final displayFullName = state.userDetails?.fullName ?? userName;
+    final displayFullName = state.userDetails?.fullName.isNotEmpty == true
+        ? state.userDetails!.fullName
+        : userName;
     final displayUsername = state.userDetails?.username;
+    final effectiveAvatar = (userAvatarUrl != null && userAvatarUrl!.isNotEmpty)
+        ? userAvatarUrl!
+        : (state.userDetails?.profilePicture ?? '');
+    final isGroupPost = groupName != null && groupName!.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.all(15.0),
@@ -249,49 +272,94 @@ class CreatePostPage extends StatelessWidget {
               CircleAvatar(
                 radius: 22,
                 backgroundColor: Colors.grey[200],
-                backgroundImage: (userAvatarUrl != null && userAvatarUrl!.isNotEmpty)
-                    ? CachedNetworkImageProvider(userAvatarUrl!)
+                backgroundImage: effectiveAvatar.isNotEmpty
+                    ? CachedNetworkImageProvider(effectiveAvatar, maxWidth: 160)
                     : null,
-                child: (userAvatarUrl == null || userAvatarUrl!.isEmpty)
+                child: effectiveAvatar.isEmpty
                     ? const Icon(Icons.person, color: Colors.grey)
                     : null,
               ),
               const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(displayFullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  if (displayUsername != null && displayUsername.isNotEmpty)
-                    Text('@$displayUsername', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      displayFullName,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    if (isGroupPost) ...[
+                      const SizedBox(height: 3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[100],
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.grey[300]!, width: 0.6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.group, size: 13, color: Colors.grey[700]),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                groupName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.grey[800],
+                                ),
+                              ),
+                            ),
+                            if (groupPrivacy != null && groupPrivacy!.isNotEmpty)
+                              Text(
+                                " • ${groupPrivacy!.toUpperCase() == 'PUBLIC' ? 'Public' : 'Private'} group",
+                                style: TextStyle(fontSize: 10, color: Colors.grey[600]),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ] else if (displayUsername != null && displayUsername.isNotEmpty)
+                      Text(
+                        '@$displayUsername',
+                        style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              OptionChip(
-                text: (state.audienceType.toLowerCase() == 'group' && groupName != null)
-                    ? groupName!
-                    : state.audienceType,
-                icon: _getAudienceIcon(state.audienceType),
-                onTap: () => _showAudiencePicker(context),
-              ),
-              const SizedBox(width: 8),
-              OptionChip(
-                text: state.selectedAlbum,
-                icon: Icons.add_photo_alternate_outlined,
-                onTap: () => _showAlbumPicker(context, state),
-              ),
-            ],
-          ),
+          if (!isGroupPost) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                OptionChip(
+                  text: state.audienceType,
+                  icon: _getAudienceIcon(state.audienceType),
+                  onTap: () => _showAudiencePicker(context),
+                ),
+                const SizedBox(width: 8),
+                OptionChip(
+                  text: state.selectedAlbum,
+                  icon: Icons.add_photo_alternate_outlined,
+                  onTap: () => _showAlbumPicker(context, state),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildInputArea(BuildContext context, bool isWide) {
+    final hint = (groupName != null && groupName!.isNotEmpty)
+        ? "Write something to $groupName..."
+        : "What's on your mind?";
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 15.0),
       constraints: BoxConstraints(minHeight: isWide ? 140 : 100),
@@ -301,7 +369,7 @@ class CreatePostPage extends StatelessWidget {
         onChanged: (val) => context.read<CreatePostBloc>().add(ContentChanged(val, null)),
         maxLines: null,
         decoration: InputDecoration(
-          hintText: "What's on your mind?",
+          hintText: hint,
           border: InputBorder.none,
           hintStyle: TextStyle(fontSize: isWide ? 19 : 18, color: Colors.grey),
         ),

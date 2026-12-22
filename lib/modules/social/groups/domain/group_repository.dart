@@ -4,7 +4,13 @@ import 'package:limlit_new/modules/social/groups/data/models/group_member_model.
 abstract class GroupRepository {
   Future<GroupModel> createGroup(Map<String, dynamic> groupData);
   Future<GroupModel> getGroupById(String groupId);
-  Future<List<GroupModel>> getGroups();
+  Future<List<GroupModel>> getGroups({
+    String? tab,
+    int page = 1,
+    int limit = 20,
+    String? search,
+    bool excludeJoined = false,
+  });
   Future<GroupModel> updateGroup(String groupId, Map<String, dynamic> updateData);
   Future<dynamic> deleteGroup(String groupId);
   Future<dynamic> joinGroup(String groupId);
