@@ -1543,6 +1543,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: CommentBottomSheet(
           postId: storyId,
+          postOwnerId: widget.group.user.id,
           isStory: true,
         ),
       ),

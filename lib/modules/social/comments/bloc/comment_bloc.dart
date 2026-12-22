@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
@@ -27,6 +28,7 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
       if (currentState.isSubmitting) return;
 
       final userDetails = await repository.getAuthUserDetails();
+      final currentUid = (userDetails['userId'] ?? currentState.currentUserId).toString();
       final name = ((userDetails['fullName'] ?? '') as String).isNotEmpty
           ? userDetails['fullName']
           : (userDetails['username'] ?? '');
@@ -34,6 +36,7 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
 
       final tempComment = CommentModel(
         id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
+        userId: currentUid,
         userName: (name as String).isNotEmpty ? name : 'Me',
         userAvatar: avatar ?? '',
         text: event.text,
@@ -53,6 +56,8 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         optimisticComments,
         currentState.replyingTo,
         currentUserAvatar: currentState.currentUserAvatar,
+        currentUserId: currentUid,
+        totalCount: currentState.totalCount + 1,
         isSubmitting: true,
       ));
 
@@ -89,6 +94,8 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           currentState.comments,
           currentState.replyingTo,
           currentUserAvatar: currentState.currentUserAvatar,
+          currentUserId: currentState.currentUserId,
+          totalCount: currentState.totalCount,
           isSubmitting: false,
         ));
       }
@@ -98,7 +105,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
     on<SetReplyMode>((event, emit) {
       if (state is CommentsLoaded) {
         final current = state as CommentsLoaded;
-        emit(CommentsLoaded(current.comments, event.comment, currentUserAvatar: current.currentUserAvatar));
+        emit(CommentsLoaded(
+          current.comments,
+          event.comment,
+          currentUserAvatar: current.currentUserAvatar,
+          currentUserId: current.currentUserId,
+          totalCount: current.totalCount,
+        ));
       }
     });
 
@@ -106,7 +119,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
     on<CancelReplyMode>((event, emit) {
       if (state is CommentsLoaded) {
         final current = state as CommentsLoaded;
-        emit(CommentsLoaded(current.comments, null, currentUserAvatar: current.currentUserAvatar));
+        emit(CommentsLoaded(
+          current.comments,
+          null,
+          currentUserAvatar: current.currentUserAvatar,
+          currentUserId: current.currentUserId,
+          totalCount: current.totalCount,
+        ));
       }
     });
 
@@ -154,7 +173,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
       }
 
       // Emit optimistic UI update immediately
-      emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+      emit(CommentsLoaded(
+        updatedComments,
+        currentState.replyingTo,
+        currentUserAvatar: currentState.currentUserAvatar,
+        currentUserId: currentState.currentUserId,
+        totalCount: currentState.totalCount,
+      ));
 
       // Then call API in the background
       try {
@@ -162,30 +187,64 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
       } catch (_) {}
     });
 
-    /// 🔹 DELETE COMMENT OR REPLY
+    /// 🔹 DELETE COMMENT OR REPLY (Optimistic remove + revert on 403/404/error)
     on<DeleteCommentRequested>((event, emit) async {
       if (state is! CommentsLoaded) return;
       final currentState = state as CommentsLoaded;
-
-      try {
-        await repository.deleteComment(event.commentId);
-      } catch (_) {}
+      final previousComments = List<CommentModel>.from(currentState.comments);
+      final previousTotalCount = currentState.totalCount;
 
       List<CommentModel> updatedComments = List.from(currentState.comments);
+      int removedDelta = 1;
 
       if (event.parentId == null) {
-        updatedComments.removeWhere((c) => c.id == event.commentId);
+        final targetIdx = updatedComments.indexWhere((c) => c.id == event.commentId);
+        if (targetIdx != -1) {
+          removedDelta = 1 + updatedComments[targetIdx].replyCount;
+          updatedComments.removeAt(targetIdx);
+        }
       } else {
         final parentIndex = updatedComments.indexWhere((c) => c.id == event.parentId);
         if (parentIndex != -1) {
           final parent = updatedComments[parentIndex];
           final updatedReplies = List<CommentModel>.from(parent.replies)
             ..removeWhere((r) => r.id == event.commentId);
-          updatedComments[parentIndex] = parent.copyWith(replies: updatedReplies);
+          updatedComments[parentIndex] = parent.copyWith(
+            replies: updatedReplies,
+            replyCount: parent.replyCount > 0 ? parent.replyCount - 1 : 0,
+          );
         }
       }
 
-      emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+      final nextTotalCount =
+          (previousTotalCount - removedDelta) > 0 ? (previousTotalCount - removedDelta) : 0;
+
+      // Optimistic removal
+      emit(CommentsLoaded(
+        updatedComments,
+        currentState.replyingTo,
+        currentUserAvatar: currentState.currentUserAvatar,
+        currentUserId: currentState.currentUserId,
+        totalCount: nextTotalCount,
+      ));
+
+      try {
+        await repository.deleteComment(event.commentId);
+        event.onSuccess?.call();
+      } catch (e) {
+        // Revert state on 403 / 404 / error and show message
+        final msg = e.toString().replaceFirst('Exception: ', '');
+        emit(CommentsLoaded(
+          previousComments,
+          currentState.replyingTo,
+          currentUserAvatar: currentState.currentUserAvatar,
+          currentUserId: currentState.currentUserId,
+          totalCount: previousTotalCount,
+        ));
+        Fluttertoast.showToast(
+          msg: msg.isNotEmpty ? msg : 'Failed to delete comment',
+        );
+      }
     });
 
     /// 🔹 FETCH REPLIES FOR A SPECIFIC COMMENT
@@ -200,7 +259,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         }
         return comment;
       }).toList();
-      emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+      emit(CommentsLoaded(
+        updatedComments,
+        currentState.replyingTo,
+        currentUserAvatar: currentState.currentUserAvatar,
+        currentUserId: currentState.currentUserId,
+        totalCount: currentState.totalCount,
+      ));
 
       // Check if replies are already fetched in memory
       final targetComment = currentState.comments.firstWhere(
@@ -220,7 +285,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           }
           return comment;
         }).toList();
-        emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+        emit(CommentsLoaded(
+          updatedComments,
+          currentState.replyingTo,
+          currentUserAvatar: currentState.currentUserAvatar,
+          currentUserId: currentState.currentUserId,
+          totalCount: currentState.totalCount,
+        ));
         return;
       }
 
@@ -242,8 +313,10 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           final reply = Comment.fromJson(r);
           return CommentModel(
             id: reply.id,
+            userId: reply.userId,
             userName: reply.user.fullName.isNotEmpty ? reply.user.fullName : reply.user.username,
             userAvatar: reply.user.profilePicture,
+            isVerified: reply.user.isVerified,
             text: reply.text,
             createdAt: reply.createdAt,
             parentId: event.commentId,
@@ -304,7 +377,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           return comment;
         }).toList();
 
-        emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+        emit(CommentsLoaded(
+          updatedComments,
+          currentState.replyingTo,
+          currentUserAvatar: currentState.currentUserAvatar,
+          currentUserId: currentState.currentUserId,
+          totalCount: currentState.totalCount,
+        ));
       } catch (e, stacktrace) {
         print('CommentBloc FetchReplies error: $e\n$stacktrace');
         // Reset loading state on error
@@ -314,7 +393,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           }
           return comment;
         }).toList();
-        emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+        emit(CommentsLoaded(
+          updatedComments,
+          currentState.replyingTo,
+          currentUserAvatar: currentState.currentUserAvatar,
+          currentUserId: currentState.currentUserId,
+          totalCount: currentState.totalCount,
+        ));
       }
     });
 
@@ -327,7 +412,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         }
         return comment;
       }).toList();
-      emit(CommentsLoaded(updatedComments, currentState.replyingTo, currentUserAvatar: currentState.currentUserAvatar));
+      emit(CommentsLoaded(
+        updatedComments,
+        currentState.replyingTo,
+        currentUserAvatar: currentState.currentUserAvatar,
+        currentUserId: currentState.currentUserId,
+        totalCount: currentState.totalCount,
+      ));
     });
   }
 
@@ -350,9 +441,13 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           : await repository.getPostComments(postId, forceRefresh: true);
 
       List<dynamic> commentsList = [];
+      int? backendTotalCount;
       if (response is List) {
         commentsList = response;
       } else if (response is Map) {
+        if (response['total_count'] is num) {
+          backendTotalCount = (response['total_count'] as num).toInt();
+        }
         if (response['comments'] != null) {
           commentsList = response['comments'];
         } else if (response['data'] != null && response['data'] is List) {
@@ -366,8 +461,10 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         final comment = Comment.fromJson(c);
         return CommentModel(
           id: comment.id,
+          userId: comment.userId,
           userName: comment.user.fullName.isNotEmpty ? comment.user.fullName : comment.user.username,
           userAvatar: comment.user.profilePicture,
+          isVerified: comment.user.isVerified,
           text: comment.text,
           createdAt: comment.createdAt,
           replyCount: c is Map
@@ -380,7 +477,7 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
       }).toList();
 
       final userDetails = await repository.getAuthUserDetails();
-      final currentUserId = userDetails['userId'] ?? '';
+      final currentUserId = (userDetails['userId'] ?? '').toString();
       final avatar = userDetails['profilePicture'] ?? (currentState?.currentUserAvatar ?? '');
 
       final nestedComments = _buildCommentTree(comments);
@@ -406,8 +503,10 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
             final reply = Comment.fromJson(r);
             return CommentModel(
               id: reply.id,
+              userId: reply.userId,
               userName: reply.user.fullName.isNotEmpty ? reply.user.fullName : reply.user.username,
               userAvatar: reply.user.profilePicture,
+              isVerified: reply.user.isVerified,
               text: reply.text,
               createdAt: reply.createdAt,
               parentId: comment.id,
@@ -493,10 +592,30 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         }
       }));
 
-      emit(CommentsLoaded(updatedNestedComments, null, currentUserAvatar: avatar, isSubmitting: false));
+      int computedTotal = 0;
+      for (final c in updatedNestedComments) {
+        computedTotal += 1 + c.replyCount;
+      }
+      final effectiveTotalCount = backendTotalCount ?? computedTotal;
+
+      emit(CommentsLoaded(
+        updatedNestedComments,
+        null,
+        currentUserAvatar: avatar,
+        currentUserId: currentUserId,
+        totalCount: effectiveTotalCount,
+        isSubmitting: false,
+      ));
     } catch (e, stacktrace) {
       print('CommentBloc FetchComments error: $e\n$stacktrace');
-      emit(CommentsLoaded([], null, isSubmitting: false));
+      emit(CommentsLoaded(
+        [],
+        null,
+        currentUserAvatar: currentState?.currentUserAvatar ?? '',
+        currentUserId: currentState?.currentUserId ?? '',
+        totalCount: currentState?.totalCount ?? 0,
+        isSubmitting: false,
+      ));
     }
   }
 

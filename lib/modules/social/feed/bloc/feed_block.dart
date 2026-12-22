@@ -55,9 +55,69 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     on<UnfollowUserRequested>(_onUnfollowUserRequested);
     on<SharePostInternalEvent>((event, emit) async {
       try {
-        await repository.sharePost(event.postId, caption: event.caption, visibility: event.visibility);
+        final response = await repository.sharePost(
+          event.postId,
+          caption: event.caption,
+          visibility: event.visibility,
+        );
         Fluttertoast.showToast(msg: "Post shared successfully");
-        add(FeedRequested(forceRefresh: true));
+
+        if (state is FeedLoaded) {
+          final currentState = state as FeedLoaded;
+          Map<String, dynamic>? dataMap;
+          if (response is Map<String, dynamic>) {
+            dataMap = response['data'] is Map<String, dynamic>
+                ? response['data'] as Map<String, dynamic>
+                : response;
+          }
+
+          final int? serverShareCount = (dataMap != null && dataMap['share_count'] is num)
+              ? (dataMap['share_count'] as num).toInt()
+              : null;
+
+          // Update original post's share_count immediately
+          List<PostModel> updatedAll = currentState.allPosts.map((p) {
+            if (p.id == event.postId) {
+              return p.copyWith(
+                totalShareCount: serverShareCount ?? (p.totalShareCount + 1),
+              );
+            }
+            return p;
+          }).toList();
+
+          List<PostModel> updatedVisible = currentState.visiblePosts.map((p) {
+            if (p.id == event.postId) {
+              return p.copyWith(
+                totalShareCount: serverShareCount ?? (p.totalShareCount + 1),
+              );
+            }
+            return p;
+          }).toList();
+
+          // Prepend newly created share post to feed unless visibility is private
+          if (event.visibility.toLowerCase() != 'private' &&
+              dataMap != null &&
+              (dataMap['id']?.toString().isNotEmpty ?? false)) {
+            try {
+              final sharedPostModel = PostModel.fromJson(dataMap);
+              if (sharedPostModel.id.isNotEmpty) {
+                updatedAll = [
+                  sharedPostModel,
+                  ...updatedAll.where((p) => p.id != sharedPostModel.id),
+                ];
+                updatedVisible = [
+                  sharedPostModel,
+                  ...updatedVisible.where((p) => p.id != sharedPostModel.id),
+                ];
+              }
+            } catch (_) {}
+          }
+
+          emit(currentState.copyWith(
+            allPosts: updatedAll,
+            visiblePosts: updatedVisible,
+          ));
+        }
       } catch (e) {
         Fluttertoast.showToast(msg: "Failed to share post");
       }

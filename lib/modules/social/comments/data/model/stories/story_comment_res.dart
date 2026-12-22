@@ -18,6 +18,7 @@ class StoryCommentsResponse {
 
 class Comment {
   final String id;
+  final String userId;
   final String text;
   final DateTime createdAt;
   final CommentUser user;
@@ -26,6 +27,7 @@ class Comment {
 
   Comment({
     required this.id,
+    this.userId = '',
     required this.text,
     required this.createdAt,
     required this.user,
@@ -34,15 +36,23 @@ class Comment {
   });
 
   factory Comment.fromJson(Map<String, dynamic> json) {
+    final userMap = json['user'] is Map<String, dynamic>
+        ? json['user'] as Map<String, dynamic>
+        : <String, dynamic>{};
+    final parsedUser = CommentUser.fromJson(userMap);
+    final rawUserId = parsedUser.id.isNotEmpty
+        ? parsedUser.id
+        : (json['user_id']?.toString() ?? '');
     return Comment(
-      id: json['id'] ?? '',
-      text: json['text'] ?? '',
+      id: json['id']?.toString() ?? '',
+      userId: rawUserId,
+      text: json['text']?.toString() ?? json['message']?.toString() ?? '',
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'])
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
-      user: CommentUser.fromJson(json['user'] ?? {}),
-      likeCount: json['like_count'] ?? 0,
-      userReaction: json['user_reaction'],
+      user: parsedUser,
+      likeCount: (json['like_count'] is num) ? (json['like_count'] as num).toInt() : 0,
+      userReaction: json['user_reaction']?.toString(),
     );
   }
 }
@@ -64,11 +74,11 @@ class CommentUser {
 
   factory CommentUser.fromJson(Map<String, dynamic> json) {
     return CommentUser(
-      id: json['id'] ?? '',
-      username: json['username'] ?? '',
-      fullName: json['full_name'] ?? '',
-      isVerified: json['is_verified'] ?? false,
-      profilePicture: json['profile_picture'] ?? '',
+      id: json['id']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      isVerified: json['is_verified'] == true,
+      profilePicture: json['profile_picture']?.toString() ?? '',
     );
   }
 }

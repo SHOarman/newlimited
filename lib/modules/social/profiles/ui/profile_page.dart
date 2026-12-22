@@ -8,7 +8,9 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
+import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
@@ -979,9 +981,22 @@ class ProfilePage extends StatelessWidget {
                     ? const Icon(Icons.person, size: 30, color: Colors.grey)
                     : null,
               ),
-              title: Text(
-                user.fullName,
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              title: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: user.fullName,
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
+                    ),
+                    if (post.type == 'share' || post.sharedPost != null)
+                      TextSpan(
+                        text: ' shared a post',
+                        style: TextStyle(fontWeight: FontWeight.normal, color: Colors.grey[600], fontSize: 13),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
                 (user.username.isNotEmpty)
@@ -1025,48 +1040,166 @@ class ProfilePage extends StatelessWidget {
                   ],
                 ),
               ),
-            PostContentSelector(post: post),
+            if (post.type == 'share' && post.sharedPost != null)
+              GestureDetector(
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PostDetailsPage(post: post.sharedPost!),
+                    ),
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey[300]!),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ListTile(
+                        onTap: () {
+                          final origUser = post.sharedPost!.user;
+                          if (origUser != null) {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ProfilePage(userId: origUser.id),
+                              ),
+                            );
+                          }
+                        },
+                        leading: CircleAvatar(
+                          backgroundColor: Colors.grey[200],
+                          backgroundImage: post.sharedPost!.user?.profilePicture.isNotEmpty == true
+                              ? CachedNetworkImageProvider(
+                                  post.sharedPost!.user!.profilePicture,
+                                  maxWidth: 160,
+                                )
+                              : null,
+                          child: (post.sharedPost!.user?.profilePicture.isEmpty ?? true)
+                              ? const Icon(Icons.person, color: Colors.grey)
+                              : null,
+                        ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                post.sharedPost!.user?.fullName ?? '',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                            ),
+                            if (post.sharedPost!.user?.isVerified == true) ...[
+                              const SizedBox(width: 4),
+                              const Icon(Icons.verified, color: Colors.blue, size: 14),
+                            ],
+                          ],
+                        ),
+                        subtitle: Text(
+                          timeAgo(post.sharedPost!.createdAt ?? DateTime.now()),
+                          style: TextStyle(color: Colors.grey[600], fontSize: 11),
+                        ),
+                      ),
+                      if (post.sharedPost!.caption.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+                          child: Text(
+                            post.sharedPost!.caption,
+                            style: const TextStyle(color: Colors.black87, fontSize: 14),
+                          ),
+                        ),
+                      PostContentSelector(post: post.sharedPost!),
+                    ],
+                  ),
+                ),
+              )
+            else
+              PostContentSelector(post: post),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  BlocBuilder<FeedBloc, FeedState>(
-                    builder: (context, feedState) {
-                      PostModel effectivePost = post;
-                      if (feedState is FeedLoaded) {
-                        final match = feedState.allPosts
-                            .where((p) => p.id == post.id)
-                            .firstOrNull;
-                        if (match != null) {
-                          effectivePost = post.copyWith(
-                            totalLikeCount: match.totalLikeCount,
-                            userReaction: match.userReaction,
-                          );
-                        }
-                      }
-                      return PostReactionButton(
+              child: BlocBuilder<FeedBloc, FeedState>(
+                builder: (context, feedState) {
+                  PostModel effectivePost = post;
+                  if (feedState is FeedLoaded) {
+                    final match = feedState.allPosts
+                        .where((p) => p.id == post.id)
+                        .firstOrNull;
+                    if (match != null) {
+                      effectivePost = post.copyWith(
+                        totalLikeCount: match.totalLikeCount,
+                        userReaction: match.userReaction,
+                        totalCommentCount: match.totalCommentCount,
+                        totalShareCount: match.totalShareCount,
+                      );
+                    }
+                  }
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      PostReactionButton(
                         post: effectivePost,
                         textColor: Colors.grey[700] ?? Colors.black,
-                      );
-                    },
-                  ),
-                  _actionIcon(
-                    "assets/icons/newcomment.png",
-                    post.totalCommentCount.toString(),
-                    "comment",
-                  ),
-                  _actionIcon(
-                    "assets/icons/newview.png",
-                    post.totalViewCount.toInt().toString(),
-                    "view",
-                  ),
-                  _actionIcon(
-                    "assets/icons/newshear.png",
-                    post.totalShareCount.toString(),
-                    "share",
-                  ),
-                ],
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          final parentContext = context;
+                          showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => CommentBottomSheet(
+                              postId: effectivePost.id,
+                              postOwnerId: effectivePost.userId.isNotEmpty
+                                  ? effectivePost.userId
+                                  : effectivePost.user?.id,
+                              onTotalCommentsFetched: (totalCount) {
+                                parentContext.read<FeedBloc>().add(
+                                  SetPostCommentCount(effectivePost.id, totalCount),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const ImageIcon(
+                              AssetImage("assets/icons/newcomment.png"),
+                              color: Color(0xfff50083),
+                              size: 22,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              effectivePost.totalCommentCount.toString(),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: Colors.grey[700],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      _actionIcon(
+                        "assets/icons/newview.png",
+                        effectivePost.totalViewCount.toInt().toString(),
+                        "view",
+                      ),
+                      _actionIcon(
+                        "assets/icons/newshear.png",
+                        effectivePost.totalShareCount.toString(),
+                        "share",
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],

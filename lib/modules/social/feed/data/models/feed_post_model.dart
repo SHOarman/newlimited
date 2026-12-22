@@ -158,6 +158,7 @@ class PostModel {
       mediaList = [
         MediaModel(
           url: mediaUrl,
+          thumbnailUrl: json['thumbnail_url']?.toString() ?? '',
           id: '${postId}_media', // Unique ID for the media
           postId: postId, // Link back to the post
           mediaType: derivedType, // 'video' or 'image'
@@ -207,11 +208,30 @@ class PostModel {
       // Stats from nested objects
       totalLikeCount: totalReactions > 0
           ? totalReactions
-          : (reactions['love'] ?? reactions['like'] ?? stats['like_count'] ?? json['like_count'] ?? stats['likes'] ?? json['total_likes'] ?? 0),
+          : (reactions['love'] ??
+              reactions['like'] ??
+              stats['total_like_count'] ??
+              stats['like_count'] ??
+              json['total_like_count'] ??
+              json['like_count'] ??
+              stats['likes'] ??
+              json['total_likes'] ??
+              0),
       reactions: parsedReactions,
-      totalCommentCount: stats['comment_count'] ?? json['comment_count'] ?? stats['comments'] ?? json['total_comments'] ?? 0,
+      totalCommentCount: stats['comment_count'] ??
+          stats['total_comment_count'] ??
+          json['total_comment_count'] ??
+          json['comment_count'] ??
+          stats['comments'] ??
+          json['total_comments'] ??
+          0,
       totalViewCount: (stats['view_count'] ?? json['view_count'] ?? 0).toDouble(),
-      totalShareCount: stats['share_count'] ?? json['share_count'] ?? stats['shares'] ?? 0,
+      totalShareCount: stats['share_count'] ??
+          stats['total_share_count'] ??
+          json['share_count'] ??
+          json['total_share_count'] ??
+          stats['shares'] ??
+          0,
 
       user: json['user'] != null ? UserModel.fromJson(json['user']) : null,
       media: mediaList,

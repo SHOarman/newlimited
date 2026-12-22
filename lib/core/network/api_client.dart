@@ -2207,23 +2207,50 @@ class ApiClient {
   Future<dynamic> deleteComment(String accessToken, String commentId) async {
     final uri = Uri.parse("$baseUrl/comments/$commentId");
 
-    try {
-      final response = await http.delete(
-        uri,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $accessToken',
-        },
-      );
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
 
-      Map<String, dynamic> body = {};
-      body = jsonDecode(response.body);
-      print(" Delete comment response: $body for comment id: $commentId");
-      return body;
-    } catch (e) {
-      print("Error deleting comment: $e for comment id: $commentId");
-      return {};
+    Map<String, dynamic> body = {};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          body = decoded;
+        }
+      } catch (_) {}
     }
+
+    print("Delete comment response (${response.statusCode}): $body for comment id: $commentId");
+
+    if (response.statusCode == 403) {
+      throw Exception(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'You are not allowed to delete this comment',
+      );
+    }
+    if (response.statusCode == 404) {
+      throw Exception(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'Comment not found',
+      );
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'Failed to delete comment (${response.statusCode})',
+      );
+    }
+
+    return body;
   }
 
   // 1. Set or Update Reaction

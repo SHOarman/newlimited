@@ -1135,6 +1135,7 @@ class GroupDetailPage extends StatelessWidget {
                           backgroundColor: Colors.transparent,
                           builder: (bottomSheetContext) => CommentBottomSheet(
                             postId: post.id,
+                            postOwnerId: post.userId.isNotEmpty ? post.userId : post.user?.id,
                             onCommentAdded: () {
                               setCommentState(() {
                                 commentCount++;

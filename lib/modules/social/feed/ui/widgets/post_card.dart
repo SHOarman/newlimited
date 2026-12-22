@@ -16,6 +16,7 @@ import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.d
 import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
+import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 
 import '../../../profiles/ui/profile_page.dart';
 
@@ -110,15 +111,30 @@ class PostCard extends StatelessWidget {
                   title: Row(
                     children: [
                       Flexible(
-                        child: Text(
-                          user.fullName,
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: user.fullName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.black87,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              if (post.type == 'share' || post.sharedPost != null)
+                                TextSpan(
+                                  text: ' shared a post',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.normal,
+                                    color: Colors.grey[600],
+                                    fontSize: 13,
+                                  ),
+                                ),
+                            ],
+                          ),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black87,
-                            fontSize: 14,
-                          ),
                         ),
                       ),
                       if (user.isVerified) const SizedBox(width: 4),
@@ -233,6 +249,7 @@ class PostCard extends StatelessWidget {
                               create: (context) => CommentInteractionBloc(getIt()),
                               child: comments.CommentBottomSheet(
                                 postId: post.id,
+                                postOwnerId: post.userId.isNotEmpty ? post.userId : post.user?.id,
                                 onCommentAdded: () {
                                   parentContext.read<FeedBloc>().add(
                                     CommentCountIncremented(post.id),
@@ -634,54 +651,75 @@ class PostCard extends StatelessWidget {
   }
 
   Widget _buildNestedSharedPost(BuildContext context, PostModel innerPost) {
-    return Container(
-      margin: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey[300]!),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ListTile(
-            onTap: () {
-              if (innerPost.user != null) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
-                );
-              }
-            },
-            leading: CircleAvatar(
-              backgroundColor: Colors.grey[200],
-              backgroundImage: innerPost.user?.profilePicture.isNotEmpty == true 
-                  ? CachedNetworkImageProvider(innerPost.user!.profilePicture, maxWidth: 160) 
-                  : null,
-              child: (innerPost.user?.profilePicture.isEmpty ?? true)
-                  ? const Icon(Icons.person, color: Colors.grey) 
-                  : null,
-            ),
-            title: Text(
-              innerPost.user?.fullName ?? '',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
-            ),
-            subtitle: Text(
-              innerPost.createdAt != null
-                  ? DateFormat('MMM dd, yyyy').format(innerPost.createdAt!.toLocal())
-                  : '',
-              style: TextStyle(color: Colors.grey[600], fontSize: 10),
-            ),
-          ),
-          if (innerPost.caption.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-              child: Text(
-                innerPost.caption,
-                style: const TextStyle(color: Colors.black87, fontSize: 14),
+    return GestureDetector(
+      onTap: () {
+        FeedMediaView.pauseAll();
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => PostDetailsPage(post: innerPost)),
+        );
+      },
+      child: Container(
+        margin: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey[300]!),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
+              onTap: () {
+                if (innerPost.user != null) {
+                  FeedMediaView.pauseAll();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
+                  );
+                }
+              },
+              leading: CircleAvatar(
+                backgroundColor: Colors.grey[200],
+                backgroundImage: innerPost.user?.profilePicture.isNotEmpty == true
+                    ? CachedNetworkImageProvider(innerPost.user!.profilePicture, maxWidth: 160)
+                    : null,
+                child: (innerPost.user?.profilePicture.isEmpty ?? true)
+                    ? const Icon(Icons.person, color: Colors.grey)
+                    : null,
+              ),
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      innerPost.user?.fullName ?? '',
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                    ),
+                  ),
+                  if (innerPost.user?.isVerified == true) ...[
+                    const SizedBox(width: 4),
+                    const Icon(Icons.verified, color: Colors.blue, size: 14),
+                  ],
+                ],
+              ),
+              subtitle: Text(
+                innerPost.createdAt != null
+                    ? DateFormat('MMM dd, yyyy, hh:mm a').format(innerPost.createdAt!.toLocal())
+                    : '',
+                style: TextStyle(color: Colors.grey[600], fontSize: 10),
               ),
             ),
-          PostContentSelector(post: innerPost),
-        ],
+            if (innerPost.caption.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+                child: Text(
+                  innerPost.caption,
+                  style: const TextStyle(color: Colors.black87, fontSize: 14),
+                ),
+              ),
+            PostContentSelector(post: innerPost),
+          ],
+        ),
       ),
     );
   }
@@ -697,6 +735,7 @@ class PostCard extends StatelessWidget {
     // Visibility options map nicely to icons
     final List<Map<String, dynamic>> visibilityOptions = [
       {'label': 'Public', 'value': 'public', 'icon': Icons.public},
+      {'label': 'Followers', 'value': 'followers', 'icon': Icons.people_outline},
       {'label': 'Friends', 'value': 'friends', 'icon': Icons.group},
       {'label': 'Private', 'value': 'private', 'icon': Icons.lock},
     ];

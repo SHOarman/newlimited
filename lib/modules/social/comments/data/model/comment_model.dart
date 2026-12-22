@@ -1,7 +1,9 @@
 class CommentModel {
   final String id;
+  final String userId;
   final String userName;
   final String userAvatar;
+  final bool isVerified;
   final String text;
   final DateTime createdAt;
   final int likeCount; // 🔹 Added: To show number of likes
@@ -16,8 +18,10 @@ class CommentModel {
 
   CommentModel({
     required this.id,
+    this.userId = '',
     required this.userName,
     required this.userAvatar,
+    this.isVerified = false,
     required this.text,
     required this.createdAt,
     this.parentId,
@@ -32,8 +36,10 @@ class CommentModel {
 
   CommentModel copyWith({
     String? id,
+    String? userId,
     String? userName,
     String? userAvatar,
+    bool? isVerified,
     String? text,
     DateTime? createdAt,
     String? parentId,
@@ -47,8 +53,10 @@ class CommentModel {
   }) {
     return CommentModel(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       userName: userName ?? this.userName,
       userAvatar: userAvatar ?? this.userAvatar,
+      isVerified: isVerified ?? this.isVerified,
       text: text ?? this.text,
       createdAt: createdAt ?? this.createdAt,
       parentId: parentId ?? this.parentId,
@@ -63,10 +71,15 @@ class CommentModel {
   }
 
   factory CommentModel.fromJson(Map<String, dynamic> json) {
+    final userMap = json['user'] is Map ? json['user'] as Map : null;
+    final fullName = userMap?['full_name']?.toString() ?? '';
+    final username = userMap?['username']?.toString() ?? json['username']?.toString() ?? '';
     return CommentModel(
       id: json['id']?.toString() ?? '',
-      userName: json['user']?['username']?.toString() ?? json['username']?.toString() ?? '',
-      userAvatar: json['user']?['profile_picture']?.toString() ?? json['profile_picture']?.toString() ?? '',
+      userId: userMap?['id']?.toString() ?? json['user_id']?.toString() ?? '',
+      userName: fullName.isNotEmpty ? fullName : username,
+      userAvatar: userMap?['profile_picture']?.toString() ?? json['profile_picture']?.toString() ?? '',
+      isVerified: userMap?['is_verified'] == true,
       text: json['text']?.toString() ?? json['message']?.toString() ?? '',
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()

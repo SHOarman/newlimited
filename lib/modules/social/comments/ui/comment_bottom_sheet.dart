@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
@@ -7,11 +8,9 @@ import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
 
-import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
-import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
-
 class CommentBottomSheet extends StatelessWidget {
   final String postId;
+  final String? postOwnerId;
   final VoidCallback? onCommentAdded;
   final Function(int)? onTotalCommentsFetched;
   final VoidCallback? onCommentDeleted;
@@ -23,26 +22,33 @@ class CommentBottomSheet extends StatelessWidget {
   CommentBottomSheet({
     super.key,
     required this.postId,
+    this.postOwnerId,
     this.onCommentAdded,
     this.onTotalCommentsFetched,
     this.onCommentDeleted,
     this.isStory = false,
   });
 
+  bool _canDeleteComment(CommentModel comment, String currentUserId) {
+    if (currentUserId.isEmpty || comment.isSending) return false;
+    final isCommentAuthor =
+        comment.userId.isNotEmpty && comment.userId == currentUserId;
+    final isPostOwner =
+        postOwnerId != null && postOwnerId!.isNotEmpty && postOwnerId == currentUserId;
+    return isCommentAuthor || isPostOwner;
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => CommentBloc(getIt())..add(FetchComments(postId, isStory: isStory)),
-      child: BlocBuilder<CommentBloc, CommentState>(
-        builder: (context, state) {
+      child: BlocConsumer<CommentBloc, CommentState>(
+        listener: (context, state) {
           if (state is CommentsLoaded && onTotalCommentsFetched != null) {
-            int totalCount = 0;
-            for (var comment in state.comments) {
-              totalCount += 1 + comment.replyCount;
-            }
-            Future.microtask(() => onTotalCommentsFetched!(totalCount));
+            onTotalCommentsFetched!(state.totalCount);
           }
-
+        },
+        builder: (context, state) {
           return Container(
             height: MediaQuery.of(context).size.height * 0.75,
             decoration: const BoxDecoration(
@@ -74,9 +80,11 @@ class CommentBottomSheet extends StatelessWidget {
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const Text(
-          "Comments",
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
+        Text(
+          (state is CommentsLoaded && state.totalCount > 0)
+              ? "Comments (${state.totalCount})"
+              : "Comments",
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
         ),
         const SizedBox(height: 12),
       ],
@@ -91,18 +99,18 @@ class CommentBottomSheet extends StatelessWidget {
       return ListView.builder(
         itemCount: state.comments.length,
         itemBuilder: (context, index) {
-          return _buildCommentThread(context, state.comments[index]);
+          return _buildCommentThread(context, state.comments[index], state.currentUserId);
         },
       );
     }
     return const SizedBox.shrink();
   }
 
-  Widget _buildCommentThread(BuildContext context, CommentModel comment) {
+  Widget _buildCommentThread(BuildContext context, CommentModel comment, String currentUserId) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildCommentItem(context, comment, isReply: false),
+        _buildCommentItem(context, comment, currentUserId: currentUserId, isReply: false),
         
         if (comment.isRepliesLoading)
           Padding(
@@ -174,7 +182,13 @@ class CommentBottomSheet extends StatelessWidget {
                 Expanded(
                   child: Column(
                     children: comment.replies
-                        .map((reply) => _buildCommentItem(context, reply, isReply: true, parentId: comment.id))
+                        .map((reply) => _buildCommentItem(
+                              context,
+                              reply,
+                              currentUserId: currentUserId,
+                              isReply: true,
+                              parentId: comment.id,
+                            ))
                         .toList(),
                   ),
                 ),
@@ -212,11 +226,20 @@ class CommentBottomSheet extends StatelessWidget {
     );
   }
 
-  Widget _buildCommentItem(BuildContext context, CommentModel comment, {required bool isReply, String? parentId}) {
+  Widget _buildCommentItem(
+    BuildContext context,
+    CommentModel comment, {
+    required String currentUserId,
+    required bool isReply,
+    String? parentId,
+  }) {
     final avatarSize = isReply ? 28.0 : 40.0;
+    final canDelete = _canDeleteComment(comment, currentUserId);
     
     return GestureDetector(
-      onLongPress: () => _showDeleteOption(context, comment.id, parentId: parentId),
+      onLongPress: canDelete
+          ? () => _showDeleteOption(context, comment.id, parentId: parentId)
+          : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
         child: Row(
@@ -229,10 +252,13 @@ class CommentBottomSheet extends StatelessWidget {
               decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.grey[300]),
               clipBehavior: Clip.antiAlias,
               child: (comment.userAvatar.isNotEmpty)
-                  ? Image.network(
-                      comment.userAvatar,
+                  ? CachedNetworkImage(
+                      imageUrl: comment.userAvatar,
+                      memCacheWidth: 120,
+                      fadeInDuration: const Duration(milliseconds: 100),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Icon(Icons.person, color: Colors.white, size: isReply ? 16 : 24),
+                      placeholder: (_, __) => Container(color: Colors.grey[300]),
+                      errorWidget: (_, __, ___) => Icon(Icons.person, color: Colors.white, size: isReply ? 16 : 24),
                     )
                   : Icon(Icons.person, color: Colors.white, size: isReply ? 16 : 24),
             ),
@@ -244,10 +270,17 @@ class CommentBottomSheet extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        comment.userName,
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87, fontSize: 14),
+                      Flexible(
+                        child: Text(
+                          comment.userName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87, fontSize: 14),
+                        ),
                       ),
+                      if (comment.isVerified) ...[
+                        const SizedBox(width: 4),
+                        const Icon(Icons.verified, color: Colors.blue, size: 14),
+                      ],
                       const SizedBox(width: 8),
                       if (comment.isSending) ...[
                         const SizedBox(
@@ -336,18 +369,20 @@ class CommentBottomSheet extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(width: 12),
-                // Delete / Options Menu
-                GestureDetector(
-                  onTap: () {
-                    _showCommentOptions(context, comment, parentId);
-                  },
-                  child: Icon(
-                    Icons.more_horiz,
-                    size: 16,
-                    color: Colors.grey[500],
+                if (canDelete) ...[
+                  const SizedBox(width: 12),
+                  // Delete / Options Menu (only for comment author or post owner)
+                  GestureDetector(
+                    onTap: () {
+                      _showCommentOptions(context, comment, parentId);
+                    },
+                    child: Icon(
+                      Icons.more_horiz,
+                      size: 16,
+                      color: Colors.grey[500],
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
@@ -371,11 +406,17 @@ class CommentBottomSheet extends StatelessWidget {
                 leading: const Icon(Icons.delete, color: Colors.redAccent),
                 title: const Text('Delete Comment', style: TextStyle(color: Colors.redAccent)),
                 onTap: () {
-                  context.read<CommentBloc>().add(DeleteCommentRequested(comment.id, parentId: parentId));
-                  try {
-                    context.read<FeedBloc>().add(CommentCountDecremented(postId));
-                  } catch (_) {}
-                  onCommentDeleted?.call();
+                  context.read<CommentBloc>().add(
+                    DeleteCommentRequested(
+                      comment.id,
+                      parentId: parentId,
+                      onSuccess: () {
+                        if (onTotalCommentsFetched == null) {
+                          onCommentDeleted?.call();
+                        }
+                      },
+                    ),
+                  );
                   Navigator.pop(ctx);
                 },
               ),
@@ -482,7 +523,7 @@ class CommentBottomSheet extends StatelessWidget {
               if (state is CommentsLoaded && state.currentUserAvatar.isNotEmpty)
                 CircleAvatar(
                   radius: 18,
-                  backgroundImage: NetworkImage(state.currentUserAvatar),
+                  backgroundImage: CachedNetworkImageProvider(state.currentUserAvatar, maxWidth: 120),
                   backgroundColor: Colors.grey[300],
                 )
               else
@@ -538,7 +579,7 @@ class CommentBottomSheet extends StatelessWidget {
                     context.read<CommentBloc>().add(AddComment(postId, _commentController.text, parentId, isStory: isStory));
                     _commentController.clear();
                     context.read<CommentBloc>().add(CancelReplyMode());
-                    if (onCommentAdded != null) {
+                    if (onTotalCommentsFetched == null && onCommentAdded != null) {
                       onCommentAdded!();
                     }
                   }
@@ -597,7 +638,17 @@ class CommentBottomSheet extends StatelessWidget {
                 style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
               ),
               onTap: () {
-                context.read<CommentBloc>().add(DeleteCommentRequested(commentId, parentId: parentId));
+                context.read<CommentBloc>().add(
+                  DeleteCommentRequested(
+                    commentId,
+                    parentId: parentId,
+                    onSuccess: () {
+                      if (onTotalCommentsFetched == null) {
+                        onCommentDeleted?.call();
+                      }
+                    },
+                  ),
+                );
                 Navigator.pop(innerContext);
               },
             ),

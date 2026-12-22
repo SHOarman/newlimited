@@ -166,6 +166,7 @@ class ReelItem extends StatelessWidget {
                   create: (context) => CommentInteractionBloc(getIt()),
                   child: comments.CommentBottomSheet(
                     postId: post.id,
+                    postOwnerId: post.userId.isNotEmpty ? post.userId : post.user?.id,
                     onCommentAdded: () {
                       parentContext.read<FeedBloc>().add(
                             CommentCountIncremented(post.id),
@@ -654,6 +655,7 @@ class ReelItem extends StatelessWidget {
                   create: (context) => CommentInteractionBloc(getIt()),
                   child: comments.CommentBottomSheet(
                     postId: post.id,
+                    postOwnerId: post.userId.isNotEmpty ? post.userId : post.user?.id,
                     onCommentAdded: () {
                       parentContext.read<FeedBloc>().add(
                             CommentCountIncremented(post.id),

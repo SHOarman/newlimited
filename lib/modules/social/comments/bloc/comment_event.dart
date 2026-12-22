@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
 
 abstract class CommentEvent {}
@@ -36,7 +37,8 @@ class ToggleCommentLike extends CommentEvent {
 class DeleteCommentRequested extends CommentEvent {
   final String commentId;
   final String? parentId; // Needed if it's a reply
-  DeleteCommentRequested(this.commentId, {this.parentId});
+  final VoidCallback? onSuccess;
+  DeleteCommentRequested(this.commentId, {this.parentId, this.onSuccess});
 }
 
 class FetchReplies extends CommentEvent {
