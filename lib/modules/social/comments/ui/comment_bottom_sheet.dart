@@ -153,7 +153,9 @@ class CommentBottomSheet extends StatelessWidget {
                 const SizedBox(width: 8),
                 GestureDetector(
                   onTap: () {
-                    context.read<CommentBloc>().add(FetchReplies(comment.id));
+                    context.read<CommentBloc>().add(
+                      FetchReplies(comment.id, isStory: isStory),
+                    );
                   },
                   child: Text(
                     comment.replyCount == 1 ? "View 1 reply" : "View all ${comment.replyCount} replies",
@@ -328,7 +330,9 @@ class CommentBottomSheet extends StatelessWidget {
                             !comment.isRepliesLoaded &&
                             !comment.isRepliesLoading &&
                             comment.replyCount > 0) {
-                          context.read<CommentBloc>().add(FetchReplies(comment.id));
+                          context.read<CommentBloc>().add(
+                            FetchReplies(comment.id, isStory: isStory),
+                          );
                         }
 
                         _commentController.text = "@${comment.userName} ";

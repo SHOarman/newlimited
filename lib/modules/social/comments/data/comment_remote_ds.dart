@@ -38,8 +38,17 @@ class CommentRemoteDs {
     String accessToken,
     String commentId,
     String postId,
-    String message,
-  ) async {
+    String message, {
+    bool isStory = false,
+  }) async {
+    if (isStory) {
+      return apiClient.sendStoryCommentReply(
+        accessToken,
+        commentId,
+        postId,
+        message,
+      );
+    }
     return apiClient.sendReplyToComment(
       accessToken,
       commentId,

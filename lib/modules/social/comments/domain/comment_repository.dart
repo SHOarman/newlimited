@@ -10,14 +10,19 @@ abstract class CommentRepository {
   Future<dynamic> sendCommentReply(
     String commentId,
     String postId,
-    String message,
-  );
+    String message, {
+    bool isStory = false,
+  });
 
   Future<dynamic> deleteComment(String commentId);
 
   Future<dynamic> deleteStoryComment(String storyId, String commentId);
 
-  Future<dynamic> getCommentReplies(String commentId, {bool forceRefresh = false});
+  Future<dynamic> getCommentReplies(
+    String commentId, {
+    bool forceRefresh = false,
+    bool isStory = false,
+  });
   
   Future<dynamic> getCommentReactions(String commentId, {bool forceRefresh = false});
 

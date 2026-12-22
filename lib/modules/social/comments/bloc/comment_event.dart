@@ -58,7 +58,8 @@ class DeleteCommentRequested extends CommentEvent {
 
 class FetchReplies extends CommentEvent {
   final String commentId;
-  FetchReplies(this.commentId);
+  final bool isStory;
+  FetchReplies(this.commentId, {this.isStory = false});
 }
 
 class CollapseReplies extends CommentEvent {

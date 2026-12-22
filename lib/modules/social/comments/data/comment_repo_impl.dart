@@ -65,11 +65,18 @@ class CommentRepoImpl implements CommentRepository {
   Future<dynamic> sendCommentReply(
     String commentId,
     String postId,
-    String message,
-  ) async {
+    String message, {
+    bool isStory = false,
+  }) async {
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
-      final res = await remoteDs.sendCommentReply(accessToken, commentId, postId, message);
+      final res = await remoteDs.sendCommentReply(
+        accessToken,
+        commentId,
+        postId,
+        message,
+        isStory: isStory,
+      );
       _cachedCommentReplies.remove(commentId); // Invalidate replies cache for parent comment
       _cachedPostComments.remove(postId); // Invalidate parent comments cache to update count
       return res;
@@ -104,14 +111,21 @@ class CommentRepoImpl implements CommentRepository {
   }
 
   @override
-  Future<dynamic> getCommentReplies(String commentId, {bool forceRefresh = false}) async {
-    if (!forceRefresh && _cachedCommentReplies.containsKey(commentId)) {
-      return _cachedCommentReplies[commentId];
+  Future<dynamic> getCommentReplies(
+    String commentId, {
+    bool forceRefresh = false,
+    bool isStory = false,
+  }) async {
+    final cacheKey = isStory ? 'story_$commentId' : commentId;
+    if (!forceRefresh && _cachedCommentReplies.containsKey(cacheKey)) {
+      return _cachedCommentReplies[cacheKey];
     }
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
-      final res = await remoteDs.apiClient.getReplies(accessToken, commentId);
-      _cachedCommentReplies[commentId] = res;
+      final res = isStory
+          ? await remoteDs.apiClient.getStoryCommentReplies(accessToken, commentId)
+          : await remoteDs.apiClient.getReplies(accessToken, commentId);
+      _cachedCommentReplies[cacheKey] = res;
       return res;
     }
     return null;

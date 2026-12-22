@@ -2196,6 +2196,55 @@ class ApiClient {
     return {"error": response.body, "status": response.statusCode};
   }
 
+  /// Reply to Story Comment — POST /api/stories/comments/:commentId/reply
+  Future<dynamic> sendStoryCommentReply(
+    String accessToken,
+    String commentId,
+    String storyId,
+    String message,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/comments/$commentId/reply");
+    final response = await http.post(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+      body: jsonEncode({
+        "story_id": storyId,
+        "parent_id": commentId,
+        "text": message,
+      }),
+    );
+    print("Send story comment reply (${response.statusCode}): ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.trim().isNotEmpty ? jsonDecode(response.body) : {};
+    }
+    throw Exception("Failed to reply to story comment (${response.statusCode}): ${response.body}");
+  }
+
+  /// Get Story Comment Replies — GET /api/stories/comments/:commentId/replies
+  Future<dynamic> getStoryCommentReplies(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/comments/$commentId/replies");
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
+    print("Get story comment replies (${response.statusCode}): ${response.body}");
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.trim().isNotEmpty ? jsonDecode(response.body) : {};
+    }
+    return {"data": []};
+  }
+
   /// Delete Story Comment — DELETE /api/stories/:storyId/comments/:commentId
   Future<dynamic> deleteStoryComment(
     String accessToken,

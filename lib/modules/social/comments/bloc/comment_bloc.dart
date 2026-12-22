@@ -76,6 +76,7 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
             event.parentId!,
             event.postId,
             event.text,
+            isStory: event.isStory,
           );
         }
 
@@ -330,21 +331,39 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
       }
 
       try {
-        final repliesResponse = await repository.getCommentReplies(event.commentId);
+        final repliesResponse = await repository.getCommentReplies(
+          event.commentId,
+          forceRefresh: true,
+          isStory: event.isStory,
+        );
 
         List<dynamic> repliesList = [];
         if (repliesResponse is List) {
           repliesList = repliesResponse;
         } else if (repliesResponse is Map) {
-          if (repliesResponse['data'] != null && repliesResponse['data'] is List) {
-            repliesList = repliesResponse['data'];
-          } else if (repliesResponse['replies'] != null) {
+          if (repliesResponse['replies'] is List) {
             repliesList = repliesResponse['replies'];
+          } else if (repliesResponse['data'] is List) {
+            repliesList = repliesResponse['data'];
+          } else if (repliesResponse['data'] is Map &&
+              repliesResponse['data']['replies'] is List) {
+            repliesList = repliesResponse['data']['replies'];
+          } else if (repliesResponse['comments'] is List) {
+            repliesList = repliesResponse['comments'];
           }
         }
 
         final parsedReplies = repliesList.map((r) {
           final reply = Comment.fromJson(r);
+          final int liveReactionCount = r is Map
+              ? ((r['reaction_count'] is num)
+                  ? (r['reaction_count'] as num).toInt()
+                  : ((r['like_count'] is num)
+                      ? (r['like_count'] as num).toInt()
+                      : reply.likeCount))
+              : reply.likeCount;
+          final bool hasUserReacted =
+              (reply.userReaction != null && reply.userReaction!.isNotEmpty);
           return CommentModel(
             id: reply.id,
             userId: reply.userId,
@@ -353,6 +372,8 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
             isVerified: reply.user.isVerified,
             text: reply.text,
             createdAt: reply.createdAt,
+            likeCount: liveReactionCount,
+            isLiked: hasUserReacted,
             parentId: event.commentId,
           );
         }).toList();
@@ -361,8 +382,10 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         final userDetails = await repository.getAuthUserDetails();
         final currentUserId = userDetails['userId'] ?? '';
 
-        // Fetch reactions for each reply
-        final finalReplies = await Future.wait(parsedReplies.map((reply) async {
+        // Fetch reactions for post comment replies (story replies already carry live reaction_count & user_reaction)
+        final finalReplies = event.isStory
+            ? parsedReplies
+            : await Future.wait(parsedReplies.map((reply) async {
           int rLikeCount = 0;
           bool rIsLiked = false;
           try {
@@ -532,14 +555,23 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           final shouldFetchReplies = (targetParentId != null && comment.id == targetParentId);
           List<dynamic> repliesList = [];
           if (shouldFetchReplies) {
-            final repliesResponse = await repository.getCommentReplies(comment.id, forceRefresh: true);
+            final repliesResponse = await repository.getCommentReplies(
+              comment.id,
+              forceRefresh: true,
+              isStory: isStory,
+            );
             if (repliesResponse is List) {
               repliesList = repliesResponse;
             } else if (repliesResponse is Map) {
-              if (repliesResponse['data'] != null && repliesResponse['data'] is List) {
-                repliesList = repliesResponse['data'];
-              } else if (repliesResponse['replies'] != null) {
+              if (repliesResponse['replies'] is List) {
                 repliesList = repliesResponse['replies'];
+              } else if (repliesResponse['data'] is List) {
+                repliesList = repliesResponse['data'];
+              } else if (repliesResponse['data'] is Map &&
+                  repliesResponse['data']['replies'] is List) {
+                repliesList = repliesResponse['data']['replies'];
+              } else if (repliesResponse['comments'] is List) {
+                repliesList = repliesResponse['comments'];
               }
             }
           }
