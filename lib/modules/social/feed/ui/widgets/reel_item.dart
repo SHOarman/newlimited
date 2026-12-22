@@ -21,28 +21,72 @@ import 'package:get/get.dart';
 import '../../../profiles/ui/profile_page.dart';
 import '../../controllers/video_controller.dart';
 
-class ReelItem extends StatelessWidget {
+class ReelItem extends StatefulWidget {
   final PostModel post;
   final bool isActive;
 
-  final videoController = Get.put(VideoController(), permanent: true);
-
-  ReelItem({
+  const ReelItem({
     super.key,
     required this.post,
     required this.isActive,
-  }) {
-    if (post.media.isNotEmpty) {
-      final videoUrl = post.media[0].url;
+  });
+
+  @override
+  State<ReelItem> createState() => _ReelItemState();
+}
+
+class _ReelItemState extends State<ReelItem> {
+  late final VideoController videoController;
+
+  PostModel get post => widget.post;
+  bool get isActive => widget.isActive;
+
+  String get _videoUrl => post.media.isNotEmpty ? post.media[0].url : '';
+
+  @override
+  void initState() {
+    super.initState();
+    videoController = Get.isRegistered<VideoController>()
+        ? Get.find<VideoController>()
+        : Get.put(VideoController(), permanent: true);
+
+    if (widget.isActive && _videoUrl.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (isActive) {
-          VideoPreloader.markActive(videoUrl);
-          videoController.onVideoVisible(videoUrl);
-        } else {
-          videoController.onVideoHidden(videoUrl);
+        if (mounted && widget.isActive) {
+          videoController.onVideoVisible(_videoUrl);
         }
       });
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant ReelItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldUrl = oldWidget.post.media.isNotEmpty ? oldWidget.post.media[0].url : '';
+    final newUrl = _videoUrl;
+
+    // Only react to actual active-state or video-URL changes.
+    // Likes/comments/shares rebuild this widget with the same isActive & URL,
+    // so we do NOT touch the video player and playback continues smoothly!
+    if (oldWidget.isActive != widget.isActive || oldUrl != newUrl) {
+      if (widget.isActive && newUrl.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.isActive) {
+            videoController.onVideoVisible(newUrl);
+          }
+        });
+      } else if (oldWidget.isActive && !widget.isActive && oldUrl.isNotEmpty) {
+        videoController.onVideoHidden(oldUrl);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.isActive && _videoUrl.isNotEmpty) {
+      videoController.onVideoHidden(_videoUrl);
+    }
+    super.dispose();
   }
 
   Widget _buildWebSidebarSection(BuildContext context) {
@@ -343,6 +387,31 @@ class ReelItem extends StatelessWidget {
                   ),
                 ),
               ),
+
+            // Sound / Mute toggle button
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 56,
+              right: 14,
+              child: GestureDetector(
+                onTap: videoController.toggleMute,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: const BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Obx(
+                    () => Icon(
+                      videoController.isMuted.value
+                          ? Icons.volume_off_rounded
+                          : Icons.volume_up_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         );
       });

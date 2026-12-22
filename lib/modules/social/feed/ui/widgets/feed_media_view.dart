@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:get/get.dart';
+import 'package:limlit_new/core/utils/media_cache_manager.dart';
 import 'package:limlit_new/modules/social/feed/controllers/video_controller.dart';
 
 class FeedMediaView extends StatelessWidget {
@@ -75,10 +76,13 @@ class FeedMediaView extends StatelessWidget {
     if (thumbnailUrl != null && thumbnailUrl!.isNotEmpty) {
       return CachedNetworkImage(
         imageUrl: thumbnailUrl!,
+        cacheManager: MediaCacheManager.imageCacheManager,
         fit: BoxFit.cover,
         width: double.infinity,
         memCacheWidth: 800,
-        fadeInDuration: const Duration(milliseconds: 120),
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        useOldImageOnUrlChange: true,
         errorWidget: (context, _, __) => Container(color: Colors.black),
       );
     }
@@ -100,14 +104,16 @@ class FeedMediaView extends StatelessWidget {
         onTap: () => _handleTap(context),
         child: CachedNetworkImage(
           imageUrl: url!,
+          cacheManager: MediaCacheManager.imageCacheManager,
           fit: BoxFit.cover,
           alignment: const Alignment(0, -0.25),
           width: double.infinity,
           memCacheWidth: 800,
-          fadeInDuration: const Duration(milliseconds: 120),
+          fadeInDuration: Duration.zero,
+          fadeOutDuration: Duration.zero,
+          useOldImageOnUrlChange: true,
           placeholder: (context, url) => Container(
-            color: Colors.grey[900],
-            child: const Center(child: CircularProgressIndicator(color: Color(0xFFE0316E))),
+            color: Colors.grey[200],
           ),
           errorWidget: (context, url, error) => Container(
             color: Colors.grey[900],
@@ -119,7 +125,9 @@ class FeedMediaView extends StatelessWidget {
       );
     }
 
-    final videoController = Get.put(VideoController(), permanent: true);
+    final videoController = Get.isRegistered<VideoController>()
+        ? Get.find<VideoController>()
+        : Get.put(VideoController(), permanent: true);
     final videoUrl = url!;
 
     return VisibilityDetector(
@@ -319,9 +327,14 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
               return Center(
                 child: CachedNetworkImage(
                   imageUrl: _urls[index],
+                  cacheManager: MediaCacheManager.imageCacheManager,
+                  memCacheWidth: 1080,
                   fit: BoxFit.contain,
                   width: double.infinity,
                   height: double.infinity,
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  useOldImageOnUrlChange: true,
                   placeholder: (context, url) => const Center(
                     child: CircularProgressIndicator(color: Color(0xfff50083)),
                   ),

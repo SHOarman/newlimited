@@ -1,3 +1,4 @@
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/feed_remote_datasource.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
@@ -14,10 +15,32 @@ class FeedRepositoryImpl implements FeedRepository {
   });
 
   @override
-  Future<List<PostModel>?> getFeed({int page = 1, int limit = 30}) async {
+  Future<List<PostModel>?> getFeed({int page = 1, int limit = 15}) async {
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
       return remoteDatasource.getFeed(accessToken, page: page, limit: limit);
+    } else {
+      localDataSource.clearAll();
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
+  Future<FeedPageResult> getFeedPage({
+    String tab = 'all',
+    String? type,
+    String? cursor,
+    int limit = 15,
+  }) async {
+    final accessToken = await localDataSource.getToken();
+    if (accessToken != null) {
+      return remoteDatasource.getFeedPage(
+        accessToken,
+        tab: tab,
+        type: type,
+        cursor: cursor,
+        limit: limit,
+      );
     } else {
       localDataSource.clearAll();
       throw Exception('No access token found');

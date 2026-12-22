@@ -17,6 +17,7 @@ class PostModel {
   final PollModel? poll;
   final DateTime? createdAt;
   final bool isSaved;
+  final bool isSeen;
   final String userReaction;
   final PostModel? sharedPost;
 
@@ -45,6 +46,7 @@ class PostModel {
     this.poll,
     this.createdAt,
     this.isSaved = false,
+    this.isSeen = false,
     this.userReaction = '',
     this.sharedPost,
   });
@@ -66,6 +68,7 @@ class PostModel {
     PollModel? poll,
     DateTime? createdAt,
     bool? isSaved,
+    bool? isSeen,
     String? userReaction,
     PostModel? sharedPost,
   }) {
@@ -86,6 +89,7 @@ class PostModel {
       poll: poll ?? this.poll,
       createdAt: createdAt ?? this.createdAt,
       isSaved: isSaved ?? this.isSaved,
+      isSeen: isSeen ?? this.isSeen,
       userReaction: userReaction ?? this.userReaction,
       sharedPost: sharedPost ?? this.sharedPost,
     );
@@ -238,6 +242,7 @@ class PostModel {
 
       // Interaction from nested objects
       isSaved: interaction['is_saved'] ?? false,
+      isSeen: json['is_seen'] == true,
       userReaction: interaction['user_reaction']?.toString() ??
           interaction['reaction_type']?.toString() ??
           json['user_reaction']?.toString() ??

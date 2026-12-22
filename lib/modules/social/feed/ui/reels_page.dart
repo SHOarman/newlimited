@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/gestures.dart';
+import 'package:get/get.dart';
 import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
+import 'package:limlit_new/modules/social/feed/controllers/video_controller.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/reel_item.dart';
 
-class ReelsPage extends StatelessWidget {
+class ReelsPage extends StatefulWidget {
   final List<PostModel>? videoPosts;
   final int? initialIndex;
   final bool isActive;
@@ -20,49 +22,106 @@ class ReelsPage extends StatelessWidget {
     this.isActive = true,
   });
 
-  void _loadMore(BuildContext context) {
-    final feedBloc = context.read<FeedBloc>();
-    if (feedBloc.state is FeedLoaded) {
-      final state = feedBloc.state as FeedLoaded;
-      if (!state.hasReachedMax && !state.isLoadingMore) {
-        feedBloc.add(LoadMoreFeedRequested());
+  @override
+  State<ReelsPage> createState() => _ReelsPageState();
+}
+
+class _ReelsPageState extends State<ReelsPage>
+    with SingleTickerProviderStateMixin {
+  static const List<String> _tabTitles = [
+    'Community',
+    'Following',
+    'Connections',
+    'Groups',
+  ];
+
+  late final TabController _tabController;
+  int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: _tabTitles.length, vsync: this);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReelsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive && !widget.isActive) {
+      if (Get.isRegistered<VideoController>()) {
+        Get.find<VideoController>().pauseAll();
+      }
+      VideoPreloader.disposeAll();
+    }
+  }
+
+  void _onTabChanged() {
+    final newIndex = _tabController.index;
+    if (newIndex != _selectedIndex) {
+      if (Get.isRegistered<VideoController>()) {
+        Get.find<VideoController>().pauseAll();
+      }
+      setState(() {
+        _selectedIndex = newIndex;
+      });
+      final feedState = context.read<FeedBloc>().state;
+      if (feedState is FeedLoaded && widget.isActive) {
+        final apiTab = _apiTabForTitle(_tabTitles[newIndex]);
+        _ensureTabLoaded(context, feedState, apiTab);
       }
     }
   }
 
-  List<PostModel> _filterVideoPosts(List<PostModel> allPosts, String filter) {
-    List<PostModel> filtered;
-    switch (filter) {
-      case 'Community':
-        filtered = allPosts;
-        break;
+  static String _apiTabForTitle(String title) {
+    switch (title) {
       case 'Following':
-        filtered = allPosts.where((post) => post.user?.isFollowing == true).toList();
-        break;
+        return 'following';
       case 'Connections':
-        filtered = allPosts.where((post) => post.user?.isFollowing == true && post.user?.isFollowedBy == true).toList();
-        break;
+        return 'connections';
       case 'Groups':
-        filtered = allPosts
-            .where((post) =>
-                post.audienceType.toLowerCase() == 'group' ||
-                post.audienceType.toLowerCase() == 'groups')
-            .toList();
-        break;
+        return 'groups';
+      case 'Community':
       default:
-        filtered = allPosts;
+        return 'all';
     }
-    return filtered
-        .where((post) =>
-            post.type == 'video' ||
-            (post.media.isNotEmpty && post.media[0].mediaType == 'video'))
-        .toList();
+  }
+
+  void _ensureTabLoaded(BuildContext context, FeedLoaded state, String apiTab) {
+    final tabData = state.tabData(apiTab, isReels: true);
+    if (!tabData.hasLoaded && !tabData.isLoading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<FeedBloc>().add(
+              FeedTabRequested(tab: apiTab, isReels: true),
+            );
+      });
+    }
+  }
+
+  void _loadMoreTab(BuildContext context, String apiTab) {
+    final feedBloc = context.read<FeedBloc>();
+    if (feedBloc.state is FeedLoaded) {
+      final tabData = (feedBloc.state as FeedLoaded).tabData(apiTab, isReels: true);
+      if (tabData.hasNextPage &&
+          tabData.nextCursor.isNotEmpty &&
+          !tabData.isLoadingMore &&
+          !tabData.isLoading) {
+        feedBloc.add(LoadMoreTabFeedRequested(tab: apiTab, isReels: true));
+      }
+    }
   }
 
   Widget _buildWebReelsSidebar(BuildContext context, FeedLoaded state) {
-    final String selectedTab = state.appliedFilter ?? 'Community';
+    final String selectedTab = _tabTitles[_selectedIndex];
     final Color primaryColor = const Color(0xfff50083);
-    final filters = ['Community', 'Following', 'Connections', 'Groups'];
 
     Widget buildSidebarItem(String title, IconData icon) {
       final isSelected = selectedTab == title;
@@ -77,10 +136,9 @@ class ReelsPage extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             onTap: () {
-              final targetIndex = filters.indexOf(title);
+              final targetIndex = _tabTitles.indexOf(title);
               if (targetIndex != -1) {
-                context.read<FeedBloc>().add(FilterChanged(title));
-                DefaultTabController.of(context).animateTo(targetIndex);
+                _tabController.animateTo(targetIndex);
               }
             },
             leading: Icon(
@@ -137,17 +195,17 @@ class ReelsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isWeb = MediaQuery.of(context).size.width > 900;
 
-    if (!isActive) {
+    if (!widget.isActive) {
       VideoPreloader.disposeAll();
     }
 
-    if (videoPosts != null) {
+    if (widget.videoPosts != null) {
       return Scaffold(
         backgroundColor: Colors.black,
         body: ReelSwiperWidget(
-          posts: videoPosts!,
-          isActive: isActive,
-          initialIndex: initialIndex ?? 0,
+          posts: widget.videoPosts!,
+          isActive: widget.isActive,
+          initialIndex: widget.initialIndex ?? 0,
         ),
       );
     }
@@ -164,94 +222,68 @@ class ReelsPage extends StatelessWidget {
         }
 
         if (state is FeedLoaded) {
-          final communityVideos = _filterVideoPosts(state.allPosts, 'Community');
-          final followingVideos = _filterVideoPosts(state.allPosts, 'Following');
-          final connectionsVideos = _filterVideoPosts(state.allPosts, 'Connections');
-          final groupsVideos = _filterVideoPosts(state.allPosts, 'Groups');
+          if (widget.isActive) {
+            final activeApiTab = _apiTabForTitle(_tabTitles[_selectedIndex]);
+            _ensureTabLoaded(context, state, activeApiTab);
+          }
 
-          final filters = ['Community', 'Following', 'Connections', 'Groups'];
-          final currentFilterIndex = filters.indexOf(state.appliedFilter ?? 'Community');
-          final initialTab = currentFilterIndex != -1 ? currentFilterIndex : 0;
+          Widget buildReelTab(String apiTab, int tabIndex) {
+            final tabIsActive = widget.isActive && (_selectedIndex == tabIndex);
+            final tabData = state.tabData(apiTab, isReels: true);
+            if (tabIsActive) {
+              _ensureTabLoaded(context, state, apiTab);
+            }
+            if ((tabData.isLoading || !tabData.hasLoaded) && tabData.posts.isEmpty) {
+              return const Center(
+                child: CircularProgressIndicator(color: Color(0xfff50083)),
+              );
+            }
+            return ReelSwiperWidget(
+              key: ValueKey('reels_tab_$apiTab'),
+              posts: tabData.posts,
+              isActive: tabIsActive,
+              onLoadMore: () => _loadMoreTab(context, apiTab),
+            );
+          }
 
-          return DefaultTabController(
-            key: ValueKey(state.appliedFilter ?? 'Community'),
-            length: 4,
-            initialIndex: initialTab,
-            child: Builder(
-              builder: (context) {
-                final tabController = DefaultTabController.of(context);
-
-                if (isWeb) {
-                  return Scaffold(
-                    backgroundColor: const Color(0xFF0F0F0F),
-                    body: Row(
+          if (isWeb) {
+            return Scaffold(
+              backgroundColor: const Color(0xFF0F0F0F),
+              body: Row(
+                children: [
+                  _buildWebReelsSidebar(context, state),
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabController,
+                      physics: const NeverScrollableScrollPhysics(),
                       children: [
-                        _buildWebReelsSidebar(context, state),
-                        Expanded(
-                          child: TabBarView(
-                            physics: const NeverScrollableScrollPhysics(),
-                            children: [
-                              ReelSwiperWidget(
-                                posts: communityVideos,
-                                isActive: isActive && (tabController.index == 0),
-                                onLoadMore: () => _loadMore(context),
-                              ),
-                              ReelSwiperWidget(
-                                posts: followingVideos,
-                                isActive: isActive && (tabController.index == 1),
-                                onLoadMore: () => _loadMore(context),
-                              ),
-                              ReelSwiperWidget(
-                                posts: connectionsVideos,
-                                isActive: isActive && (tabController.index == 2),
-                                onLoadMore: () => _loadMore(context),
-                              ),
-                              ReelSwiperWidget(
-                                posts: groupsVideos,
-                                isActive: isActive && (tabController.index == 3),
-                                onLoadMore: () => _loadMore(context),
-                              ),
-                            ],
-                          ),
-                        ),
+                        buildReelTab('all', 0),
+                        buildReelTab('following', 1),
+                        buildReelTab('connections', 2),
+                        buildReelTab('groups', 3),
                       ],
                     ),
-                  );
-                }
-
-                return Scaffold(
-                  backgroundColor: Colors.black,
-                  body: Stack(
-                    children: [
-                      TabBarView(
-                        children: [
-                          ReelSwiperWidget(
-                            posts: communityVideos,
-                            isActive: isActive && (tabController.index == 0),
-                            onLoadMore: () => _loadMore(context),
-                          ),
-                          ReelSwiperWidget(
-                            posts: followingVideos,
-                            isActive: isActive && (tabController.index == 1),
-                            onLoadMore: () => _loadMore(context),
-                          ),
-                          ReelSwiperWidget(
-                            posts: connectionsVideos,
-                            isActive: isActive && (tabController.index == 2),
-                            onLoadMore: () => _loadMore(context),
-                          ),
-                          ReelSwiperWidget(
-                            posts: groupsVideos,
-                            isActive: isActive && (tabController.index == 3),
-                            onLoadMore: () => _loadMore(context),
-                          ),
-                        ],
-                      ),
-                      _buildTopTabsOverlay(context, state),
-                    ],
                   ),
-                );
-              },
+                ],
+              ),
+            );
+          }
+
+          return Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(
+              children: [
+                TabBarView(
+                  controller: _tabController,
+                  children: [
+                    buildReelTab('all', 0),
+                    buildReelTab('following', 1),
+                    buildReelTab('connections', 2),
+                    buildReelTab('groups', 3),
+                  ],
+                ),
+                _buildTopTabsOverlay(context),
+              ],
             ),
           );
         }
@@ -269,20 +301,14 @@ class ReelsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildTopTabsOverlay(BuildContext context, FeedLoaded state) {
-    String selectedTab = state.appliedFilter ?? 'Community';
+  Widget _buildTopTabsOverlay(BuildContext context) {
     final Color primaryColor = const Color(0xfff50083);
-    final filters = ['Community', 'Following', 'Connections', 'Groups'];
 
-    Widget buildTabItem(String title) {
-      final isSelected = selectedTab == title;
+    Widget buildTabItem(String title, int index) {
+      final isSelected = _selectedIndex == index;
       return GestureDetector(
         onTap: () {
-          final targetIndex = filters.indexOf(title);
-          if (targetIndex != -1) {
-            context.read<FeedBloc>().add(FilterChanged(title));
-            DefaultTabController.of(context).animateTo(targetIndex);
-          }
+          _tabController.animateTo(index);
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -331,13 +357,13 @@ class ReelsPage extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              buildTabItem('Community'),
+              buildTabItem('Community', 0),
               buildDivider(),
-              buildTabItem('Following'),
+              buildTabItem('Following', 1),
               buildDivider(),
-              buildTabItem('Connections'),
+              buildTabItem('Connections', 2),
               buildDivider(),
-              buildTabItem('Groups'),
+              buildTabItem('Groups', 3),
             ],
           ),
         ),
@@ -346,40 +372,44 @@ class ReelsPage extends StatelessWidget {
   }
 }
 
-class ReelSwiperWidget extends StatelessWidget {
+class ReelSwiperWidget extends StatefulWidget {
   final List<PostModel> posts;
   final bool isActive;
   final int initialIndex;
   final VoidCallback? onLoadMore;
 
-  final PageController _pageController;
-  final ValueNotifier<int> _currentIndexNotifier;
-
-  ReelSwiperWidget({
+  const ReelSwiperWidget({
     super.key,
     required this.posts,
     required this.isActive,
     this.initialIndex = 0,
     this.onLoadMore,
-  })  : _pageController = PageController(initialPage: initialIndex),
-        _currentIndexNotifier = ValueNotifier<int>(initialIndex) {
-    _preloadCurrentAndNext(initialIndex);
+  });
+
+  @override
+  State<ReelSwiperWidget> createState() => _ReelSwiperWidgetState();
+}
+
+class _ReelSwiperWidgetState extends State<ReelSwiperWidget> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: widget.initialIndex);
   }
 
-  void _preloadCurrentAndNext(int index) {
-    if (!isActive || posts.isEmpty) return;
-
-    if (index < posts.length && posts[index].media.isNotEmpty) {
-      VideoPreloader.preload(posts[index].media[0].url);
-    }
-    if (index + 1 < posts.length && posts[index + 1].media.isNotEmpty) {
-      VideoPreloader.preload(posts[index + 1].media[0].url);
-    }
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (posts.isEmpty) {
+    if (widget.posts.isEmpty) {
       return const Center(
         child: Text(
           "No videos available.",
@@ -388,55 +418,60 @@ class ReelSwiperWidget extends StatelessWidget {
       );
     }
 
-    return ValueListenableBuilder<int>(
-      valueListenable: _currentIndexNotifier,
-      builder: (context, currentIndex, child) {
-        return Listener(
-          onPointerSignal: (pointerSignal) {
-            if (pointerSignal is PointerScrollEvent) {
-              if (pointerSignal.scrollDelta.dy > 0) {
-                if (_pageController.position.pixels < _pageController.position.maxScrollExtent) {
-                  _pageController.nextPage(
-                      duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                }
-              } else if (pointerSignal.scrollDelta.dy < 0) {
-                if (_pageController.position.pixels > 0) {
-                  _pageController.previousPage(
-                      duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                }
-              }
-            }
-          },
-          child: PageView.builder(
-            scrollDirection: Axis.vertical,
-            controller: _pageController,
-            physics: const BouncingScrollPhysics(parent: PageScrollPhysics()),
-            itemCount: posts.length,
-            onPageChanged: (index) {
-              _currentIndexNotifier.value = index;
+    final safeIndex = _currentIndex.clamp(0, widget.posts.length - 1);
 
-              if (index + 1 < posts.length) {
-                final nextPost = posts[index + 1];
-                if (nextPost.media.isNotEmpty) {
-                  VideoPreloader.preload(nextPost.media[0].url);
-                }
-              }
-
-              if (index >= posts.length - 2 && onLoadMore != null) {
-                onLoadMore!();
-              }
-            },
-            itemBuilder: (context, index) {
-              final post = posts[index];
-              return ReelItem(
-                key: ValueKey(post.id),
-                post: post,
-                isActive: isActive && (index == currentIndex),
+    return Listener(
+      onPointerSignal: (pointerSignal) {
+        if (pointerSignal is PointerScrollEvent) {
+          if (pointerSignal.scrollDelta.dy > 0) {
+            if (_pageController.hasClients &&
+                _pageController.position.pixels < _pageController.position.maxScrollExtent) {
+              _pageController.nextPage(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeInOut,
               );
-            },
-          ),
-        );
+            }
+          } else if (pointerSignal.scrollDelta.dy < 0) {
+            if (_pageController.hasClients && _pageController.position.pixels > 0) {
+              _pageController.previousPage(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeInOut,
+              );
+            }
+          }
+        }
       },
+      child: PageView.builder(
+        scrollDirection: Axis.vertical,
+        controller: _pageController,
+        physics: const BouncingScrollPhysics(parent: PageScrollPhysics()),
+        itemCount: widget.posts.length,
+        onPageChanged: (index) {
+          // Immediately pause the previous reel before switching to the new one
+          if (Get.isRegistered<VideoController>()) {
+            final newUrl = widget.posts[index].media.isNotEmpty
+                ? widget.posts[index].media[0].url
+                : '';
+            Get.find<VideoController>().pauseOthers(newUrl);
+          }
+
+          setState(() {
+            _currentIndex = index;
+          });
+
+          if (index >= widget.posts.length - 2 && widget.onLoadMore != null) {
+            widget.onLoadMore!();
+          }
+        },
+        itemBuilder: (context, index) {
+          final post = widget.posts[index];
+          return ReelItem(
+            key: ValueKey(post.id),
+            post: post,
+            isActive: widget.isActive && (index == safeIndex),
+          );
+        },
+      ),
     );
   }
 }

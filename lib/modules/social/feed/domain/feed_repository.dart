@@ -1,8 +1,15 @@
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 
 abstract class FeedRepository {
-  Future<List<PostModel>?> getFeed({int page = 1, int limit = 30});
+  Future<List<PostModel>?> getFeed({int page = 1, int limit = 15});
+  Future<FeedPageResult> getFeedPage({
+    String tab = 'all',
+    String? type,
+    String? cursor,
+    int limit = 15,
+  });
   Future<PollModel> getFeedById(String id);
   Future<String> getUserName();
   Future<String> getUserId();

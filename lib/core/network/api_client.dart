@@ -22,6 +22,51 @@ typedef MultipartRequest = pkg_http.MultipartRequest;
 typedef MultipartFile = pkg_http.MultipartFile;
 typedef StreamedResponse = pkg_http.StreamedResponse;
 
+class FeedPageResult {
+  final List<PostModel> posts;
+  final String nextCursor;
+  final bool hasNextPage;
+  final int totalCount;
+
+  const FeedPageResult({
+    required this.posts,
+    this.nextCursor = '',
+    this.hasNextPage = false,
+    this.totalCount = 0,
+  });
+}
+
+FeedPageResult _parseFeedPageIsolate(String responseBody) {
+  final decoded = jsonDecode(responseBody);
+  if (decoded is Map) {
+    final rawList = decoded['data'];
+    final List<PostModel> posts = rawList is List
+        ? rawList
+            .whereType<Map<String, dynamic>>()
+            .map((postJson) => PostModel.fromJson(postJson))
+            .toList()
+        : const [];
+
+    final paging = decoded['paging'] is Map ? decoded['paging'] as Map : null;
+    final String nextCursor = (decoded['next_cursor'] ?? paging?['next_cursor'] ?? '').toString();
+    final dynamic rawHasNext = decoded['has_next_page'] ?? paging?['has_next_page'];
+    final bool hasNextPage = rawHasNext is bool
+        ? rawHasNext
+        : nextCursor.isNotEmpty;
+    final int totalCount = (decoded['total_count'] is num)
+        ? (decoded['total_count'] as num).toInt()
+        : posts.length;
+
+    return FeedPageResult(
+      posts: posts,
+      nextCursor: nextCursor,
+      hasNextPage: hasNextPage && nextCursor.isNotEmpty,
+      totalCount: totalCount,
+    );
+  }
+  return const FeedPageResult(posts: []);
+}
+
 List<PostModel> _parseFeedPostsIsolate(String responseBody) {
   final decoded = jsonDecode(responseBody);
   if (decoded is Map && decoded['status'] == 200 && decoded['data'] is List) {
@@ -550,33 +595,29 @@ class ApiClient {
     }
   }
 
-  // this is for feed
+  // this is for feed (tabbed + Reels + Seen/Unseen cursor pagination)
 
-  Future<List<PostModel>?> getFeed(
+  Future<FeedPageResult> getFeedPage(
     String accessToken, {
-    int page = 1,
-    int limit = 10,
-    String? tab,
+    String tab = 'all',
+    String? type,
+    String? cursor,
+    int limit = 15,
   }) async {
-    final queryString = (tab != null && tab.isNotEmpty)
-        ? "page=$page&limit=$limit&tab=$tab"
-        : "page=$page&limit=$limit";
-    final uri = Uri.parse(
-      "$baseUrl/feed?$queryString",
-    );
+    final Map<String, String> queryParams = {
+      'tab': tab.isNotEmpty ? tab : 'all',
+      'limit': limit.toString(),
+    };
+    if (type != null && type.isNotEmpty) {
+      queryParams['type'] = type;
+    }
+    if (cursor != null && cursor.isNotEmpty) {
+      queryParams['cursor'] = cursor;
+    }
 
-    print('\n\n');
-    print(
-        '======================================================================');
-    print('ðŸš€ [API REQUEST] GET FEED CALL INITIATED');
-    print(
-        '----------------------------------------------------------------------');
-    print('URL        : $uri');
-    print('Page       : $page');
-    print('Limit      : $limit');
-    print(
-        '======================================================================');
-    print('\n\n');
+    final uri = Uri.parse("$baseUrl/feed").replace(queryParameters: queryParams);
+
+    print('\n🚀 [API REQUEST] GET FEED: $uri');
 
     final response = await http.get(
       uri,
@@ -587,14 +628,18 @@ class ApiClient {
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      List<PostModel> posts = [];
+      FeedPageResult result = const FeedPageResult(posts: []);
       try {
-        posts = await compute(_parseFeedPostsIsolate, response.body);
+        result = await compute(_parseFeedPageIsolate, response.body);
       } catch (e) {
-        print('Error parsing feed in isolate: $e');
+        print('Error parsing feed page in isolate: $e');
       }
-      print('📥 [API RESPONSE] GET FEED: status=${response.statusCode}, parsed=${posts.length} posts (Isolate)');
-      return posts;
+      print(
+        '📥 [API RESPONSE] GET FEED (tab=$tab, type=${type ?? 'all'}): '
+        'status=${response.statusCode}, parsed=${result.posts.length}, '
+        'hasNext=${result.hasNextPage}, nextCursor=${result.nextCursor.isNotEmpty}',
+      );
+      return result;
     } else {
       Map<String, dynamic> body = {};
       try {
@@ -605,6 +650,24 @@ class ApiClient {
         statusCode: response.statusCode,
       );
     }
+  }
+
+  Future<List<PostModel>?> getFeed(
+    String accessToken, {
+    int page = 1,
+    int limit = 15,
+    String? tab,
+    String? type,
+    String? cursor,
+  }) async {
+    final res = await getFeedPage(
+      accessToken,
+      tab: tab ?? 'all',
+      type: type,
+      cursor: cursor,
+      limit: limit,
+    );
+    return res.posts;
   }
 
   Future<List<Friend>?> getFriendList(String accessToken) async {

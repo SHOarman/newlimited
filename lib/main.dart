@@ -3,12 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 import 'firebase_options.dart';
 import 'package:limlit_new/app/app.dart';
 import 'package:limlit_new/app/di.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Keep decoded bitmaps (including .heic) in RAM across scrolls so Android
+  // does not re-decode via IMediaMetadataRetriever on every scroll back.
+  PaintingBinding.instance.imageCache.maximumSize = 250;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 120 << 20; // 120 MB
+
+  // Reduce VisibilityDetector main-thread layout checks while scrolling.
+  VisibilityDetectorController.instance.updateInterval =
+      const Duration(milliseconds: 250);
 
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,

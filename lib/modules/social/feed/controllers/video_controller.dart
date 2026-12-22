@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:video_player/video_player.dart';
+import 'package:limlit_new/core/utils/media_cache_manager.dart';
 
 class VideoController extends GetxController {
   final videos = <String, VideoPlayerController>{}.obs;
@@ -9,10 +10,15 @@ class VideoController extends GetxController {
   final isMuted = false.obs;
   String? _activeUrl;
   Timer? _debounceTimer;
+  final Map<String, Timer> _disposeTimers = {};
 
   @override
   void onClose() {
     _debounceTimer?.cancel();
+    for (final t in _disposeTimers.values) {
+      t.cancel();
+    }
+    _disposeTimers.clear();
     disposeAll();
     super.onClose();
   }
@@ -28,6 +34,7 @@ class VideoController extends GetxController {
   }
 
   Future<void> _disposeUrl(String url) async {
+    _disposeTimers.remove(url)?.cancel();
     final oldCtrl = videos.remove(url);
     isInitializing.remove(url);
     if (oldCtrl != null) {
@@ -44,6 +51,7 @@ class VideoController extends GetxController {
     if (url.isEmpty) return;
     _activeUrl = url;
     _debounceTimer?.cancel();
+    _disposeTimers.remove(url)?.cancel();
 
     // If it's already initialized, resume immediately
     if (videos.containsKey(url)) {
@@ -79,7 +87,21 @@ class VideoController extends GetxController {
       return;
     }
 
-    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    // Play instantly from local disk cache if already downloaded; otherwise
+    // stream over network and save to disk in the background for next time.
+    final cachedFile = await MediaCacheManager.getCachedVideo(url);
+    if (_activeUrl != url) {
+      isInitializing.remove(url);
+      return;
+    }
+
+    final VideoPlayerController controller;
+    if (cachedFile != null) {
+      controller = VideoPlayerController.file(cachedFile);
+    } else {
+      controller = VideoPlayerController.networkUrl(Uri.parse(url));
+      MediaCacheManager.cacheVideoInBackground(url);
+    }
     videos[url] = controller;
 
     try {
@@ -112,7 +134,16 @@ class VideoController extends GetxController {
       _activeUrl = null;
       _debounceTimer?.cancel();
     }
-    _disposeUrl(url);
+    // Pause immediately, then give a short grace period before disposing so
+    // tiny scroll bounces back into view don't re-init ExoPlayer from scratch.
+    videos[url]?.pause();
+    _disposeTimers.remove(url)?.cancel();
+    _disposeTimers[url] = Timer(const Duration(milliseconds: 1200), () {
+      _disposeTimers.remove(url);
+      if (_activeUrl != url) {
+        _disposeUrl(url);
+      }
+    });
   }
 
   Future<void> _disposeOthers(String activeUrl) async {
@@ -127,6 +158,16 @@ class VideoController extends GetxController {
       if (key != activeUrl) {
         videos[key]?.pause();
       }
+    }
+  }
+
+  void pauseAll() {
+    _activeUrl = null;
+    _debounceTimer?.cancel();
+    for (final ctrl in videos.values) {
+      try {
+        ctrl.pause();
+      } catch (_) {}
     }
   }
 
@@ -148,6 +189,10 @@ class VideoController extends GetxController {
 
   void disposeAll() {
     _debounceTimer?.cancel();
+    for (final t in _disposeTimers.values) {
+      t.cancel();
+    }
+    _disposeTimers.clear();
     _activeUrl = null;
     final allControllers = videos.values.toList();
     videos.clear();

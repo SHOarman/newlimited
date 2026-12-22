@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:limlit_new/app/di.dart';
-import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/modules/social/connections/follower/domain/follower_repository.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
@@ -21,13 +20,17 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
   final FeedRepository repository;
   DateTime? _lastFetchedAt;
   bool _isFetching = false;
+  final Set<String> _inFlightTabs = {};
   static const Duration _cacheTtl = Duration(minutes: 2);
 
   FeedBloc(this.repository) : super(FeedInitial()) {
     on<FeedRequested>(_onFeedRequested);
+    on<FeedTabRequested>(_onFeedTabRequested);
+    on<LoadMoreTabFeedRequested>(_onLoadMoreTabFeedRequested);
     on<ResetFeedRequested>((event, emit) {
       _lastFetchedAt = null;
       _isFetching = false;
+      _inFlightTabs.clear();
       localViewedStoryIds.clear();
       emit(FeedInitial());
     });
@@ -42,9 +45,27 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         event.post,
         ...currentState.visiblePosts.where((p) => p.id != event.post.id),
       ];
+      final updatedTabFeeds = Map<String, FeedTabData>.from(currentState.tabFeeds);
+      final allKey = FeedLoaded.tabKey('all', isReels: false);
+      if (updatedTabFeeds.containsKey(allKey)) {
+        final tab = updatedTabFeeds[allKey]!;
+        updatedTabFeeds[allKey] = tab.copyWith(
+          posts: [event.post, ...tab.posts.where((p) => p.id != event.post.id)],
+        );
+      }
+      final isVideo = event.post.type == 'video' ||
+          (event.post.media.isNotEmpty && event.post.media[0].mediaType == 'video');
+      final reelsKey = FeedLoaded.tabKey('all', isReels: true);
+      if (isVideo && updatedTabFeeds.containsKey(reelsKey)) {
+        final tab = updatedTabFeeds[reelsKey]!;
+        updatedTabFeeds[reelsKey] = tab.copyWith(
+          posts: [event.post, ...tab.posts.where((p) => p.id != event.post.id)],
+        );
+      }
       emit(currentState.copyWith(
         allPosts: updatedAll,
         visiblePosts: updatedVisible,
+        tabFeeds: updatedTabFeeds,
       ));
     });
     on<RefreshStoriesRequested>((event, emit) async {
@@ -123,24 +144,15 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
               ? (dataMap['share_count'] as num).toInt()
               : null;
 
-          // Update original post's share_count immediately
-          List<PostModel> updatedAll = currentState.allPosts.map((p) {
+          // Update original post's share_count across all loaded tabs
+          var updatedState = _mapPostsInState(currentState, (p) {
             if (p.id == event.postId) {
               return p.copyWith(
                 totalShareCount: serverShareCount ?? (p.totalShareCount + 1),
               );
             }
             return p;
-          }).toList();
-
-          List<PostModel> updatedVisible = currentState.visiblePosts.map((p) {
-            if (p.id == event.postId) {
-              return p.copyWith(
-                totalShareCount: serverShareCount ?? (p.totalShareCount + 1),
-              );
-            }
-            return p;
-          }).toList();
+          });
 
           // Prepend newly created share post to feed unless visibility is private
           if (event.visibility.toLowerCase() != 'private' &&
@@ -149,22 +161,33 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
             try {
               final sharedPostModel = PostModel.fromJson(dataMap);
               if (sharedPostModel.id.isNotEmpty) {
-                updatedAll = [
-                  sharedPostModel,
-                  ...updatedAll.where((p) => p.id != sharedPostModel.id),
-                ];
-                updatedVisible = [
-                  sharedPostModel,
-                  ...updatedVisible.where((p) => p.id != sharedPostModel.id),
-                ];
+                final updatedTabFeeds = Map<String, FeedTabData>.from(updatedState.tabFeeds);
+                final allKey = FeedLoaded.tabKey('all', isReels: false);
+                if (updatedTabFeeds.containsKey(allKey)) {
+                  final tab = updatedTabFeeds[allKey]!;
+                  updatedTabFeeds[allKey] = tab.copyWith(
+                    posts: [
+                      sharedPostModel,
+                      ...tab.posts.where((p) => p.id != sharedPostModel.id),
+                    ],
+                  );
+                }
+                updatedState = updatedState.copyWith(
+                  allPosts: [
+                    sharedPostModel,
+                    ...updatedState.allPosts.where((p) => p.id != sharedPostModel.id),
+                  ],
+                  visiblePosts: [
+                    sharedPostModel,
+                    ...updatedState.visiblePosts.where((p) => p.id != sharedPostModel.id),
+                  ],
+                  tabFeeds: updatedTabFeeds,
+                );
               }
             } catch (_) {}
           }
 
-          emit(currentState.copyWith(
-            allPosts: updatedAll,
-            visiblePosts: updatedVisible,
-          ));
+          emit(updatedState);
         }
       } catch (e) {
         Fluttertoast.showToast(msg: "Failed to share post");
@@ -253,13 +276,9 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       emit(FeedLoading());
     }
     try {
-      List<PostModel>? posts = await repository.getFeed(page: 1, limit: 15);
-      posts ??= [];
-      posts.sort((a, b) {
-        final aDate = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bDate = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return bDate.compareTo(aDate);
-      });
+      // Preserve exact backend order (Unseen-first -> Seen-second); do NOT sort locally.
+      final pageRes = await repository.getFeedPage(tab: 'all', limit: 15);
+      final posts = pageRes.posts;
       _lastFetchedAt = DateTime.now();
 
       List<UserStoryGroup>? stories = await repository.getStories();
@@ -274,21 +293,36 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       List<StoryModel?>? userStories = await repository.getUserStories(userId);
       UserDetails details = await repository.getAuthUserDetails();
       final savedPollSelections = await _loadPollSelections(userId, posts);
-      print('Fetched ${posts.length} posts from repository');
+
+      final allTabKey = FeedLoaded.tabKey('all', isReels: false);
+      final Map<String, FeedTabData> initialTabFeeds = event.forceRefresh
+          ? {}
+          : (state is FeedLoaded
+              ? Map<String, FeedTabData>.from((state as FeedLoaded).tabFeeds)
+              : {});
+      initialTabFeeds[allTabKey] = FeedTabData(
+        posts: posts,
+        nextCursor: pageRes.nextCursor,
+        hasNextPage: pageRes.hasNextPage,
+        isLoading: false,
+        isLoadingMore: false,
+        hasLoaded: true,
+      );
 
       emit(
         FeedLoaded(
           userDetails: details,
-          allPosts: posts.isEmpty ? [] : posts,
+          allPosts: posts,
           visiblePosts: posts,
-          appliedFilter: null,
+          tabFeeds: initialTabFeeds,
+          appliedFilter: state is FeedLoaded ? (state as FeedLoaded).appliedFilter : null,
           selectedPollOptions: savedPollSelections,
           userName: userName,
           userId: userId,
           stories: stories,
           userStories: userStories.whereType<StoryModel>().toList(),
           currentPage: 1,
-          hasReachedMax: posts.isEmpty,
+          hasReachedMax: !pageRes.hasNextPage,
           isLoadingMore: false,
           groupCount: 0,
           connectionsCount: 0,
@@ -334,27 +368,14 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         print("Error fetching concurrent metadata: $e");
       }
 
-      emit(
-        FeedLoaded(
-          userDetails: details,
-          allPosts: posts.isEmpty ? [] : posts,
-          visiblePosts: posts,
-          appliedFilter: null,
-          selectedPollOptions: state is FeedLoaded
-              ? (state as FeedLoaded).selectedPollOptions
-              : savedPollSelections,
-          userName: userName,
-          userId: userId,
-          stories: stories,
-          userStories: userStories.whereType<StoryModel>().toList(),
-          currentPage: 1,
-          hasReachedMax: posts.isEmpty,
-          isLoadingMore: false,
+      if (state is FeedLoaded) {
+        final latest = state as FeedLoaded;
+        emit(latest.copyWith(
           groupCount: groupCount,
           connectionsCount: connectionsCount,
           friends: friendsList,
-        ),
-      );
+        ));
+      }
     } catch (e) {
       emit(FeedFailure(e.toString()));
       return;
@@ -363,63 +384,211 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     }
   }
 
+  bool _isReelVideoPost(PostModel post) {
+    if (post.media.isEmpty) return false;
+    final lowerType = post.type.toLowerCase();
+    if (lowerType == 'image' ||
+        lowerType == 'mixed' ||
+        lowerType == 'text' ||
+        lowerType == 'poll') {
+      return false;
+    }
+    final first = post.media.first;
+    final lowerUrl = first.url.toLowerCase();
+    if (lowerUrl.endsWith('.jpg') ||
+        lowerUrl.endsWith('.jpeg') ||
+        lowerUrl.endsWith('.png') ||
+        lowerUrl.endsWith('.webp') ||
+        lowerUrl.endsWith('.gif') ||
+        lowerUrl.endsWith('.heic') ||
+        lowerUrl.endsWith('.heif')) {
+      return false;
+    }
+    return lowerType == 'video' || first.mediaType.toLowerCase() == 'video';
+  }
+
+  Future<void> _onFeedTabRequested(
+    FeedTabRequested event,
+    Emitter<FeedState> emit,
+  ) async {
+    if (state is! FeedLoaded) return;
+    final key = FeedLoaded.tabKey(event.tab, isReels: event.isReels);
+    if (_inFlightTabs.contains(key)) return;
+
+    final currentState = state as FeedLoaded;
+    final existing = currentState.tabData(event.tab, isReels: event.isReels);
+    if (!event.forceRefresh && existing.hasLoaded) {
+      return;
+    }
+
+    _inFlightTabs.add(key);
+    final loadingMap = Map<String, FeedTabData>.from(currentState.tabFeeds);
+    loadingMap[key] = existing.copyWith(isLoading: true, clearError: true);
+    emit(currentState.copyWith(tabFeeds: loadingMap));
+
+    try {
+      // Omit cursor & page on first load / pull-to-refresh; backend returns Unseen -> Seen
+      final res = await repository.getFeedPage(
+        tab: event.tab,
+        type: event.isReels ? 'video' : null,
+        limit: 15,
+      );
+
+      if (state is! FeedLoaded) return;
+      final latest = state as FeedLoaded;
+      final List<PostModel> tabPosts = event.isReels
+          ? res.posts.where(_isReelVideoPost).toList()
+          : res.posts;
+      final updatedMap = Map<String, FeedTabData>.from(latest.tabFeeds);
+      updatedMap[key] = FeedTabData(
+        posts: tabPosts,
+        nextCursor: res.nextCursor,
+        hasNextPage: res.hasNextPage,
+        isLoading: false,
+        isLoadingMore: false,
+        hasLoaded: true,
+      );
+
+      final mergedPolls = Map<String, String>.from(latest.selectedPollOptions);
+      for (final p in res.posts) {
+        final voted = p.poll?.userVotedOptionId;
+        if (p.poll != null && voted != null && voted.isNotEmpty) {
+          mergedPolls[p.poll!.id] = voted;
+        }
+      }
+
+      final isCommunityFeed = !event.isReels && event.tab == 'all';
+      emit(latest.copyWith(
+        tabFeeds: updatedMap,
+        selectedPollOptions: mergedPolls,
+        allPosts: isCommunityFeed ? res.posts : latest.allPosts,
+        visiblePosts: isCommunityFeed ? res.posts : latest.visiblePosts,
+        hasReachedMax: isCommunityFeed ? !res.hasNextPage : latest.hasReachedMax,
+      ));
+    } catch (e) {
+      if (state is! FeedLoaded) return;
+      final latest = state as FeedLoaded;
+      final errMap = Map<String, FeedTabData>.from(latest.tabFeeds);
+      errMap[key] = latest
+          .tabData(event.tab, isReels: event.isReels)
+          .copyWith(isLoading: false, error: e.toString());
+      emit(latest.copyWith(tabFeeds: errMap));
+    } finally {
+      _inFlightTabs.remove(key);
+    }
+  }
+
+  Future<void> _onLoadMoreTabFeedRequested(
+    LoadMoreTabFeedRequested event,
+    Emitter<FeedState> emit,
+  ) async {
+    if (state is! FeedLoaded) return;
+    final key = FeedLoaded.tabKey(event.tab, isReels: event.isReels);
+    if (_inFlightTabs.contains(key)) return;
+
+    final currentState = state as FeedLoaded;
+    final tabData = currentState.tabData(event.tab, isReels: event.isReels);
+    if (!tabData.hasNextPage ||
+        tabData.nextCursor.isEmpty ||
+        tabData.isLoadingMore ||
+        tabData.isLoading) {
+      return;
+    }
+
+    _inFlightTabs.add(key);
+    final loadingMap = Map<String, FeedTabData>.from(currentState.tabFeeds);
+    loadingMap[key] = tabData.copyWith(isLoadingMore: true);
+    emit(currentState.copyWith(tabFeeds: loadingMap));
+
+    try {
+      final res = await repository.getFeedPage(
+        tab: event.tab,
+        type: event.isReels ? 'video' : null,
+        cursor: tabData.nextCursor,
+        limit: 15,
+      );
+
+      if (state is! FeedLoaded) return;
+      final latest = state as FeedLoaded;
+      final latestTab = latest.tabData(event.tab, isReels: event.isReels);
+
+      final existingIds = latestTab.posts.map((p) => p.id).toSet();
+      final incomingPosts = event.isReels
+          ? res.posts.where(_isReelVideoPost)
+          : res.posts;
+      final uniqueNew = incomingPosts
+          .where((p) => p.id.isNotEmpty && !existingIds.contains(p.id))
+          .toList();
+
+      final combined = List<PostModel>.from(latestTab.posts)..addAll(uniqueNew);
+      final bool moreAvailable =
+          res.hasNextPage && res.nextCursor.isNotEmpty && uniqueNew.isNotEmpty;
+
+      final updatedMap = Map<String, FeedTabData>.from(latest.tabFeeds);
+      updatedMap[key] = latestTab.copyWith(
+        posts: combined,
+        nextCursor: moreAvailable ? res.nextCursor : '',
+        hasNextPage: moreAvailable,
+        isLoadingMore: false,
+      );
+
+      final isCommunityFeed = !event.isReels && event.tab == 'all';
+      emit(latest.copyWith(
+        tabFeeds: updatedMap,
+        allPosts: isCommunityFeed ? combined : latest.allPosts,
+        visiblePosts: isCommunityFeed ? combined : latest.visiblePosts,
+        hasReachedMax: isCommunityFeed ? !moreAvailable : latest.hasReachedMax,
+        isLoadingMore: isCommunityFeed ? false : latest.isLoadingMore,
+      ));
+    } catch (_) {
+      if (state is! FeedLoaded) return;
+      final latest = state as FeedLoaded;
+      final errMap = Map<String, FeedTabData>.from(latest.tabFeeds);
+      errMap[key] = latest
+          .tabData(event.tab, isReels: event.isReels)
+          .copyWith(isLoadingMore: false);
+      emit(latest.copyWith(tabFeeds: errMap));
+    } finally {
+      _inFlightTabs.remove(key);
+    }
+  }
+
   void _onLoadMoreFeedRequested(
     LoadMoreFeedRequested event,
     Emitter<FeedState> emit,
   ) async {
-    if (state is! FeedLoaded) return;
-    final currentState = state as FeedLoaded;
+    await _onLoadMoreTabFeedRequested(
+      LoadMoreTabFeedRequested(tab: 'all', isReels: false),
+      emit,
+    );
+  }
 
-    if (currentState.hasReachedMax || currentState.isLoadingMore) return;
-
-    emit(currentState.copyWith(isLoadingMore: true));
-
-    try {
-      final nextPage = currentState.currentPage + 1;
-      List<PostModel>? newPosts = await repository.getFeed(page: nextPage, limit: 15);
-
-      if (newPosts != null && newPosts.isNotEmpty) {
-        // Filter out duplicates by post.id so identical posts from repeated pages don't loop
-        final existingIds = currentState.allPosts.map((p) => p.id).toSet();
-        final uniqueNewPosts = newPosts.where((p) => p.id.isNotEmpty && !existingIds.contains(p.id)).toList();
-
-        // If backend returned only duplicates (page parameter ignored), stop pagination gracefully
-        if (uniqueNewPosts.isEmpty) {
-          print("⚠️ Feed pagination: All fetched posts are duplicates. Backend repeated page. Halting pagination.");
-          emit(currentState.copyWith(
-            hasReachedMax: true,
-            isLoadingMore: false,
-          ));
-          return;
-        }
-
-        final videoPosts = uniqueNewPosts.where((post) =>
-            post.type == 'video' ||
-            (post.media.isNotEmpty && post.media[0].mediaType == 'video'))
-        .toList();
-        for (var i = 0; i < videoPosts.length && i < 3; i++) {
-          if (videoPosts[i].media.isNotEmpty) {
-            VideoPreloader.preload(videoPosts[i].media[0].url);
-          }
-        }
-
-        final updatedPosts = List<PostModel>.from(currentState.allPosts)..addAll(uniqueNewPosts);
-        emit(currentState.copyWith(
-          allPosts: updatedPosts,
-          visiblePosts: updatedPosts,
-          currentPage: nextPage,
-          hasReachedMax: uniqueNewPosts.length < 5,
-          isLoadingMore: false,
-        ));
-      } else {
-        emit(currentState.copyWith(
-          hasReachedMax: true,
-          isLoadingMore: false,
-        ));
-      }
-    } catch (e) {
-      emit(currentState.copyWith(isLoadingMore: false));
+  PostModel? _findPostInState(FeedLoaded state, String postId) {
+    for (final p in state.allPosts) {
+      if (p.id == postId) return p;
     }
+    for (final tab in state.tabFeeds.values) {
+      for (final p in tab.posts) {
+        if (p.id == postId) return p;
+      }
+    }
+    return null;
+  }
+
+  FeedLoaded _mapPostsInState(
+    FeedLoaded state,
+    PostModel Function(PostModel) transform,
+  ) {
+    final updatedAll = state.allPosts.map(transform).toList();
+    final updatedVisible = state.visiblePosts.map(transform).toList();
+    final updatedTabs = state.tabFeeds.map(
+      (k, v) => MapEntry(k, v.copyWith(posts: v.posts.map(transform).toList())),
+    );
+    return state.copyWith(
+      allPosts: updatedAll,
+      visiblePosts: updatedVisible,
+      tabFeeds: updatedTabs,
+    );
   }
 
   void _onSearchChanged(
@@ -588,16 +757,12 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       }).toList();
     }
 
-    // Optimistic update: Mark the option as selected & update vote counts
+    // Optimistic update: Mark the option as selected & update vote counts across all tabs
     newSelections[event.pollId] = event.optionId;
-    final updatedAll = _updatePollCounts(currentState.allPosts, oldSelection, event.optionId);
-    final updatedVisible = _updatePollCounts(currentState.visiblePosts, oldSelection, event.optionId);
-
-    emit(currentState.copyWith(
-      selectedPollOptions: newSelections,
-      allPosts: updatedAll,
-      visiblePosts: updatedVisible,
-    ));
+    emit(_mapPostsInState(currentState, (post) {
+      if (post.poll == null || post.poll!.id != event.pollId) return post;
+      return _updatePollCounts([post], oldSelection, event.optionId).first;
+    }).copyWith(selectedPollOptions: newSelections));
 
     // Log to verify - you will see they are now correct
     print(
@@ -625,11 +790,10 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       } else {
         reverted[event.pollId] = oldSelection;
       }
-      emit(latestState.copyWith(
-        selectedPollOptions: reverted,
-        allPosts: _updatePollCounts(latestState.allPosts, event.optionId, oldSelection),
-        visiblePosts: _updatePollCounts(latestState.visiblePosts, event.optionId, oldSelection),
-      ));
+      emit(_mapPostsInState(latestState, (post) {
+        if (post.poll == null || post.poll!.id != event.pollId) return post;
+        return _updatePollCounts([post], event.optionId, oldSelection).first;
+      }).copyWith(selectedPollOptions: reverted));
 
       Fluttertoast.showToast(msg: "Vote failed. Please try again.");
     }
@@ -642,11 +806,9 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     if (state is! FeedLoaded) return;
     final currentState = state as FeedLoaded;
 
-    // Find the post
-    final postIndex = currentState.allPosts.indexWhere((p) => p.id == event.postId);
-    if (postIndex == -1) return;
-
-    final oldPost = currentState.allPosts[postIndex];
+    // Find the post across all loaded tabs (including Following, Connections, Groups, Reels)
+    final oldPost = _findPostInState(currentState, event.postId);
+    if (oldPost == null) return;
     final String oldReaction = oldPost.userReaction.toLowerCase();
     final int oldLikeCount = oldPost.totalLikeCount;
     final Map<String, int> oldReactions = Map<String, int>.from(oldPost.reactions);
@@ -678,25 +840,16 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       }
     }
 
-    // Update the post optimistically
+    // Update the post optimistically across all loaded tabs
     final updatedPost = oldPost.copyWith(
       userReaction: newReaction,
       totalLikeCount: newLikeCount,
       reactions: newReactions,
     );
 
-    // Update both lists
-    final updatedAllPosts = List<PostModel>.from(currentState.allPosts);
-    updatedAllPosts[postIndex] = updatedPost;
-
-    final updatedVisiblePosts = currentState.visiblePosts.map((p) {
-      return p.id == event.postId ? updatedPost : p;
-    }).toList();
-
-    // Emit updated state immediately for a fast, lag-free UI update
-    emit(currentState.copyWith(
-      allPosts: updatedAllPosts,
-      visiblePosts: updatedVisiblePosts,
+    emit(_mapPostsInState(
+      currentState,
+      (p) => p.id == event.postId ? updatedPost : p,
     ));
 
     try {
@@ -724,18 +877,10 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
       if (state is FeedLoaded) {
         final stateNow = state as FeedLoaded;
-        final idx = stateNow.allPosts.indexWhere((p) => p.id == event.postId);
-        if (idx != -1) {
-          final revertedAll = List<PostModel>.from(stateNow.allPosts);
-          revertedAll[idx] = revertedPost;
-          final revertedVisible = stateNow.visiblePosts.map((p) {
-            return p.id == event.postId ? revertedPost : p;
-          }).toList();
-          emit(stateNow.copyWith(
-            allPosts: revertedAll,
-            visiblePosts: revertedVisible,
-          ));
-        }
+        emit(_mapPostsInState(
+          stateNow,
+          (p) => p.id == event.postId ? revertedPost : p,
+        ));
       }
       
       Fluttertoast.showToast(msg: "Failed to update reaction.");
@@ -764,25 +909,13 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
   ) {
     if (state is! FeedLoaded) return;
     final currentState = state as FeedLoaded;
-
-    final updatedAllPosts = currentState.allPosts.map((post) {
+    emit(_mapPostsInState(currentState, (post) {
       if (post.id == event.postId) {
-        return post.copyWith(totalCommentCount: post.totalCommentCount + event.delta);
+        final next = post.totalCommentCount + event.delta;
+        return post.copyWith(totalCommentCount: next < 0 ? 0 : next);
       }
       return post;
-    }).toList();
-
-    final updatedVisiblePosts = currentState.visiblePosts.map((post) {
-      if (post.id == event.postId) {
-        return post.copyWith(totalCommentCount: post.totalCommentCount + event.delta);
-      }
-      return post;
-    }).toList();
-
-    emit(currentState.copyWith(
-      allPosts: updatedAllPosts,
-      visiblePosts: updatedVisiblePosts,
-    ));
+    }));
   }
 
   void _onSetPostCommentCount(
@@ -791,25 +924,12 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
   ) {
     if (state is! FeedLoaded) return;
     final currentState = state as FeedLoaded;
-
-    final updatedAllPosts = currentState.allPosts.map((post) {
+    emit(_mapPostsInState(currentState, (post) {
       if (post.id == event.postId) {
         return post.copyWith(totalCommentCount: event.count);
       }
       return post;
-    }).toList();
-
-    final updatedVisiblePosts = currentState.visiblePosts.map((post) {
-      if (post.id == event.postId) {
-        return post.copyWith(totalCommentCount: event.count);
-      }
-      return post;
-    }).toList();
-
-    emit(currentState.copyWith(
-      allPosts: updatedAllPosts,
-      visiblePosts: updatedVisiblePosts,
-    ));
+    }));
   }
 
   void _onFetchFriends(FetchFriendsData event, Emitter<FeedState> emit) async {
@@ -859,9 +979,9 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       }
     }
 
-    // Optimistic update: Follow
-    final updatedAllPosts = currentState.allPosts.map((post) {
-      if (post.user?.id == event.userId) {
+    // Optimistic update: Follow across all loaded tabs
+    emit(_mapPostsInState(currentState, (post) {
+      if (post.user?.id == event.userId && post.user != null) {
         final updatedUser = post.user!.copyWith(
           isFollowing: post.user!.isFollowedBy ? true : false,
           followRequested: post.user!.isFollowedBy ? false : true,
@@ -869,23 +989,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         return post.copyWith(user: updatedUser);
       }
       return post;
-    }).toList();
-
-    final updatedVisiblePosts = currentState.visiblePosts.map((post) {
-      if (post.user?.id == event.userId) {
-        final updatedUser = post.user!.copyWith(
-          isFollowing: post.user!.isFollowedBy ? true : false,
-          followRequested: post.user!.isFollowedBy ? false : true,
-        );
-        return post.copyWith(user: updatedUser);
-      }
-      return post;
-    }).toList();
-
-    emit(currentState.copyWith(
-      allPosts: updatedAllPosts,
-      visiblePosts: updatedVisiblePosts,
-    ));
+    }));
 
     try {
       final followerRepo = getIt<FollowerRepository>();
@@ -934,9 +1038,9 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       }
     }
 
-    // Optimistic update: Unfollow
-    final updatedAllPosts = currentState.allPosts.map((post) {
-      if (post.user?.id == event.userId) {
+    // Optimistic update: Unfollow across all loaded tabs
+    emit(_mapPostsInState(currentState, (post) {
+      if (post.user?.id == event.userId && post.user != null) {
         final updatedUser = post.user!.copyWith(
           isFollowing: false,
           followRequested: false,
@@ -944,23 +1048,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         return post.copyWith(user: updatedUser);
       }
       return post;
-    }).toList();
-
-    final updatedVisiblePosts = currentState.visiblePosts.map((post) {
-      if (post.user?.id == event.userId) {
-        final updatedUser = post.user!.copyWith(
-          isFollowing: false,
-          followRequested: false,
-        );
-        return post.copyWith(user: updatedUser);
-      }
-      return post;
-    }).toList();
-
-    emit(currentState.copyWith(
-      allPosts: updatedAllPosts,
-      visiblePosts: updatedVisiblePosts,
-    ));
+    }));
 
     try {
       final followerRepo = getIt<FollowerRepository>();

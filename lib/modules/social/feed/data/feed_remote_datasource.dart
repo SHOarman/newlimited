@@ -10,9 +10,25 @@ class FeedRemoteDatasource {
   Future<List<PostModel>?> getFeed(
     String accessToken, {
     int page = 1,
-    int limit = 30,
+    int limit = 15,
   }) async {
     return apiClient.getFeed(accessToken, page: page, limit: limit);
+  }
+
+  Future<FeedPageResult> getFeedPage(
+    String accessToken, {
+    String tab = 'all',
+    String? type,
+    String? cursor,
+    int limit = 15,
+  }) async {
+    return apiClient.getFeedPage(
+      accessToken,
+      tab: tab,
+      type: type,
+      cursor: cursor,
+      limit: limit,
+    );
   }
 
   Future<List<UserStoryGroup>?> getStories(String accessToken) async {

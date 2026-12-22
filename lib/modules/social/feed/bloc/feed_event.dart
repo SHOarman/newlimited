@@ -16,6 +16,28 @@ class PostCreated extends FeedEvent {
 
 class LoadMoreFeedRequested extends FeedEvent {}
 
+class FeedTabRequested extends FeedEvent {
+  final String tab; // 'all' | 'following' | 'connections' | 'groups'
+  final bool isReels;
+  final bool forceRefresh;
+
+  FeedTabRequested({
+    required this.tab,
+    this.isReels = false,
+    this.forceRefresh = false,
+  });
+}
+
+class LoadMoreTabFeedRequested extends FeedEvent {
+  final String tab; // 'all' | 'following' | 'connections' | 'groups'
+  final bool isReels;
+
+  LoadMoreTabFeedRequested({
+    required this.tab,
+    this.isReels = false,
+  });
+}
+
 class FeedSearchRequested extends FeedEvent {
   final String query;
 

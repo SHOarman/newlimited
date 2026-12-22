@@ -21,10 +21,55 @@ class FeedSuccess extends FeedState {
   FeedSuccess(this.posts);
 }
 
+class FeedTabData {
+  final List<PostModel> posts;
+  final String nextCursor;
+  final bool hasNextPage;
+  final bool isLoading;
+  final bool isLoadingMore;
+  final bool hasLoaded;
+  final String? error;
+
+  const FeedTabData({
+    this.posts = const [],
+    this.nextCursor = '',
+    this.hasNextPage = true,
+    this.isLoading = false,
+    this.isLoadingMore = false,
+    this.hasLoaded = false,
+    this.error,
+  });
+
+  FeedTabData copyWith({
+    List<PostModel>? posts,
+    String? nextCursor,
+    bool? hasNextPage,
+    bool? isLoading,
+    bool? isLoadingMore,
+    bool? hasLoaded,
+    String? error,
+    bool clearError = false,
+  }) {
+    return FeedTabData(
+      posts: posts ?? this.posts,
+      nextCursor: nextCursor ?? this.nextCursor,
+      hasNextPage: hasNextPage ?? this.hasNextPage,
+      isLoading: isLoading ?? this.isLoading,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
+}
+
 class FeedLoaded extends FeedState {
+  static String tabKey(String tab, {bool isReels = false}) =>
+      '${isReels ? 'reels' : 'feed'}:$tab';
+
   final UserDetails? userDetails;
   final List<PostModel> allPosts;
   final List<PostModel> visiblePosts;
+  final Map<String, FeedTabData> tabFeeds;
   final List<UserStoryGroup>? stories;
   final List<StoryModel>? userStories;
 
@@ -50,10 +95,15 @@ class FeedLoaded extends FeedState {
   final bool hasReachedMax;
   final bool isLoadingMore;
 
+  FeedTabData tabData(String tab, {bool isReels = false}) {
+    return tabFeeds[tabKey(tab, isReels: isReels)] ?? const FeedTabData();
+  }
+
   FeedLoaded({
     this.userDetails,
     required this.allPosts,
     required this.visiblePosts,
+    this.tabFeeds = const {},
     this.stories,
     this.userStories,
     this.userName,
@@ -75,6 +125,7 @@ class FeedLoaded extends FeedState {
     UserDetails? userDetails,
     List<PostModel>? allPosts,
     List<PostModel>? visiblePosts,
+    Map<String, FeedTabData>? tabFeeds,
     List<UserStoryGroup>? stories,
     List<StoryModel>? userStories,
     String? appliedFilter,
@@ -95,6 +146,7 @@ class FeedLoaded extends FeedState {
       userDetails: userDetails ?? this.userDetails,
       allPosts: allPosts ?? this.allPosts,
       visiblePosts: visiblePosts ?? this.visiblePosts,
+      tabFeeds: tabFeeds ?? this.tabFeeds,
       stories: stories ?? this.stories,
       userStories: userStories ?? this.userStories,
       appliedFilter: appliedFilter ?? this.appliedFilter,

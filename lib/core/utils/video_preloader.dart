@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:video_player/video_player.dart';
+import 'package:limlit_new/core/utils/media_cache_manager.dart';
 
 class VideoPreloader {
   static final Map<String, VideoPlayerController> _controllers = {};
@@ -71,9 +72,22 @@ class VideoPreloader {
     }
 
     print("Preloader: Preloading video: $url");
+    _preloadAsync(url);
+  }
+
+  static Future<void> _preloadAsync(String url) async {
     try {
-      final Uri uri = Uri.parse(url);
-      final controller = VideoPlayerController.networkUrl(uri);
+      final cachedFile = await MediaCacheManager.getCachedVideo(url);
+      if (_controllers.containsKey(url)) return;
+
+      final VideoPlayerController controller;
+      if (cachedFile != null) {
+        controller = VideoPlayerController.file(cachedFile);
+      } else {
+        controller = VideoPlayerController.networkUrl(Uri.parse(url));
+        MediaCacheManager.cacheVideoInBackground(url);
+      }
+
       _controllers[url] = controller;
       _keys.add(url);
 

@@ -101,28 +101,18 @@ class FeedPage extends StatelessWidget {
     );
   }
 
-  List<PostModel> _getPostsForTab(String tabTitle, FeedLoaded state) {
-    List<PostModel> posts;
+  String _apiTabForTitle(String tabTitle) {
     switch (tabTitle) {
-      case 'Community':
-        posts = List.from(state.allPosts);
-        break;
       case 'Following':
-        posts = state.allPosts.where((post) => post.user?.isFollowing == true).toList();
-        break;
+        return 'following';
       case 'Connections':
-        posts = state.allPosts.where((post) => post.user?.isFollowing == true && post.user?.isFollowedBy == true).toList();
-        break;
+        return 'connections';
       case 'Groups':
-        posts = state.allPosts.where((post) =>
-            post.audienceType.toLowerCase() == 'group' ||
-            post.audienceType.toLowerCase() == 'groups').toList();
-        break;
+        return 'groups';
+      case 'Community':
       default:
-        posts = List.from(state.allPosts);
+        return 'all';
     }
-
-    return posts;
   }
 
   Widget _buildTabPostList(BuildContext context, String tabTitle, FeedState state, Color primaryColor) {
@@ -170,92 +160,13 @@ class FeedPage extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final posts = _getPostsForTab(tabTitle, state);
-
-    if (posts.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: () async {
-          context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
-        },
-        color: primaryColor,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.feed_outlined, color: Colors.grey[400], size: 48),
-                  const SizedBox(height: 16),
-                  Text(
-                    tabTitle == 'Groups'
-                        ? "No group posts yet"
-                        : tabTitle == 'Connections'
-                            ? "No posts from connections yet"
-                            : tabTitle == 'Following'
-                                ? "No posts from users you follow yet"
-                                : "No posts available",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey[600], fontSize: 15),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return _KeepAliveWrapper(
-      child: RefreshIndicator(
-        onRefresh: () async {
-          context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
-        },
-        color: primaryColor,
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (ScrollNotification scrollInfo) {
-            if (scrollInfo.metrics.pixels >= scrollInfo.metrics.maxScrollExtent - 200) {
-              final bloc = context.read<FeedBloc>();
-              if (bloc.state is FeedLoaded) {
-                final loadedState = bloc.state as FeedLoaded;
-                if (!loadedState.hasReachedMax && !loadedState.isLoadingMore) {
-                  bloc.add(LoadMoreFeedRequested());
-                }
-              }
-            }
-            return false;
-          },
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            child: ListView.builder(
-              padding: const EdgeInsets.only(top: 5, bottom: 20),
-              cacheExtent: 600,
-              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-              itemCount: posts.length + (state.isLoadingMore ? 1 : 0),
-              itemBuilder: (context, index) {
-                if (index == posts.length) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Center(
-                      child: CircularProgressIndicator(color: Color(0xfff50083)),
-                    ),
-                  );
-                }
-                final post = posts[index];
-                return RepaintBoundary(
-                  key: ValueKey(post.id),
-                  child: PostCard(
-                    post: post,
-                    primaryColor: primaryColor,
-                    state: state,
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      ),
+    final apiTab = _apiTabForTitle(tabTitle);
+    return _FeedTabContent(
+      key: PageStorageKey<String>('feed_tab_$apiTab'),
+      tabTitle: tabTitle,
+      apiTab: apiTab,
+      state: state,
+      primaryColor: primaryColor,
     );
   }
 
@@ -285,24 +196,208 @@ class FeedPage extends StatelessWidget {
   }
 }
 
-class _KeepAliveWrapper extends StatefulWidget {
-  final Widget child;
+class _FeedTabContent extends StatefulWidget {
+  final String tabTitle;
+  final String apiTab;
+  final FeedLoaded state;
+  final Color primaryColor;
 
-  const _KeepAliveWrapper({required this.child});
+  const _FeedTabContent({
+    super.key,
+    required this.tabTitle,
+    required this.apiTab,
+    required this.state,
+    required this.primaryColor,
+  });
 
   @override
-  State<_KeepAliveWrapper> createState() => _KeepAliveWrapperState();
+  State<_FeedTabContent> createState() => _FeedTabContentState();
 }
 
-class _KeepAliveWrapperState extends State<_KeepAliveWrapper> with AutomaticKeepAliveClientMixin {
+class _FeedTabContentState extends State<_FeedTabContent>
+    with AutomaticKeepAliveClientMixin {
   @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return widget.child;
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureLoaded();
   }
 
   @override
-  bool get wantKeepAlive => true;
+  void didUpdateWidget(covariant _FeedTabContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ensureLoaded();
+  }
+
+  void _ensureLoaded() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final tabData = widget.state.tabData(widget.apiTab, isReels: false);
+      if (!tabData.hasLoaded && !tabData.isLoading && tabData.error == null) {
+        context.read<FeedBloc>().add(
+              FeedTabRequested(tab: widget.apiTab, isReels: false),
+            );
+      }
+    });
+  }
+
+  Future<void> _onRefresh() async {
+    if (widget.apiTab == 'all') {
+      context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
+    } else {
+      context.read<FeedBloc>().add(
+            FeedTabRequested(
+              tab: widget.apiTab,
+              isReels: false,
+              forceRefresh: true,
+            ),
+          );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final tabData = widget.state.tabData(widget.apiTab, isReels: false);
+    final posts = tabData.posts;
+
+    if (tabData.isLoading && posts.isEmpty) {
+      return Center(
+        child: CircularProgressIndicator(color: widget.primaryColor),
+      );
+    }
+
+    if (tabData.error != null && posts.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _onRefresh,
+        color: widget.primaryColor,
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.error_outline, color: Colors.grey, size: 48),
+                  const SizedBox(height: 12),
+                  Text(
+                    tabData.error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.grey, fontSize: 14),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    onPressed: _onRefresh,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: widget.primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text("Retry"),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (posts.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _onRefresh,
+        color: widget.primaryColor,
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.feed_outlined, color: Colors.grey[400], size: 48),
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.tabTitle == 'Groups'
+                        ? "No group posts yet"
+                        : widget.tabTitle == 'Connections'
+                            ? "No posts from connections yet"
+                            : widget.tabTitle == 'Following'
+                                ? "No posts from users you follow yet"
+                                : "No posts available",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey[600], fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _onRefresh,
+      color: widget.primaryColor,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (ScrollNotification scrollInfo) {
+          if (scrollInfo.metrics.pixels >=
+              scrollInfo.metrics.maxScrollExtent - 250) {
+            final bloc = context.read<FeedBloc>();
+            if (bloc.state is FeedLoaded) {
+              final latestTab = (bloc.state as FeedLoaded)
+                  .tabData(widget.apiTab, isReels: false);
+              if (latestTab.hasNextPage &&
+                  latestTab.nextCursor.isNotEmpty &&
+                  !latestTab.isLoadingMore &&
+                  !latestTab.isLoading) {
+                bloc.add(
+                  LoadMoreTabFeedRequested(tab: widget.apiTab, isReels: false),
+                );
+              }
+            }
+          }
+          return false;
+        },
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: ListView.builder(
+            padding: const EdgeInsets.only(top: 5, bottom: 20),
+            cacheExtent: 600,
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            itemCount: posts.length + (tabData.isLoadingMore ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index == posts.length) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: CircularProgressIndicator(color: Color(0xfff50083)),
+                  ),
+                );
+              }
+              final post = posts[index];
+              return RepaintBoundary(
+                key: ValueKey('${widget.apiTab}_${post.id}'),
+                child: PostCard(
+                  post: post,
+                  primaryColor: widget.primaryColor,
+                  state: widget.state,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
