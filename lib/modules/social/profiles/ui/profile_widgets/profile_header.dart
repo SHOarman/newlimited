@@ -8,6 +8,9 @@ import 'package:limlit_new/modules/social/connections/follower/ui/follower_list_
 import 'package:limlit_new/modules/social/reports/ui/report_list_page.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart';
@@ -335,7 +338,22 @@ class ProfileHeader extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.logout, color: Colors.red),
               title: const Text("Logout", style: TextStyle(color: Colors.red)),
-              onTap: () => Navigator.pop(context),
+              onTap: () async {
+                Navigator.pop(context);
+                await getIt<AuthRepository>().logout();
+                try {
+                  if (context.mounted) {
+                    context.read<FeedBloc>().add(ResetFeedRequested());
+                  }
+                } catch (_) {}
+                if (context.mounted) {
+                  Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    '/login',
+                    (route) => false,
+                  );
+                }
+              },
             ),
             const SizedBox(height: 20),
           ],

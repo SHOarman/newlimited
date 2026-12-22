@@ -1,6 +1,13 @@
+import 'package:get/get.dart';
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
 import 'package:limlit_new/modules/auth/data/auth_remote_ds.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/social/comments/domain/comment_repository.dart';
+import 'package:limlit_new/modules/social/feed/controllers/video_controller.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
   final AuthRemoteDataSource remote;
@@ -59,11 +66,50 @@ class AuthRepositoryImpl implements AuthRepository {
     await local.saveUsername(username);
     await local.saveRole(role);
     await local.saveIsAdmin(isAdmin);
+
+    // Ensure no previous account's in-memory caches remain after login
+    _clearAllUserCaches();
+  }
+
+  void _clearAllUserCaches() {
+    try {
+      ProfileBloc.clearCache();
+    } catch (_) {}
+    try {
+      if (getIt.isRegistered<CommentRepository>()) {
+        getIt<CommentRepository>().clearCache();
+      }
+    } catch (_) {}
+    try {
+      localViewedStoryIds.clear();
+    } catch (_) {}
+    try {
+      VideoPreloader.disposeAll();
+    } catch (_) {}
+    try {
+      if (Get.isRegistered<VideoController>()) {
+        Get.find<VideoController>().disposeAll();
+      }
+    } catch (_) {}
   }
 
   @override
   Future<void> logout() async {
-    await local.clearAll();
+    try {
+      final token = await local.getToken();
+      final refreshToken = await local.getRefreshToken();
+      if (token != null && token.isNotEmpty) {
+        await remote.logout(
+          accessToken: token,
+          refreshToken: refreshToken,
+        );
+      }
+    } catch (_) {
+      // Best-effort remote revoke; always clear local state
+    } finally {
+      await local.clearAll();
+      _clearAllUserCaches();
+    }
   }
 
   @override

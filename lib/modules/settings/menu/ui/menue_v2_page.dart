@@ -9,6 +9,9 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/saved/ui/saved_posts_page.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/ui/groups_list_page.dart';
 import 'package:limlit_new/core/network/api_client.dart';
@@ -325,23 +328,33 @@ class MenuPageV2 extends StatelessWidget {
   }
 
   void _showLogoutDialog(BuildContext context) {
+    final parentContext = context;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text("Log Out"),
         content: const Text("Are you sure you want to log out?"),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text("Cancel"),
           ),
           TextButton(
-            onPressed: () {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                '/login',
-                (route) => false,
-              );
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await getIt<AuthRepository>().logout();
+              try {
+                if (parentContext.mounted) {
+                  parentContext.read<FeedBloc>().add(ResetFeedRequested());
+                }
+              } catch (_) {}
+              if (parentContext.mounted) {
+                Navigator.pushNamedAndRemoveUntil(
+                  parentContext,
+                  '/login',
+                  (route) => false,
+                );
+              }
             },
             child: const Text("Log Out", style: TextStyle(color: Colors.red)),
           ),
@@ -391,8 +404,13 @@ class MenuPageV2 extends StatelessWidget {
                             }
 
                             if (context.mounted) {
-                              // Clear auth state via logout
-                              await getIt<AuthLocalDataSource>().clearAll();
+                              // Clear auth state & all user caches via logout
+                              await getIt<AuthRepository>().logout();
+                              try {
+                                if (context.mounted) {
+                                  context.read<FeedBloc>().add(ResetFeedRequested());
+                                }
+                              } catch (_) {}
                               
                               if (context.mounted) {
                                 Navigator.pushNamedAndRemoveUntil(

@@ -19,6 +19,7 @@ import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight
 import 'package:limlit_new/modules/social/stories/highlight/domain/hightlight_repository.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/comments/domain/comment_repository.dart';
+import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
 
 final Set<String> localViewedStoryIds = {};
 
@@ -26,12 +27,16 @@ class StoryPlayerPage extends StatelessWidget {
   final List<StoryModel> stories;
   final UserStoryGroup group;
   final bool isHighlight;
+  final List<UserStoryGroup>? allGroups;
+  final int initialGroupIndex;
 
   const StoryPlayerPage({
     super.key,
     required this.stories,
     required this.group,
     this.isHighlight = false,
+    this.allGroups,
+    this.initialGroupIndex = 0,
   });
 
   @override
@@ -52,7 +57,12 @@ class StoryPlayerPage extends StatelessWidget {
     }
     return BlocProvider(
       create: (context) => StoryBloc(getIt()),
-      child: StoryPlayerView(stories: activeStories, group: group),
+      child: StoryPlayerView(
+        stories: activeStories,
+        group: group,
+        allGroups: allGroups,
+        initialGroupIndex: initialGroupIndex,
+      ),
     );
   }
 }
@@ -60,11 +70,15 @@ class StoryPlayerPage extends StatelessWidget {
 class StoryPlayerView extends StatefulWidget {
   final List<StoryModel> stories;
   final UserStoryGroup group;
+  final List<UserStoryGroup>? allGroups;
+  final int initialGroupIndex;
 
   const StoryPlayerView({
     super.key,
     required this.stories,
     required this.group,
+    this.allGroups,
+    this.initialGroupIndex = 0,
   });
 
   @override
@@ -73,9 +87,12 @@ class StoryPlayerView extends StatefulWidget {
 
 class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProviderStateMixin {
   late AnimationController _animController;
+  final FocusNode _commentFocusNode = FocusNode();
+  final TextEditingController _quickCommentController = TextEditingController();
   int _currentIndex = 0;
   bool _isOwnStory = false;
   bool _isLoading = false;
+  bool _isSwitchingUser = false;
   DateTime? _touchStartTime;
 
   @override
@@ -83,6 +100,15 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _animController = AnimationController(vsync: this);
+
+    // Pause story timer whenever the comment box has keyboard focus; resume when dismissed
+    _commentFocusNode.addListener(_onCommentFocusChanged);
+
+    // Start at the first unseen story (fallback to index 0 if all are seen)
+    final firstUnseenIdx = widget.stories.indexWhere(
+      (s) => !s.isViewed && !localViewedStoryIds.contains(s.id),
+    );
+    _currentIndex = firstUnseenIdx >= 0 ? firstUnseenIdx : 0;
 
     _checkOwnership();
     _loadStory(story: widget.stories[_currentIndex]);
@@ -96,20 +122,111 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
       if (status == AnimationStatus.completed) {
         _animController.stop();
         _animController.reset();
-        setState(() {
-          if (_currentIndex + 1 < widget.stories.length) {
-            _currentIndex++;
-            _loadStory(story: widget.stories[_currentIndex]);
-          } else {
-            Navigator.of(context).pop();
-          }
-        });
+        _goToNextStoryOrUser();
       }
     });
   }
 
+  void _onCommentFocusChanged() {
+    if (!mounted) return;
+    if (_commentFocusNode.hasFocus) {
+      _animController.stop();
+    } else if (!_isLoading && !_isSwitchingUser) {
+      _animController.forward();
+    }
+  }
+
+  void _goToNextStoryOrUser() {
+    if (_isSwitchingUser) return;
+    if (_currentIndex + 1 < widget.stories.length) {
+      setState(() {
+        _currentIndex++;
+        _loadStory(story: widget.stories[_currentIndex]);
+      });
+    } else {
+      final groups = widget.allGroups;
+      if (groups != null && widget.initialGroupIndex + 1 < groups.length) {
+        _openAdjacentUserStory(widget.initialGroupIndex + 1);
+      } else if (mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  void _goToPreviousStoryOrUser() {
+    if (_isSwitchingUser) return;
+    if (_currentIndex - 1 >= 0) {
+      setState(() {
+        _currentIndex--;
+        _loadStory(story: widget.stories[_currentIndex]);
+      });
+    } else {
+      final groups = widget.allGroups;
+      if (groups != null && widget.initialGroupIndex - 1 >= 0) {
+        _openAdjacentUserStory(widget.initialGroupIndex - 1);
+      } else if (!_isLoading && !_commentFocusNode.hasFocus) {
+        _animController.forward();
+      }
+    }
+  }
+
+  Future<void> _openAdjacentUserStory(int targetGroupIndex) async {
+    final groups = widget.allGroups;
+    if (groups == null || targetGroupIndex < 0 || targetGroupIndex >= groups.length) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() => _isSwitchingUser = true);
+    _animController.stop();
+
+    try {
+      final nextGroup = groups[targetGroupIndex];
+      final feedRepository = getIt<FeedRepository>();
+      final list = await feedRepository
+          .getUserStories(nextGroup.user.id)
+          .timeout(const Duration(seconds: 10));
+      final nextStories = list.whereType<StoryModel>().toList();
+
+      if (!mounted) return;
+
+      if (nextStories.isNotEmpty) {
+        Navigator.of(context).pushReplacement(
+          PageRouteBuilder(
+            transitionDuration: const Duration(milliseconds: 160),
+            pageBuilder: (_, __, ___) => StoryPlayerPage(
+              stories: nextStories,
+              group: nextGroup,
+              allGroups: groups,
+              initialGroupIndex: targetGroupIndex,
+            ),
+            transitionsBuilder: (_, animation, __, child) =>
+                FadeTransition(opacity: animation, child: child),
+          ),
+        );
+      } else {
+        // Skip empty user group automatically
+        final step = targetGroupIndex > widget.initialGroupIndex ? 1 : -1;
+        final nextIdx = targetGroupIndex + step;
+        if (nextIdx >= 0 && nextIdx < groups.length) {
+          _isSwitchingUser = false;
+          _openAdjacentUserStory(nextIdx);
+        } else {
+          Navigator.of(context).pop();
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
   @override
   void dispose() {
+    _commentFocusNode.removeListener(_onCommentFocusChanged);
+    _commentFocusNode.dispose();
+    _quickCommentController.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _animController.dispose();
     super.dispose();
@@ -251,7 +368,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
               if (userId != null && userId.isNotEmpty) {
                 localStoryUserReactions.putIfAbsent(storyModel.id, () => {})[userId] = state.reaction;
               }
-              if (context.mounted) {
+              if (_isOwnStory && context.mounted) {
                 context.read<StoryBloc>().add(FetchStoryViewers(storyModel.id));
               }
             });
@@ -264,6 +381,11 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                   _touchStartTime = DateTime.now();
                 },
                 onTapUp: (details) {
+                  // If user is typing a comment, tapping the story closes keyboard & resumes timer
+                  if (_commentFocusNode.hasFocus) {
+                    _commentFocusNode.unfocus();
+                    return;
+                  }
                   final duration = _touchStartTime != null
                       ? DateTime.now().difference(_touchStartTime!)
                       : Duration.zero;
@@ -272,27 +394,11 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                     final double dx = details.globalPosition.dx;
 
                     if (dx < screenWidth / 3) {
-                      // Tap Left half: go back
-                      setState(() {
-                        if (_currentIndex - 1 >= 0) {
-                          _currentIndex--;
-                          _loadStory(story: widget.stories[_currentIndex]);
-                        } else {
-                          if (!_isLoading) {
-                            _animController.forward();
-                          }
-                        }
-                      });
+                      // Tap Left third: previous slide or previous user's story
+                      _goToPreviousStoryOrUser();
                     } else if (dx > 2 * screenWidth / 3) {
-                      // Tap Right half: go next
-                      setState(() {
-                        if (_currentIndex + 1 < widget.stories.length) {
-                          _currentIndex++;
-                          _loadStory(story: widget.stories[_currentIndex]);
-                        } else {
-                          Navigator.of(context).pop();
-                        }
-                      });
+                      // Tap Right third: next slide or next user's story
+                      _goToNextStoryOrUser();
                     } else {
                       // Middle tap: just resume
                       if (!_isLoading) {
@@ -307,7 +413,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                   }
                 },
                 onTapCancel: () {
-                  if (!_isLoading) {
+                  if (!_isLoading && !_commentFocusNode.hasFocus && !_isSwitchingUser) {
                     _animController.forward();
                   }
                 },
@@ -576,16 +682,16 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   }
 
   String _getEmoji(String? reaction) {
-    if (reaction == null) return '';
+    if (reaction == null || reaction.isEmpty) return '';
     final r = reaction.toLowerCase();
-    if (r == 'like' || r == 'thumbs_up' || r == '👍') return '👍';
     if (r == 'love' || r == 'heart' || r == '❤️') return '❤️';
+    if (r == 'appreciate' || r == '🙏') return '🙏';
+    if (r == 'congratulations' || r == '🎉') return '🎉';
+    if (r == 'learned' || r == '🧠') return '🧠';
+    if (r == 'insightful' || r == '💡') return '💡';
     if (r == 'wow' || r == '😮') return '😮';
-    if (r == 'haha' || r == 'laugh' || r == '😂') return '😂';
-    if (r == 'sad' || r == 'cry' || r == '😢') return '😢';
-    if (r == 'angry' || r == 'rage' || r == '😡') return '😡';
-    if (r == 'fire' || r == '🔥') return '🔥';
-    if (r == 'clap' || r == '👏') return '👏';
+    if (r == 'disagree' || r == '👎') return '👎';
+    if (r == 'like' || r == 'thumbs_up' || r == '👍') return '👍';
     return reaction;
   }
 
@@ -1225,6 +1331,9 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                 border: Border.all(color: Colors.white10, width: 0.5),
               ),
               child: TextField(
+                controller: _quickCommentController,
+                focusNode: _commentFocusNode,
+                onTap: () => _animController.stop(),
                 style: const TextStyle(color: Colors.white, fontSize: 14),
                 decoration: const InputDecoration(
                   hintText: "Write a comment...",
@@ -1234,10 +1343,12 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                 ),
                 textInputAction: TextInputAction.send,
                 onSubmitted: (val) async {
-                  _animController.forward();
-                  if (val.trim().isNotEmpty) {
+                  final text = val.trim();
+                  _quickCommentController.clear();
+                  _commentFocusNode.unfocus();
+                  if (text.isNotEmpty) {
                     try {
-                      await getIt<CommentRepository>().sendStoriesComment(story.id, val.trim());
+                      await getIt<CommentRepository>().sendStoriesComment(story.id, text);
                       Fluttertoast.showToast(msg: "Comment sent!");
                     } catch (e) {
                       Fluttertoast.showToast(msg: "Failed to send comment");
@@ -1259,17 +1370,19 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                 physics: const BouncingScrollPhysics(),
                 child: Row(
                   children: [
-                    _emojiReactionButton(story.id, "❤️", "like", Colors.red[900]!),
+                    _emojiReactionButton(story, "❤️", "love", Colors.red[900]!),
                     const SizedBox(width: 6),
-                    _emojiReactionButton(story.id, "👍", "thumbs_up", Colors.blue[900]!),
+                    _emojiReactionButton(story, "🙏", "appreciate", Colors.pink[800]!),
                     const SizedBox(width: 6),
-                    _emojiReactionButton(story.id, "😆", "laugh", Colors.orange[900]!),
+                    _emojiReactionButton(story, "🎉", "congratulations", Colors.orange[800]!),
                     const SizedBox(width: 6),
-                    _emojiReactionButton(story.id, "😮", "wow", Colors.purple[900]!),
+                    _emojiReactionButton(story, "🧠", "learned", Colors.indigo[800]!),
                     const SizedBox(width: 6),
-                    _emojiReactionButton(story.id, "😢", "sad", Colors.teal[900]!),
+                    _emojiReactionButton(story, "💡", "insightful", Colors.amber[800]!),
                     const SizedBox(width: 6),
-                    _emojiReactionButton(story.id, "😡", "angry", Colors.redAccent[700]!),
+                    _emojiReactionButton(story, "😮", "wow", Colors.purple[900]!),
+                    const SizedBox(width: 6),
+                    _emojiReactionButton(story, "👎", "disagree", Colors.blueGrey[800]!),
                   ],
                 ),
               ),
@@ -1280,11 +1393,14 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
     );
   }
 
-  Widget _emojiReactionButton(String storyId, String emoji, String reactionType, Color bgColor) {
+  Widget _emojiReactionButton(StoryModel story, String emoji, String reactionType, Color bgColor) {
+    final bool isActive = (story.reactionType?.toLowerCase() == reactionType);
     return InkWell(
       onTap: () {
-        context.read<StoryBloc>().add(StoryReactionSent(storyId, reactionType));
-        Fluttertoast.showToast(msg: "Reacted $emoji");
+        context.read<StoryBloc>().add(StoryReactionSent(story.id, reactionType));
+        Fluttertoast.showToast(
+          msg: isActive ? "Reaction removed" : "Reacted $emoji",
+        );
       },
       child: Container(
         height: 38,
@@ -1292,6 +1408,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
         decoration: BoxDecoration(
           color: bgColor,
           shape: BoxShape.circle,
+          border: isActive ? Border.all(color: Colors.white, width: 2) : null,
         ),
         alignment: Alignment.center,
         child: Text(
@@ -1535,6 +1652,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   }
 
   void _showCommentSheet(BuildContext context, String storyId) {
+    _animController.stop();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1548,7 +1666,9 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
         ),
       ),
     ).then((_) {
-      _animController.forward();
+      if (mounted && !_isLoading && !_commentFocusNode.hasFocus) {
+        _animController.forward();
+      }
     });
   }
 }

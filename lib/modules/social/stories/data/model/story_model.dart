@@ -5,11 +5,15 @@ class StoryResponse {
   StoryResponse({required this.data, this.nextCursor});
 
   factory StoryResponse.fromJson(Map<String, dynamic> json) {
+    final rawList = json['data'];
     return StoryResponse(
-      data: (json['data'] as List)
-          .map((i) => UserStoryGroup.fromJson(i))
-          .toList(),
-      nextCursor: json['next_cursor'],
+      data: rawList is List
+          ? rawList
+              .whereType<Map<String, dynamic>>()
+              .map((i) => UserStoryGroup.fromJson(i))
+              .toList()
+          : [],
+      nextCursor: json['next_cursor']?.toString(),
     );
   }
 }
@@ -17,13 +21,73 @@ class StoryResponse {
 class UserStoryGroup {
   final Story latestStory;
   final StoryUser user;
+  final bool hasUnseen;
+  final bool isSeen;
+  final int unseenCount;
+  final int seenCount;
+  final int totalStories;
 
-  UserStoryGroup({required this.latestStory, required this.user});
+  UserStoryGroup({
+    required this.latestStory,
+    required this.user,
+    this.hasUnseen = true,
+    this.isSeen = false,
+    this.unseenCount = 1,
+    this.seenCount = 0,
+    this.totalStories = 1,
+  });
 
   factory UserStoryGroup.fromJson(Map<String, dynamic> json) {
+    final latest = Story.fromJson(
+      json['latest_story'] is Map<String, dynamic>
+          ? json['latest_story'] as Map<String, dynamic>
+          : <String, dynamic>{},
+    );
+    final bool hasUnseenVal = json['has_unseen'] != null
+        ? json['has_unseen'] == true
+        : !latest.isViewed;
+    final bool isSeenVal = json['is_seen'] != null
+        ? json['is_seen'] == true
+        : !hasUnseenVal;
+
     return UserStoryGroup(
-      latestStory: Story.fromJson(json['latest_story']),
-      user: StoryUser.fromJson(json['user']),
+      latestStory: latest,
+      user: StoryUser.fromJson(
+        json['user'] is Map<String, dynamic>
+            ? json['user'] as Map<String, dynamic>
+            : <String, dynamic>{},
+      ),
+      hasUnseen: hasUnseenVal,
+      isSeen: isSeenVal,
+      unseenCount: (json['unseen_count'] is num)
+          ? (json['unseen_count'] as num).toInt()
+          : (hasUnseenVal ? 1 : 0),
+      seenCount: (json['seen_count'] is num)
+          ? (json['seen_count'] as num).toInt()
+          : (isSeenVal ? 1 : 0),
+      totalStories: (json['total_stories'] is num)
+          ? (json['total_stories'] as num).toInt()
+          : 1,
+    );
+  }
+
+  UserStoryGroup copyWith({
+    Story? latestStory,
+    StoryUser? user,
+    bool? hasUnseen,
+    bool? isSeen,
+    int? unseenCount,
+    int? seenCount,
+    int? totalStories,
+  }) {
+    return UserStoryGroup(
+      latestStory: latestStory ?? this.latestStory,
+      user: user ?? this.user,
+      hasUnseen: hasUnseen ?? this.hasUnseen,
+      isSeen: isSeen ?? this.isSeen,
+      unseenCount: unseenCount ?? this.unseenCount,
+      seenCount: seenCount ?? this.seenCount,
+      totalStories: totalStories ?? this.totalStories,
     );
   }
 }
@@ -31,22 +95,33 @@ class UserStoryGroup {
 class Story {
   final String id;
   final bool isViewed;
+  final String mediaUrl;
   final String thumbnailUrl;
+  final String textMetadata;
   final String type;
+  final DateTime? createdAt;
 
   Story({
     required this.id,
     required this.isViewed,
+    this.mediaUrl = '',
     required this.thumbnailUrl,
+    this.textMetadata = '',
     required this.type,
+    this.createdAt,
   });
 
   factory Story.fromJson(Map<String, dynamic> json) {
     return Story(
-      id: json['id'],
-      isViewed: json['is_viewed'] ?? false,
-      thumbnailUrl: json['thumbnail_url'] ?? '',
-      type: json['type'],
+      id: json['id']?.toString() ?? '',
+      isViewed: json['is_viewed'] == true,
+      mediaUrl: json['media_url']?.toString() ?? '',
+      thumbnailUrl: json['thumbnail_url']?.toString() ?? '',
+      textMetadata: json['text_metadata']?.toString() ?? '',
+      type: json['type']?.toString() ?? 'text',
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
     );
   }
 }
@@ -56,20 +131,23 @@ class StoryUser {
   final String username;
   final String fullName;
   final String avatarUrl;
+  final bool isVerified;
 
   StoryUser({
     required this.id,
     required this.username,
     required this.fullName,
     required this.avatarUrl,
+    this.isVerified = false,
   });
 
   factory StoryUser.fromJson(Map<String, dynamic> json) {
     return StoryUser(
-      id: json['id'],
-      username: json['username'],
-      fullName: json['full_name'],
-      avatarUrl: json['avatar_url'] ?? '',
+      id: json['id']?.toString() ?? '',
+      username: json['username']?.toString() ?? json['handle']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      avatarUrl: json['avatar_url']?.toString() ?? json['profile_picture']?.toString() ?? '',
+      isVerified: json['is_verified'] == true,
     );
   }
 }

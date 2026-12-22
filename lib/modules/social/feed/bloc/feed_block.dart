@@ -11,6 +11,7 @@ import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart'
 import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
+import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
 import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
@@ -24,6 +25,12 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
   FeedBloc(this.repository) : super(FeedInitial()) {
     on<FeedRequested>(_onFeedRequested);
+    on<ResetFeedRequested>((event, emit) {
+      _lastFetchedAt = null;
+      _isFetching = false;
+      localViewedStoryIds.clear();
+      emit(FeedInitial());
+    });
     on<PostCreated>((event, emit) {
       if (state is! FeedLoaded) return;
       final currentState = state as FeedLoaded;
@@ -39,6 +46,47 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         allPosts: updatedAll,
         visiblePosts: updatedVisible,
       ));
+    });
+    on<RefreshStoriesRequested>((event, emit) async {
+      if (state is! FeedLoaded) return;
+      final currentState = state as FeedLoaded;
+
+      // 1. Optimistically flip the viewed user's ring right away
+      if (event.viewedUserId != null && currentState.stories != null) {
+        final remaining = event.remainingUnseenCount ?? 0;
+        final updatedStories = currentState.stories!.map((g) {
+          if (g.user.id == event.viewedUserId) {
+            return g.copyWith(
+              hasUnseen: remaining > 0,
+              isSeen: remaining == 0,
+              unseenCount: remaining,
+            );
+          }
+          return g;
+        }).toList();
+        // Keep unseen users first, seen users after (matches backend order)
+        updatedStories.sort((a, b) {
+          if (a.hasUnseen == b.hasUnseen) return 0;
+          return a.hasUnseen ? -1 : 1;
+        });
+        emit(currentState.copyWith(stories: updatedStories));
+      }
+
+      // 2. Sync fresh stories & userStories from server without reloading the whole feed
+      try {
+        final freshStories = await repository.getStories();
+        final uid = currentState.userId ?? await repository.getUserId();
+        final freshUserStories = uid.isNotEmpty
+            ? await repository.getUserStories(uid)
+            : <StoryModel?>[];
+        if (state is FeedLoaded) {
+          final latest = state as FeedLoaded;
+          emit(latest.copyWith(
+            stories: freshStories ?? latest.stories,
+            userStories: freshUserStories.whereType<StoryModel>().toList(),
+          ));
+        }
+      } catch (_) {}
     });
     on<LoadMoreFeedRequested>(_onLoadMoreFeedRequested);
     on<FeedSearchRequested>(_onSearchChanged);
@@ -215,6 +263,8 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       _lastFetchedAt = DateTime.now();
 
       List<UserStoryGroup>? stories = await repository.getStories();
+      // Clear local viewed cache once server returns authoritative per-user seen state
+      localViewedStoryIds.clear();
       print(
         'Fetched ${posts.length} posts and ${stories?.length ?? 0} stories from repository',
       );

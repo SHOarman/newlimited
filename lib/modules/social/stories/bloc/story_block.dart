@@ -142,14 +142,19 @@ class StoryBloc extends Bloc<StoryEvent, StoryState> {
           event.storyId,
           event.reaction,
         );
-        print("""
-        ====================================================
-        ✅ STORY REACTION SENT SUCCESSFULLY!
-        ----------------------------------------------------
-        RESPONSE : $response
-        ====================================================
-        """);
-        emit(StoryReactionSuccess(event.storyId, event.reaction));
+        if (response is Map &&
+            response['status'] is num &&
+            (response['status'] as num) >= 400) {
+          emit(StoryReactionFailure(event.storyId, event.reaction));
+        } else {
+          final bool wasRemoved = response is Map &&
+              response.containsKey('data') &&
+              response['data'] == null;
+          emit(StoryReactionSuccess(
+            event.storyId,
+            wasRemoved ? '' : event.reaction,
+          ));
+        }
       } catch (e) {
         print("""
         ====================================================

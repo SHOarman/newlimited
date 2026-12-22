@@ -9,6 +9,16 @@ class AuthRemoteDataSource {
     return apiClient.login(identifier: email, password: password);
   }
 
+  Future<void> logout({
+    required String accessToken,
+    String? refreshToken,
+  }) async {
+    return apiClient.logout(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+    );
+  }
+
   Future<Map<String, dynamic>> registerUser({
     required String username,
     required String email,

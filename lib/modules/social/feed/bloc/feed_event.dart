@@ -7,6 +7,8 @@ class FeedRequested extends FeedEvent {
   FeedRequested({this.forceRefresh = false});
 }
 
+class ResetFeedRequested extends FeedEvent {}
+
 class PostCreated extends FeedEvent {
   final PostModel post;
   PostCreated(this.post);
@@ -39,6 +41,16 @@ class PollOptionSelected extends FeedEvent {
 }
 
 class StoryRequested extends FeedEvent {}
+
+class RefreshStoriesRequested extends FeedEvent {
+  final String? viewedUserId;
+  final int? remainingUnseenCount;
+
+  RefreshStoriesRequested({
+    this.viewedUserId,
+    this.remainingUnseenCount,
+  });
+}
 
 class PostReactionToggled extends FeedEvent {
   final String postId;

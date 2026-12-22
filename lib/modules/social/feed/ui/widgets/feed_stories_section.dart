@@ -63,6 +63,7 @@ class FeedStoriesSection extends StatelessWidget {
                 context: context,
                 myGroup: myGroup,
                 myStories: myStories,
+                otherUserGroups: otherUserGroups,
                 userDetails: currentState.userDetails,
                 primaryColor: primaryColor,
               );
@@ -79,6 +80,8 @@ class FeedStoriesSection extends StatelessWidget {
           return _buildOtherUserStoryItem(
             context: context,
             group: group,
+            allGroups: otherUserGroups,
+            groupIndex: index - 1,
             primaryColor: primaryColor,
           );
         },
@@ -129,7 +132,7 @@ class FeedStoriesSection extends StatelessWidget {
           MaterialPageRoute(builder: (_) => const CreateStoryPage()),
         ).then((_) {
           if (context.mounted) {
-            context.read<FeedBloc>().add(FeedRequested());
+            context.read<FeedBloc>().add(RefreshStoriesRequested());
           }
         });
       },
@@ -211,6 +214,7 @@ class FeedStoriesSection extends StatelessWidget {
     required BuildContext context,
     required UserStoryGroup? myGroup,
     required List<StoryModel> myStories,
+    required List<UserStoryGroup> otherUserGroups,
     required UserDetails? userDetails,
     required Color primaryColor,
   }) {
@@ -219,7 +223,16 @@ class FeedStoriesSection extends StatelessWidget {
 
     return _buildCardContainer(
       onTap: () {
-        _showStoryPlayer(context, myGroup!, myStories);
+        if (myGroup != null) {
+          final combinedGroups = [myGroup, ...otherUserGroups];
+          _showStoryPlayer(
+            context,
+            myGroup,
+            myStories,
+            allGroups: combinedGroups,
+            groupIndex: 0,
+          );
+        }
       },
       onLongPress: () {
         if (myGroup != null) {
@@ -282,7 +295,7 @@ class FeedStoriesSection extends StatelessWidget {
                         MaterialPageRoute(builder: (_) => const CreateStoryPage()),
                       ).then((_) {
                         if (context.mounted) {
-                          context.read<FeedBloc>().add(FeedRequested());
+                          context.read<FeedBloc>().add(RefreshStoriesRequested());
                         }
                       });
                     },
@@ -324,9 +337,13 @@ class FeedStoriesSection extends StatelessWidget {
   Widget _buildOtherUserStoryItem({
     required BuildContext context,
     required UserStoryGroup group,
+    required List<UserStoryGroup> allGroups,
+    required int groupIndex,
     required Color primaryColor,
   }) {
-    final bool isViewed = group.latestStory.isViewed || localViewedStoryIds.contains(group.latestStory.id);
+    final bool locallySeen = localViewedStoryIds.contains(group.latestStory.id);
+    final bool hasUnseen = group.hasUnseen && !group.isSeen && !locallySeen;
+    final int unseenCount = hasUnseen ? (group.unseenCount > 0 ? group.unseenCount : 1) : 0;
     final String displayName = group.user.fullName.isNotEmpty
         ? group.user.fullName
         : group.user.username;
@@ -350,7 +367,13 @@ class FeedStoriesSection extends StatelessWidget {
           
           final List<StoryModel> stories = list.whereType<StoryModel>().toList();
           if (stories.isNotEmpty) {
-            _showStoryPlayer(context, group, stories);
+            _showStoryPlayer(
+              context,
+              group,
+              stories,
+              allGroups: allGroups,
+              groupIndex: groupIndex,
+            );
           } else {
             Fluttertoast.showToast(msg: "No active stories found.");
           }
@@ -376,8 +399,8 @@ class FeedStoriesSection extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: isViewed ? Colors.grey : primaryColor,
-                      width: 2,
+                      color: hasUnseen ? primaryColor : Colors.grey,
+                      width: hasUnseen ? 2.5 : 2,
                     ),
                   ),
                   padding: const EdgeInsets.all(2),
@@ -408,7 +431,7 @@ class FeedStoriesSection extends StatelessWidget {
                         : const Icon(Icons.person, color: Colors.white, size: 30),
                   ),
                 ),
-                if (!isViewed)
+                if (hasUnseen)
                   Positioned(
                     top: -2,
                     right: -2,
@@ -437,13 +460,13 @@ class FeedStoriesSection extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            if (!isViewed)
+            if (hasUnseen)
               Text(
-                "1 new",
+                "$unseenCount new",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 10,
-                  fontWeight: FontWeight.normal,
+                  fontWeight: FontWeight.w600,
                   color: primaryColor,
                 ),
               )
@@ -455,17 +478,33 @@ class FeedStoriesSection extends StatelessWidget {
     );
   }
 
-  void _showStoryPlayer(BuildContext context, UserStoryGroup group, List<StoryModel> stories) {
+  void _showStoryPlayer(
+    BuildContext context,
+    UserStoryGroup group,
+    List<StoryModel> stories, {
+    List<UserStoryGroup>? allGroups,
+    int groupIndex = 0,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => StoryPlayerPage(
           stories: stories,
           group: group,
+          allGroups: allGroups,
+          initialGroupIndex: groupIndex,
         ),
       ),
     ).then((_) {
       if (context.mounted) {
-        context.read<FeedBloc>().add(FeedRequested());
+        final remainingUnseen = stories
+            .where((s) => !s.isViewed && !localViewedStoryIds.contains(s.id))
+            .length;
+        context.read<FeedBloc>().add(
+          RefreshStoriesRequested(
+            viewedUserId: group.user.id,
+            remainingUnseenCount: remainingUnseen,
+          ),
+        );
       }
     });
   }

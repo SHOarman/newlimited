@@ -172,6 +172,8 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         }
       }
 
+      final previousComments = List<CommentModel>.from(currentState.comments);
+
       // Emit optimistic UI update immediately
       emit(CommentsLoaded(
         updatedComments,
@@ -181,10 +183,33 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
         totalCount: currentState.totalCount,
       ));
 
-      // Then call API in the background
+      // Then call API in the background and handle 404 / errors gracefully
       try {
-        await repository.toggleCommentLike(event.commentId, newIsLiked);
-      } catch (_) {}
+        final res = await repository.toggleCommentLike(event.commentId, newIsLiked);
+        if (res is Map && (res['error'] != null || (res['status'] is num && (res['status'] as num) >= 400))) {
+          final statusCode = res['status'];
+          final errorMsg = statusCode == 404
+              ? 'Comment not found'
+              : 'Failed to update comment reaction';
+          emit(CommentsLoaded(
+            previousComments,
+            currentState.replyingTo,
+            currentUserAvatar: currentState.currentUserAvatar,
+            currentUserId: currentState.currentUserId,
+            totalCount: currentState.totalCount,
+          ));
+          Fluttertoast.showToast(msg: errorMsg);
+        }
+      } catch (e) {
+        emit(CommentsLoaded(
+          previousComments,
+          currentState.replyingTo,
+          currentUserAvatar: currentState.currentUserAvatar,
+          currentUserId: currentState.currentUserId,
+          totalCount: currentState.totalCount,
+        ));
+        Fluttertoast.showToast(msg: 'Failed to update comment reaction');
+      }
     });
 
     /// 🔹 DELETE COMMENT OR REPLY (Optimistic remove + revert on 403/404/error)

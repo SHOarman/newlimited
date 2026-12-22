@@ -275,6 +275,33 @@ class ApiClient {
     }
   }
 
+  /// Secure Logout — POST /api/auth/user/logout
+  Future<void> logout({
+    required String accessToken,
+    String? refreshToken,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/logout");
+    try {
+      final Map<String, dynamic> bodyMap = {};
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        bodyMap['refresh_token'] = refreshToken;
+      }
+
+      final response = await http.post(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: bodyMap.isNotEmpty ? jsonEncode(bodyMap) : null,
+      );
+      print("🚪 Logout API response (${response.statusCode}): ${response.body}");
+    } catch (e) {
+      print("⚠️ Logout API call failed (continuing local logout): $e");
+    }
+  }
+
   // ===============================================Registration OTP verify=====================================
   Future<int> verifyEmail({
     required String email,
@@ -1741,11 +1768,18 @@ class ApiClient {
 
       final dataList = decoded['data'] as List?;
       if (dataList != null && dataList.isNotEmpty) {
-        final List storiesJson = dataList[0]['stories'] ?? [];
-        print(
-          "the stories by id resposne: ${response.body} and stories json: $storiesJson",
-        );
-        body = storiesJson.map((e) => StoryModel.fromJson(e)).toList();
+        if (dataList[0] is Map && (dataList[0] as Map).containsKey('stories')) {
+          final List storiesJson = dataList[0]['stories'] ?? [];
+          body = storiesJson
+              .whereType<Map<String, dynamic>>()
+              .map((e) => StoryModel.fromJson(e))
+              .toList();
+        } else {
+          body = dataList
+              .whereType<Map<String, dynamic>>()
+              .map((e) => StoryModel.fromJson(e))
+              .toList();
+        }
       } else {
         body = [];
       }
@@ -1818,10 +1852,10 @@ class ApiClient {
         return http.post(
           uri,
           headers: {
+            'Accept': 'application/json',
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $t',
           },
-          body: jsonEncode({"viewer_id": viewerId}),
         );
       }, accessToken);
       print(
@@ -1838,9 +1872,16 @@ class ApiClient {
 
   Future<List<dynamic>> getStoryViewers(
     String accessToken,
-    String storyId,
-  ) async {
-    final uri = Uri.parse("$baseUrl/stories/$storyId/viewers");
+    String storyId, {
+    int limit = 20,
+    String? cursor,
+  }) async {
+    final queryParams = <String, String>{'limit': limit.toString()};
+    if (cursor != null && cursor.isNotEmpty) {
+      queryParams['cursor'] = cursor;
+    }
+    final uri = Uri.parse("$baseUrl/stories/$storyId/viewers")
+        .replace(queryParameters: queryParams);
     try {
       final response = await http.get(
         uri,
