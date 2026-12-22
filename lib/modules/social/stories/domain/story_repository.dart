@@ -5,6 +5,7 @@ abstract class StoryRepository {
   Future<dynamic> fetchStoryDetails(String storyId);
   Future<dynamic> createStory({
     required String filePath,
+    List<String>? filePaths,
     required String textMetadata,
   });
 

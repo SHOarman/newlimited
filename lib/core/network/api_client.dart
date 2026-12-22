@@ -1646,6 +1646,7 @@ class ApiClient {
   Future<dynamic> createStories({
     required String accessToken,
     required String filePath,
+    List<String>? filePaths,
     required String textMetadata,
   }) async {
     final uri = Uri.parse("$baseUrl/stories/create");
@@ -1658,7 +1659,10 @@ class ApiClient {
         // Headers
         request.headers.addAll({"Authorization": "Bearer $t"});
 
-        final bool isTextStory = filePath.isEmpty;
+        final List<String> allPaths = (filePaths != null && filePaths.isNotEmpty)
+            ? filePaths.where((p) => p.isNotEmpty).toList()
+            : (filePath.isNotEmpty ? [filePath] : []);
+        final bool isTextStory = allPaths.isEmpty;
 
         // Text fields
         request.fields["type"] = isTextStory ? "text" : "image";
@@ -1671,28 +1675,31 @@ class ApiClient {
           request.fields["text_metadata"] = "";
         } else {
           request.fields["text_metadata"] = textMetadata;
-          // File upload
-          if (kIsWeb) {
-            Uint8List bytes;
-            if (filePath.startsWith('blob:') ||
-                filePath.startsWith('http://') ||
-                filePath.startsWith('https://')) {
-              final getResp = await pkg_http.get(Uri.parse(filePath));
-              bytes = getResp.bodyBytes;
+          // Single or multi-file upload under "media"
+          for (int i = 0; i < allPaths.length; i++) {
+            final currentPath = allPaths[i];
+            if (kIsWeb) {
+              Uint8List bytes;
+              if (currentPath.startsWith('blob:') ||
+                  currentPath.startsWith('http://') ||
+                  currentPath.startsWith('https://')) {
+                final getResp = await pkg_http.get(Uri.parse(currentPath));
+                bytes = getResp.bodyBytes;
+              } else {
+                bytes = await XFile(currentPath).readAsBytes();
+              }
+              request.files.add(
+                pkg_http.MultipartFile.fromBytes(
+                  "media",
+                  bytes,
+                  filename: "story_media_$i.jpg",
+                ),
+              );
             } else {
-              bytes = await XFile(filePath).readAsBytes();
+              request.files.add(
+                await pkg_http.MultipartFile.fromPath("media", currentPath),
+              );
             }
-            request.files.add(
-              pkg_http.MultipartFile.fromBytes(
-                "media",
-                bytes,
-                filename: "story_media.jpg",
-              ),
-            );
-          } else {
-            request.files.add(
-              await pkg_http.MultipartFile.fromPath("media", filePath),
-            );
           }
         }
 
@@ -2118,6 +2125,128 @@ class ApiClient {
       print("Error fetching stories comments: $e for comment id: $commentId");
       return {};
     }
+  }
+
+  /// Story Comment Reaction — POST /api/stories/comments/:commentId/react
+  Future<Map<String, dynamic>> setStoryCommentReaction(
+    String accessToken,
+    String commentId, {
+    String reaction = "love",
+  }) async {
+    final uri = Uri.parse("$baseUrl/stories/comments/$commentId/react");
+    final response = await http.post(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+      body: jsonEncode({"reaction": reaction.toLowerCase()}),
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isEmpty ? {} : jsonDecode(body);
+    }
+    return {"error": response.body, "status": response.statusCode};
+  }
+
+  /// Remove Story Comment Reaction — DELETE /api/stories/comments/:commentId/react
+  Future<Map<String, dynamic>> removeStoryCommentReaction(
+    String accessToken,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/comments/$commentId/react");
+    final response = await http.delete(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isEmpty ? {} : jsonDecode(body);
+    }
+    return {"error": response.body, "status": response.statusCode};
+  }
+
+  /// List Story Comment Reactions — GET /api/stories/comments/:commentId/reactions
+  Future<Map<String, dynamic>> getStoryCommentReactions(
+    String accessToken,
+    String commentId, {
+    String? reactionType,
+  }) async {
+    final baseUri = Uri.parse("$baseUrl/stories/comments/$commentId/reactions");
+    final uri = (reactionType != null && reactionType.isNotEmpty)
+        ? baseUri.replace(queryParameters: {'reaction_type': reactionType.toLowerCase()})
+        : baseUri;
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = response.body.trim();
+      return body.isEmpty ? {} : jsonDecode(body);
+    }
+    return {"error": response.body, "status": response.statusCode};
+  }
+
+  /// Delete Story Comment — DELETE /api/stories/:storyId/comments/:commentId
+  Future<dynamic> deleteStoryComment(
+    String accessToken,
+    String storyId,
+    String commentId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/stories/$storyId/comments/$commentId");
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          body = decoded;
+        }
+      } catch (_) {}
+    }
+
+    print("Delete story comment response (${response.statusCode}): $body");
+
+    if (response.statusCode == 403) {
+      throw Exception(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'You are not allowed to delete this comment',
+      );
+    }
+    if (response.statusCode == 404) {
+      throw Exception(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'Comment not found',
+      );
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'Failed to delete comment (${response.statusCode})',
+      );
+    }
+
+    return body;
   }
 
   Future<dynamic> sendReplyToComment(

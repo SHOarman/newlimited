@@ -129,10 +129,31 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
 
   void _onCommentFocusChanged() {
     if (!mounted) return;
+    setState(() {});
     if (_commentFocusNode.hasFocus) {
       _animController.stop();
     } else if (!_isLoading && !_isSwitchingUser) {
       _animController.forward();
+    }
+  }
+
+  Future<void> _sendQuickComment(StoryModel story) async {
+    final text = _quickCommentController.text.trim();
+    if (text.isEmpty) return;
+    _quickCommentController.clear();
+    _commentFocusNode.unfocus();
+    try {
+      await getIt<CommentRepository>().sendStoriesComment(story.id, text);
+      if (mounted) {
+        setState(() {
+          widget.stories[_currentIndex] = story.copyWith(
+            totalComments: story.totalComments + 1,
+          );
+        });
+      }
+      Fluttertoast.showToast(msg: "Comment sent!");
+    } catch (e) {
+      Fluttertoast.showToast(msg: "Failed to send comment");
     }
   }
 
@@ -1292,6 +1313,32 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                 ),
               ),
             ),
+            if (story.allowComments) ...[
+              const SizedBox(width: 16),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _showCommentSheet(context, story.id),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.chat_bubble_outline, color: Colors.white, size: 22),
+                      const SizedBox(height: 4),
+                      Text(
+                        story.totalComments > 0 ? "Comments (${story.totalComments})" : "Comments",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1299,94 +1346,168 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   }
 
   Widget _buildOtherStoryBottomBar(BuildContext context, StoryModel story, StoryState state) {
+    final bool isTyping = _commentFocusNode.hasFocus;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // Far Left: Loop/Reshare button
-          Container(
-            height: 44,
-            width: 44,
-            decoration: const BoxDecoration(
-              color: Colors.white12,
-              shape: BoxShape.circle,
-            ),
-            child: IconButton(
-              icon: const Icon(Icons.repeat, color: Colors.white, size: 22),
-              onPressed: () {
-                _animController.stop();
-                context.read<StoryBloc>().add(FetchFriendsData());
-                _showShareSheet(context, state);
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Center: Message Input
-          Expanded(
-            child: Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white12,
-                borderRadius: BorderRadius.circular(25),
-                border: Border.all(color: Colors.white10, width: 0.5),
-              ),
-              child: TextField(
-                controller: _quickCommentController,
-                focusNode: _commentFocusNode,
-                onTap: () => _animController.stop(),
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-                decoration: const InputDecoration(
-                  hintText: "Write a comment...",
-                  hintStyle: TextStyle(color: Colors.white54, fontSize: 14),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          // Top row: 7 Official Reactions (hidden while keyboard is open so comment box has full room)
+          if (story.allowReactions && !isTyping) ...[
+            GestureDetector(
+              onHorizontalDragStart: (_) {},
+              onHorizontalDragUpdate: (_) {},
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: Colors.white12, width: 0.8),
                 ),
-                textInputAction: TextInputAction.send,
-                onSubmitted: (val) async {
-                  final text = val.trim();
-                  _quickCommentController.clear();
-                  _commentFocusNode.unfocus();
-                  if (text.isNotEmpty) {
-                    try {
-                      await getIt<CommentRepository>().sendStoriesComment(story.id, text);
-                      Fluttertoast.showToast(msg: "Comment sent!");
-                    } catch (e) {
-                      Fluttertoast.showToast(msg: "Failed to send comment");
-                    }
-                  }
-                },
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Far Right: Scrollable Quick Reactions (Touch-Intercepted to allow smooth horizontal dragging)
-          GestureDetector(
-            onHorizontalDragStart: (_) {},
-            onHorizontalDragUpdate: (_) {},
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 150),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
-                  children: [
-                    _emojiReactionButton(story, "❤️", "love", Colors.red[900]!),
-                    const SizedBox(width: 6),
-                    _emojiReactionButton(story, "🙏", "appreciate", Colors.pink[800]!),
-                    const SizedBox(width: 6),
-                    _emojiReactionButton(story, "🎉", "congratulations", Colors.orange[800]!),
-                    const SizedBox(width: 6),
-                    _emojiReactionButton(story, "🧠", "learned", Colors.indigo[800]!),
-                    const SizedBox(width: 6),
-                    _emojiReactionButton(story, "💡", "insightful", Colors.amber[800]!),
-                    const SizedBox(width: 6),
-                    _emojiReactionButton(story, "😮", "wow", Colors.purple[900]!),
-                    const SizedBox(width: 6),
-                    _emojiReactionButton(story, "👎", "disagree", Colors.blueGrey[800]!),
-                  ],
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _emojiReactionButton(story, "❤️", "love", Colors.red[700]!),
+                      const SizedBox(width: 8),
+                      _emojiReactionButton(story, "🙏", "appreciate", Colors.pink[600]!),
+                      const SizedBox(width: 8),
+                      _emojiReactionButton(story, "🎉", "congratulations", Colors.orange[700]!),
+                      const SizedBox(width: 8),
+                      _emojiReactionButton(story, "🧠", "learned", Colors.indigo[600]!),
+                      const SizedBox(width: 8),
+                      _emojiReactionButton(story, "💡", "insightful", Colors.amber[700]!),
+                      const SizedBox(width: 8),
+                      _emojiReactionButton(story, "😮", "wow", Colors.purple[600]!),
+                      const SizedBox(width: 8),
+                      _emojiReactionButton(story, "👎", "disagree", Colors.blueGrey[700]!),
+                    ],
+                  ),
                 ),
               ),
             ),
+            const SizedBox(height: 10),
+          ],
+
+          // Bottom row: Comment input + Send button + Comments sheet button + Share
+          Row(
+            children: [
+              if (story.allowComments)
+                Expanded(
+                  child: Container(
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(25),
+                      border: Border.all(
+                        color: isTyping ? const Color(0xfff50083) : Colors.white24,
+                        width: isTyping ? 1.2 : 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _quickCommentController,
+                            focusNode: _commentFocusNode,
+                            onTap: () => _animController.stop(),
+                            style: const TextStyle(color: Colors.white, fontSize: 14),
+                            decoration: const InputDecoration(
+                              hintText: "Write a comment...",
+                              hintStyle: TextStyle(color: Colors.white60, fontSize: 14),
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                            ),
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _sendQuickComment(story),
+                          ),
+                        ),
+                        if (isTyping)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: InkWell(
+                              onTap: () => _sendQuickComment(story),
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                height: 34,
+                                width: 34,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xfff50083),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.send_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                const Spacer(),
+
+              if (!isTyping) ...[
+                if (story.allowComments) ...[
+                  const SizedBox(width: 8),
+                  // Open Comments Sheet (view comments & reply)
+                  GestureDetector(
+                    onTap: () => _showCommentSheet(context, story.id),
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: Colors.white24, width: 0.8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.chat_bubble_outline, color: Colors.white, size: 19),
+                          if (story.totalComments > 0) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              "${story.totalComments}",
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                // Share / Reshare button
+                Container(
+                  height: 44,
+                  width: 44,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white24, width: 0.8),
+                  ),
+                  child: IconButton(
+                    icon: const Icon(Icons.repeat, color: Colors.white, size: 20),
+                    onPressed: () {
+                      _animController.stop();
+                      context.read<StoryBloc>().add(FetchFriendsData());
+                      _showShareSheet(context, state);
+                    },
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -1395,25 +1516,38 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
 
   Widget _emojiReactionButton(StoryModel story, String emoji, String reactionType, Color bgColor) {
     final bool isActive = (story.reactionType?.toLowerCase() == reactionType);
-    return InkWell(
+    return GestureDetector(
       onTap: () {
         context.read<StoryBloc>().add(StoryReactionSent(story.id, reactionType));
         Fluttertoast.showToast(
           msg: isActive ? "Reaction removed" : "Reacted $emoji",
         );
       },
-      child: Container(
-        height: 38,
-        width: 38,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: isActive ? 42 : 34,
+        width: isActive ? 42 : 34,
         decoration: BoxDecoration(
-          color: bgColor,
+          color: isActive ? bgColor : Colors.white.withValues(alpha: 0.14),
           shape: BoxShape.circle,
-          border: isActive ? Border.all(color: Colors.white, width: 2) : null,
+          border: Border.all(
+            color: isActive ? const Color(0xfff50083) : Colors.transparent,
+            width: isActive ? 2.5 : 0,
+          ),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: const Color(0xfff50083).withValues(alpha: 0.65),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
         ),
         alignment: Alignment.center,
         child: Text(
           emoji,
-          style: const TextStyle(fontSize: 18),
+          style: TextStyle(fontSize: isActive ? 21 : 17),
         ),
       ),
     );
@@ -1663,6 +1797,14 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
           postId: storyId,
           postOwnerId: widget.group.user.id,
           isStory: true,
+          onTotalCommentsFetched: (totalCount) {
+            if (mounted && _currentIndex < widget.stories.length && widget.stories[_currentIndex].id == storyId) {
+              setState(() {
+                widget.stories[_currentIndex] =
+                    widget.stories[_currentIndex].copyWith(totalComments: totalCount);
+              });
+            }
+          },
         ),
       ),
     ).then((_) {

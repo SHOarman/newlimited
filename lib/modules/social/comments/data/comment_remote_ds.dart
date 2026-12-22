@@ -51,4 +51,12 @@ class CommentRemoteDs {
   Future<dynamic> deleteComment(String accessToken, String commentId) async {
     return apiClient.deleteComment(accessToken, commentId);
   }
+
+  Future<dynamic> deleteStoryComment(
+    String accessToken,
+    String storyId,
+    String commentId,
+  ) async {
+    return apiClient.deleteStoryComment(accessToken, storyId, commentId);
+  }
 }

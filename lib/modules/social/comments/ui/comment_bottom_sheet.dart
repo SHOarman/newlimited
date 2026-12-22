@@ -353,7 +353,13 @@ class CommentBottomSheet extends StatelessWidget {
                   children: [
                     GestureDetector(
                       onTap: () {
-                        context.read<CommentBloc>().add(ToggleCommentLike(comment.id, parentId: parentId));
+                        context.read<CommentBloc>().add(
+                          ToggleCommentLike(
+                            comment.id,
+                            parentId: parentId,
+                            isStory: isStory,
+                          ),
+                        );
                       },
                       child: Icon(
                         comment.isLiked ? Icons.favorite : Icons.favorite_border,
@@ -410,6 +416,8 @@ class CommentBottomSheet extends StatelessWidget {
                     DeleteCommentRequested(
                       comment.id,
                       parentId: parentId,
+                      isStory: isStory,
+                      storyId: isStory ? postId : null,
                       onSuccess: () {
                         if (onTotalCommentsFetched == null) {
                           onCommentDeleted?.call();
@@ -642,6 +650,8 @@ class CommentBottomSheet extends StatelessWidget {
                   DeleteCommentRequested(
                     commentId,
                     parentId: parentId,
+                    isStory: isStory,
+                    storyId: isStory ? postId : null,
                     onSuccess: () {
                       if (onTotalCommentsFetched == null) {
                         onCommentDeleted?.call();

@@ -89,21 +89,18 @@ class StoryBloc extends Bloc<StoryEvent, StoryState> {
     on<StoryPostSubmitted>((event, emit) async {
       emit(state.copyWith(isPosting: true));
       try {
-        if (event.filePath.isNotEmpty) {
+        if (state.selectedImages.length > 1) {
+          // Upload multiple photos in one multipart request under "media"
           await repository.createStory(
-            filePath: event.filePath,
+            filePath: '',
+            filePaths: state.selectedImages.map((f) => f.path).toList(),
             textMetadata: event.text,
           );
-        } else if (state.selectedImages.isNotEmpty) {
-          for (final file in state.selectedImages) {
-            await repository.createStory(
-              filePath: file.path,
-              textMetadata: event.text,
-            );
-          }
         } else {
           await repository.createStory(
-            filePath: event.filePath,
+            filePath: event.filePath.isNotEmpty
+                ? event.filePath
+                : (state.selectedImages.isNotEmpty ? state.selectedImages.first.path : ''),
             textMetadata: event.text,
           );
         }

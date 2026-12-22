@@ -94,6 +94,16 @@ class CommentRepoImpl implements CommentRepository {
   }
 
   @override
+  Future<dynamic> deleteStoryComment(String storyId, String commentId) async {
+    final accessToken = await localDataSource.getToken();
+    if (accessToken != null) {
+      return remoteDs.deleteStoryComment(accessToken, storyId, commentId);
+    } else {
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
   Future<dynamic> getCommentReplies(String commentId, {bool forceRefresh = false}) async {
     if (!forceRefresh && _cachedCommentReplies.containsKey(commentId)) {
       return _cachedCommentReplies[commentId];
@@ -159,12 +169,35 @@ class CommentRepoImpl implements CommentRepository {
   }
 
   @override
-  Future<dynamic> toggleCommentLike(String commentId, bool newIsLiked) async {
+  Future<dynamic> toggleCommentLike(
+    String commentId,
+    bool newIsLiked, {
+    bool isStory = false,
+    String reaction = 'love',
+  }) async {
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
       _cachedCommentReactions.remove(commentId); // Invalidate reactions cache
+      if (isStory) {
+        if (newIsLiked) {
+          return remoteDs.apiClient.setStoryCommentReaction(
+            accessToken,
+            commentId,
+            reaction: reaction,
+          );
+        } else {
+          return remoteDs.apiClient.removeStoryCommentReaction(
+            accessToken,
+            commentId,
+          );
+        }
+      }
       if (newIsLiked) {
-        return remoteDs.apiClient.setCommentReaction(accessToken, commentId);
+        return remoteDs.apiClient.setCommentReaction(
+          accessToken,
+          commentId,
+          reaction: reaction,
+        );
       } else {
         return remoteDs.apiClient.removeCommentReaction(accessToken, commentId);
       }

@@ -30,15 +30,30 @@ class CancelReplyMode extends CommentEvent {}
 class ToggleCommentLike extends CommentEvent {
   final String commentId;
   final String? parentId; // Needed to find the comment if it's a reply
-  ToggleCommentLike(this.commentId, {this.parentId});
+  final bool isStory;
+  final String reaction;
+  ToggleCommentLike(
+    this.commentId, {
+    this.parentId,
+    this.isStory = false,
+    this.reaction = 'love',
+  });
 }
 
 // In comment_event.dart
 class DeleteCommentRequested extends CommentEvent {
   final String commentId;
   final String? parentId; // Needed if it's a reply
+  final bool isStory;
+  final String? storyId;
   final VoidCallback? onSuccess;
-  DeleteCommentRequested(this.commentId, {this.parentId, this.onSuccess});
+  DeleteCommentRequested(
+    this.commentId, {
+    this.parentId,
+    this.isStory = false,
+    this.storyId,
+    this.onSuccess,
+  });
 }
 
 class FetchReplies extends CommentEvent {

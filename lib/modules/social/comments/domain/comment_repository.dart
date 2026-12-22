@@ -15,13 +15,20 @@ abstract class CommentRepository {
 
   Future<dynamic> deleteComment(String commentId);
 
+  Future<dynamic> deleteStoryComment(String storyId, String commentId);
+
   Future<dynamic> getCommentReplies(String commentId, {bool forceRefresh = false});
   
   Future<dynamic> getCommentReactions(String commentId, {bool forceRefresh = false});
 
   Future<Map<String, dynamic>> getAuthUserDetails();
 
-  Future<dynamic> toggleCommentLike(String commentId, bool isLiked);
+  Future<dynamic> toggleCommentLike(
+    String commentId,
+    bool isLiked, {
+    bool isStory = false,
+    String reaction = 'love',
+  });
 
   Future<void> prefetchCommentsForPost(String postId);
 

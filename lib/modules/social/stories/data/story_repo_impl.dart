@@ -25,14 +25,15 @@ class StoryRepoImpl extends StoryRepository {
   @override
   Future<void> createStory({
     required String filePath,
+    List<String>? filePaths,
     required String textMetadata,
   }) async {
-    // TODO: implement createStory
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
       await remoteDataSource.createStory(
         accessToken: accessToken,
         filePath: filePath,
+        filePaths: filePaths,
         textMetadata: textMetadata,
       );
     } else {

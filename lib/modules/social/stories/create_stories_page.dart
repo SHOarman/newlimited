@@ -502,7 +502,8 @@ class _CreateStoryPageState extends State<CreateStoryPage> {
                   if (state.isPosting) return;
                   String path = state.selectedImage?.path ??
                       (state.selectedImages.isNotEmpty ? state.selectedImages.first.path : "");
-                  if (!isText && _boundaryKey.currentContext != null) {
+                  // Only capture cropped preview for single image; multi-image uploads all raw files together
+                  if (!isText && state.selectedImages.length <= 1 && _boundaryKey.currentContext != null) {
                     Fluttertoast.showToast(msg: "Preparing story...");
                     final croppedPath = await _capturePng(_boundaryKey);
                     if (croppedPath.isNotEmpty) {

@@ -8,12 +8,14 @@ class StoryRemoteDataSource {
   Future<dynamic> createStory({
     required String accessToken,
     required String filePath,
+    List<String>? filePaths,
     required String textMetadata,
   }) async {
-    // Implement API call to create a story
-    await apiClient.createStories(
+    // Implement API call to create a story (single or multi-image)
+    return await apiClient.createStories(
       accessToken: accessToken,
       filePath: filePath,
+      filePaths: filePaths,
       textMetadata: textMetadata,
     );
   }

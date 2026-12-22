@@ -185,7 +185,12 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
 
       // Then call API in the background and handle 404 / errors gracefully
       try {
-        final res = await repository.toggleCommentLike(event.commentId, newIsLiked);
+        final res = await repository.toggleCommentLike(
+          event.commentId,
+          newIsLiked,
+          isStory: event.isStory,
+          reaction: event.reaction,
+        );
         if (res is Map && (res['error'] != null || (res['status'] is num && (res['status'] as num) >= 400))) {
           final statusCode = res['status'];
           final errorMsg = statusCode == 404
@@ -254,7 +259,11 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
       ));
 
       try {
-        await repository.deleteComment(event.commentId);
+        if (event.isStory && event.storyId != null && event.storyId!.isNotEmpty) {
+          await repository.deleteStoryComment(event.storyId!, event.commentId);
+        } else {
+          await repository.deleteComment(event.commentId);
+        }
         event.onSuccess?.call();
       } catch (e) {
         // Revert state on 403 / 404 / error and show message
@@ -484,6 +493,15 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
 
       final comments = commentsList.map((c) {
         final comment = Comment.fromJson(c);
+        final int liveReactionCount = c is Map
+            ? ((c['reaction_count'] is num)
+                ? (c['reaction_count'] as num).toInt()
+                : ((c['like_count'] is num)
+                    ? (c['like_count'] as num).toInt()
+                    : comment.likeCount))
+            : comment.likeCount;
+        final bool hasUserReacted =
+            (comment.userReaction != null && comment.userReaction!.isNotEmpty);
         return CommentModel(
           id: comment.id,
           userId: comment.userId,
@@ -492,6 +510,8 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
           isVerified: comment.user.isVerified,
           text: comment.text,
           createdAt: comment.createdAt,
+          likeCount: liveReactionCount,
+          isLiked: hasUserReacted,
           replyCount: c is Map
               ? (c['reply_count'] ??
               c['replies_count'] ??
@@ -538,35 +558,37 @@ class CommentBloc extends Bloc<CommentEvent, CommentState> {
             );
           }).toList();
 
-          int newLikeCount = 0;
-          bool newIsLiked = false;
-          try {
-            final reactResp = await repository.getCommentReactions(comment.id);
-            List<dynamic> reactionsList = [];
-            if (reactResp is Map) {
-              if (reactResp['data'] is List) {
-                reactionsList = reactResp['data'];
-              } else if (reactResp['data'] is Map && reactResp['data']['data'] is List) {
-                reactionsList = reactResp['data']['data'];
-              }
-            } else if (reactResp is List) {
-              reactionsList = reactResp;
-            }
-            newLikeCount = reactionsList.length;
-
-            if (currentUserId.isNotEmpty) {
-              newIsLiked = reactionsList.any((r) {
-                if (r is Map) {
-                  return r['user_id'] == currentUserId ||
-                      r['UserID'] == currentUserId ||
-                      (r['user'] is Map && r['user']['id'] == currentUserId) ||
-                      (r['User'] is Map && r['User']['ID'] == currentUserId) ||
-                      (r['User'] is Map && r['User']['id'] == currentUserId);
+          int newLikeCount = comment.likeCount;
+          bool newIsLiked = comment.isLiked;
+          if (!isStory) {
+            try {
+              final reactResp = await repository.getCommentReactions(comment.id);
+              List<dynamic> reactionsList = [];
+              if (reactResp is Map) {
+                if (reactResp['data'] is List) {
+                  reactionsList = reactResp['data'];
+                } else if (reactResp['data'] is Map && reactResp['data']['data'] is List) {
+                  reactionsList = reactResp['data']['data'];
                 }
-                return false;
-              });
-            }
-          } catch (_) {}
+              } else if (reactResp is List) {
+                reactionsList = reactResp;
+              }
+              newLikeCount = reactionsList.length;
+
+              if (currentUserId.isNotEmpty) {
+                newIsLiked = reactionsList.any((r) {
+                  if (r is Map) {
+                    return r['user_id'] == currentUserId ||
+                        r['UserID'] == currentUserId ||
+                        (r['user'] is Map && r['user']['id'] == currentUserId) ||
+                        (r['User'] is Map && r['User']['ID'] == currentUserId) ||
+                        (r['User'] is Map && r['User']['id'] == currentUserId);
+                  }
+                  return false;
+                });
+              }
+            } catch (_) {}
+          }
 
           final finalReplies = await Future.wait(parsedReplies.map((reply) async {
             int rLikeCount = 0;
