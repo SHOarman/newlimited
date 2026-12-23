@@ -2,6 +2,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/review_model.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
@@ -25,13 +28,30 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
   bool _hasMore = true;
   int _currentPage = 1;
   int _totalReviews = 0;
-  
+  double _overallRating = 0.0;
+  bool _didMutate = false;
+
   final ScrollController _scrollController = ScrollController();
+  bool _alreadyReviewedConflict = false;
+  bool? _serverHasReviewed;
+  final Set<String> _likingReviewIds = {};
+
+  String get _currentUserId => getIt<AuthLocalDataSource>().getUserIdSync() ?? '';
+
+  bool get _isOwnProfile =>
+      _currentUserId.isNotEmpty && _currentUserId == widget.user.id;
+
+  bool get _hasAlreadyReviewed =>
+      _alreadyReviewedConflict ||
+      _serverHasReviewed == true ||
+      (_currentUserId.isNotEmpty &&
+          _reviews.any((r) => r.author.id == _currentUserId));
 
   @override
   void initState() {
     super.initState();
     _totalReviews = widget.user.totalReviewCount;
+    _overallRating = widget.user.overallRating;
     _scrollController.addListener(_onScroll);
     _fetchReviews();
   }
@@ -61,15 +81,17 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
 
   String _getSortKey() {
     switch (_selectedSort) {
+      case 'Oldest':
+        return 'oldest';
       case 'Highest Rated':
-        return 'highest_rated';
+        return 'highest';
       case 'Lowest Rated':
-        return 'lowest_rated';
-      case 'Most Helpful':
-        return 'most_helpful';
+        return 'lowest';
+      case 'Most Liked':
+        return 'most_liked';
       case 'Most Recent':
       default:
-        return 'most_recent';
+        return 'newest';
     }
   }
 
@@ -94,7 +116,11 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
       
       if (mounted) {
         setState(() {
-          _totalReviews = response.totalCount;
+          _totalReviews = response.totalReviewCount;
+          _overallRating = response.overallRating;
+          if (response.hasReviewed != null) {
+            _serverHasReviewed = response.hasReviewed;
+          }
           if (isLoadMore) {
             _reviews.addAll(response.data);
           } else {
@@ -122,26 +148,64 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
   }
 
   Future<void> _likeReview(int index) async {
+    if (index < 0 || index >= _reviews.length) return;
     final review = _reviews[index];
-    if (review.hasLiked) return;
+    if (_likingReviewIds.contains(review.id)) return;
+    _likingReviewIds.add(review.id);
 
-    // Optimistic update
+    final nextHasLiked = !review.hasLiked;
+    final nextLikes = nextHasLiked
+        ? review.likes + 1
+        : (review.likes > 0 ? review.likes - 1 : 0);
+
+    // Optimistic Like / Unlike toggle
     setState(() {
-      _reviews[index] = review.copyWith(likes: review.likes + 1, hasLiked: true);
+      _reviews[index] = review.copyWith(
+        likes: nextLikes,
+        hasLiked: nextHasLiked,
+      );
     });
 
     try {
       final repository = getIt<ProfileRepository>();
-      await repository.likeReview(review.id);
+      final res = await repository.likeReview(review.id);
+      if (mounted && res is Map<String, dynamic>) {
+        final data = res['data'] is Map<String, dynamic>
+            ? res['data'] as Map<String, dynamic>
+            : res;
+        final curIdx = _reviews.indexWhere((r) => r.id == review.id);
+        if (curIdx != -1) {
+          final serverLikes = (data['likes'] is num)
+              ? (data['likes'] as num).toInt()
+              : _reviews[curIdx].likes;
+          final serverHasLiked = (data['has_liked'] is bool)
+              ? data['has_liked'] as bool
+              : _reviews[curIdx].hasLiked;
+          setState(() {
+            _reviews[curIdx] = _reviews[curIdx].copyWith(
+              likes: serverLikes,
+              hasLiked: serverHasLiked,
+            );
+          });
+        }
+      }
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _reviews[index] = review;
-        });
+        final curIdx = _reviews.indexWhere((r) => r.id == review.id);
+        if (curIdx != -1) {
+          setState(() {
+            _reviews[curIdx] = review;
+          });
+        }
+        final msg = e is ApiException && e.message.isNotEmpty
+            ? e.message
+            : 'Failed to update review like';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to like review')),
+          SnackBar(content: Text(msg)),
         );
       }
+    } finally {
+      _likingReviewIds.remove(review.id);
     }
   }
 
@@ -151,13 +215,22 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
       final repository = getIt<ProfileRepository>();
       await repository.deleteReview(review.id);
       if (mounted) {
+        _didMutate = true;
+        ProfileBloc.clearCache();
         setState(() {
           _reviews.removeAt(index);
           if (_totalReviews > 0) _totalReviews--;
+          if (review.author.id == _currentUserId) {
+            _alreadyReviewedConflict = false;
+            _serverHasReviewed = false;
+          }
+          _currentPage = 1;
+          _hasMore = true;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Review deleted successfully')),
         );
+        _fetchReviews();
       }
     } catch (e) {
       debugPrint('Error deleting review: $e');
@@ -177,10 +250,24 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
       builder: (context) => _WriteReviewModal(
         entityId: widget.user.id,
         onReviewSubmitted: (ReviewModel newReview) {
+          _didMutate = true;
+          ProfileBloc.clearCache();
           setState(() {
             _reviews.insert(0, newReview);
             _totalReviews += 1;
+            _serverHasReviewed = true;
+            _currentPage = 1;
+            _hasMore = true;
           });
+          _fetchReviews();
+        },
+        onAlreadyReviewed: () {
+          if (mounted) {
+            setState(() {
+              _alreadyReviewedConflict = true;
+              _serverHasReviewed = true;
+            });
+          }
         },
       ),
     );
@@ -188,15 +275,22 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.pop(context, _didMutate);
+        }
+      },
+      child: Scaffold(
         backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: primaryColor),
-          onPressed: () => Navigator.pop(context),
-        ),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back, color: primaryColor),
+            onPressed: () => Navigator.pop(context, _didMutate),
+          ),
         title: const Text(
           'Reviews',
           style: TextStyle(
@@ -218,7 +312,12 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                     ? const Center(child: Text("No reviews yet."))
                     : ListView.builder(
                         controller: _scrollController,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          (!_isOwnProfile && !_hasAlreadyReviewed) ? 180 : 24,
+                        ),
                         itemCount: _reviews.length + (_hasMore ? 1 : 0),
                         itemBuilder: (context, index) {
                           if (index == _reviews.length) {
@@ -227,28 +326,38 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                               child: Center(child: CircularProgressIndicator()),
                             );
                           }
-                          
+
                           final review = _reviews[index];
-                          
 
                           String dateFormatted = '';
                           try {
                             if (review.createdAt.isNotEmpty) {
                               final date = DateTime.parse(review.createdAt).toLocal();
-                              dateFormatted = DateFormat('MMM d, yyyy').format(date);
+                              dateFormatted = DateFormat('MMM d, yyyy • hh:mm a').format(date);
                             }
                           } catch (_) {
                             dateFormatted = review.createdAt;
                           }
-                          
+
+                          final displayName = review.author.fullName.isNotEmpty
+                              ? review.author.fullName
+                              : (review.author.username.isNotEmpty
+                                  ? '@${review.author.username}'
+                                  : 'User');
+                          final canDelete = _currentUserId.isNotEmpty &&
+                              review.author.id == _currentUserId;
+
                           return _buildReviewItem(
-                            name: review.author.fullName,
+                            name: displayName,
+                            username: review.author.username,
+                            isVerified: review.author.isVerified,
                             date: dateFormatted,
                             rating: review.rating,
                             content: review.reviewText,
                             helpfulCount: review.likes,
                             avatarUrl: review.author.profilePicture,
                             hasLiked: review.hasLiked,
+                            canDelete: canDelete,
                             onLike: () => _likeReview(index),
                             onDelete: () => _deleteReview(index),
                           );
@@ -257,7 +366,8 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
           ),
         ],
       ),
-      bottomSheet: _buildBottomActions(),
+      bottomSheet: (_isOwnProfile || _hasAlreadyReviewed) ? null : _buildBottomActions(),
+      ),
     );
   }
 
@@ -308,10 +418,10 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    _buildRatingStars(widget.user.overallRating),
+                    _buildRatingStars(_overallRating),
                     const SizedBox(width: 8),
                     Text(
-                      widget.user.overallRating.toStringAsFixed(1),
+                      _overallRating.toStringAsFixed(1),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
@@ -376,7 +486,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                     icon: Icon(Icons.keyboard_arrow_down, color: primaryColor),
                     isDense: true,
                     style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold),
-                    items: ['Most Recent', 'Highest Rated', 'Lowest Rated', 'Most Helpful']
+                    items: ['Most Recent', 'Oldest', 'Highest Rated', 'Lowest Rated', 'Most Liked']
                         .map((String value) {
                       return DropdownMenuItem<String>(
                         value: value,
@@ -400,12 +510,15 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
 
   Widget _buildReviewItem({
     required String name,
+    required String username,
+    required bool isVerified,
     required String date,
     required double rating,
     required String content,
     required int helpfulCount,
     required String avatarUrl,
     required bool hasLiked,
+    required bool canDelete,
     required VoidCallback onLike,
     required VoidCallback onDelete,
   }) {
@@ -441,13 +554,26 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          name,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        Flexible(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
                         ),
-                        // Assuming verified info is not in the review currently, otherwise we could show it
+                        if (isVerified) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.verified, color: Colors.blue, size: 15),
+                        ],
                       ],
                     ),
+                    if (username.isNotEmpty)
+                      Text(
+                        '@$username',
+                        style: TextStyle(color: Colors.grey[600], fontSize: 11),
+                      ),
+                    const SizedBox(height: 2),
                     Row(
                       children: [
                         const Icon(Icons.calendar_today, size: 12, color: Colors.black54),
@@ -461,20 +587,21 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, color: Colors.black54),
-                onSelected: (value) {
-                  if (value == 'delete') {
-                    onDelete();
-                  }
-                },
-                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                  const PopupMenuItem<String>(
-                    value: 'delete',
-                    child: Text('Delete Review'),
-                  ),
-                ],
-              ),
+              if (canDelete)
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, color: Colors.black54),
+                  onSelected: (value) {
+                    if (value == 'delete') {
+                      onDelete();
+                    }
+                  },
+                  itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                    const PopupMenuItem<String>(
+                      value: 'delete',
+                      child: Text('Delete Review'),
+                    ),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -625,10 +752,12 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
 class _WriteReviewModal extends StatefulWidget {
   final String entityId;
   final Function(ReviewModel) onReviewSubmitted;
+  final VoidCallback? onAlreadyReviewed;
 
   const _WriteReviewModal({
     required this.entityId,
     required this.onReviewSubmitted,
+    this.onAlreadyReviewed,
   });
 
   @override
@@ -677,6 +806,29 @@ class _WriteReviewModalState extends State<_WriteReviewModal> {
         }
       } else {
         throw Exception("Invalid response structure");
+      }
+    } on ApiException catch (e) {
+      debugPrint('Error submitting review (${e.statusCode}): ${e.message}');
+      if (mounted) {
+        final isConflict = e.statusCode == 409;
+        if (isConflict) {
+          widget.onAlreadyReviewed?.call();
+          Navigator.pop(context);
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isConflict
+                  ? (e.message.isNotEmpty
+                      ? e.message
+                      : 'You have already reviewed this profile')
+                  : (e.message.isNotEmpty
+                      ? e.message
+                      : 'Failed to submit review. Please try again.'),
+            ),
+            backgroundColor: isConflict ? Colors.orange : Colors.red,
+          ),
+        );
       }
     } catch (e) {
       debugPrint('Error submitting review: $e');

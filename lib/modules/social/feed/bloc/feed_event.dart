@@ -171,3 +171,8 @@ class SyncPostStatsInFeed extends FeedEvent {
     this.totalShareCount,
   });
 }
+
+class RemoveGroupPostsFromFeed extends FeedEvent {
+  final String groupId;
+  RemoveGroupPostsFromFeed(this.groupId);
+}

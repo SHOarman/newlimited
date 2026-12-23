@@ -1378,13 +1378,20 @@ class ProfilePage extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 GestureDetector(
-                  onTap: () {
-                    Navigator.push(
+                  onTap: () async {
+                    final changed = await Navigator.push<bool>(
                       context,
                       MaterialPageRoute(
                         builder: (_) => ProfileReviewsPage(user: user),
                       ),
                     );
+                    if (changed == true && context.mounted) {
+                      if (_currentUserId == user.id) {
+                        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+                      } else {
+                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id, forceRefresh: true));
+                      }
+                    }
                   },
                   child: const Text(
                     'See All',

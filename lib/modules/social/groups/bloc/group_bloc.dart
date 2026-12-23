@@ -1,6 +1,9 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_state.dart';
+import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
 
 class GroupBloc extends Bloc<GroupEvent, GroupState> {
@@ -68,6 +71,11 @@ class GroupBloc extends Bloc<GroupEvent, GroupState> {
       emit(GroupLoading());
       try {
         await groupRepository.deleteGroup(event.groupId);
+        GroupModel.knownMemberCounts.remove(event.groupId);
+        final feedBloc = FeedBloc.activeInstance;
+        if (feedBloc != null && !feedBloc.isClosed) {
+          feedBloc.add(RemoveGroupPostsFromFeed(event.groupId));
+        }
         emit(GroupActionSuccess("Group deleted successfully"));
       } catch (e) {
         emit(GroupFailure(e.toString()));

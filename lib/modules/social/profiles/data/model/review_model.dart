@@ -6,6 +6,7 @@ class ReviewModel {
   final String reviewText;
   final int likes;
   final String createdAt;
+  final String updatedAt;
   final bool hasLiked;
 
   ReviewModel({
@@ -16,6 +17,7 @@ class ReviewModel {
     required this.reviewText,
     required this.likes,
     required this.createdAt,
+    this.updatedAt = '',
     this.hasLiked = false,
   });
 
@@ -27,6 +29,7 @@ class ReviewModel {
     String? reviewText,
     int? likes,
     String? createdAt,
+    String? updatedAt,
     bool? hasLiked,
   }) {
     return ReviewModel(
@@ -37,20 +40,25 @@ class ReviewModel {
       reviewText: reviewText ?? this.reviewText,
       likes: likes ?? this.likes,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       hasLiked: hasLiked ?? this.hasLiked,
     );
   }
 
   factory ReviewModel.fromJson(Map<String, dynamic> json) {
     return ReviewModel(
-      id: json['id'] as String? ?? '',
-      author: ReviewAuthor.fromJson(json['author'] ?? {}),
-      entity: ReviewEntity.fromJson(json['entity'] ?? {}),
+      id: json['id']?.toString() ?? '',
+      author: ReviewAuthor.fromJson(json['author'] is Map<String, dynamic> ? json['author'] : {}),
+      entity: ReviewEntity.fromJson(json['entity'] is Map<String, dynamic> ? json['entity'] : {}),
       rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
-      reviewText: json['review_text'] as String? ?? '',
-      likes: json['likes'] as int? ?? 0,
-      createdAt: json['created_at'] as String? ?? '',
-      hasLiked: json['has_liked'] as bool? ?? json['hasLiked'] as bool? ?? json['is_liked'] as bool? ?? json['isLiked'] as bool? ?? false,
+      reviewText: json['review_text']?.toString() ?? '',
+      likes: (json['likes'] as num?)?.toInt() ?? 0,
+      createdAt: json['created_at']?.toString() ?? '',
+      updatedAt: json['updated_at']?.toString() ?? '',
+      hasLiked: json['has_liked'] == true ||
+          json['hasLiked'] == true ||
+          json['is_liked'] == true ||
+          json['isLiked'] == true,
     );
   }
 }
@@ -58,19 +66,28 @@ class ReviewModel {
 class ReviewAuthor {
   final String id;
   final String fullName;
+  final String username;
   final String profilePicture;
+  final String coverPhoto;
+  final bool isVerified;
 
   ReviewAuthor({
     required this.id,
     required this.fullName,
+    this.username = '',
     required this.profilePicture,
+    this.coverPhoto = '',
+    this.isVerified = false,
   });
 
   factory ReviewAuthor.fromJson(Map<String, dynamic> json) {
     return ReviewAuthor(
-      id: json['id'] as String? ?? '',
-      fullName: json['full_name'] as String? ?? '',
-      profilePicture: json['profile_picture'] as String? ?? '',
+      id: json['id']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      profilePicture: json['profile_picture']?.toString() ?? '',
+      coverPhoto: json['cover_photo']?.toString() ?? '',
+      isVerified: json['is_verified'] == true,
     );
   }
 }
@@ -78,19 +95,28 @@ class ReviewAuthor {
 class ReviewEntity {
   final String id;
   final String fullName;
+  final String username;
   final String profilePicture;
+  final String coverPhoto;
+  final bool isVerified;
 
   ReviewEntity({
     required this.id,
     required this.fullName,
+    this.username = '',
     required this.profilePicture,
+    this.coverPhoto = '',
+    this.isVerified = false,
   });
 
   factory ReviewEntity.fromJson(Map<String, dynamic> json) {
     return ReviewEntity(
-      id: json['id'] as String? ?? '',
-      fullName: json['full_name'] as String? ?? '',
-      profilePicture: json['profile_picture'] as String? ?? '',
+      id: json['id']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      profilePicture: json['profile_picture']?.toString() ?? '',
+      coverPhoto: json['cover_photo']?.toString() ?? '',
+      isVerified: json['is_verified'] == true,
     );
   }
 }
@@ -98,6 +124,9 @@ class ReviewEntity {
 class ReviewResponse {
   final List<ReviewModel> data;
   final int totalCount;
+  final int totalReviewCount;
+  final double overallRating;
+  final bool? hasReviewed;
   final int limit;
   final int nextPage;
   final int totalPages;
@@ -106,6 +135,9 @@ class ReviewResponse {
   ReviewResponse({
     required this.data,
     required this.totalCount,
+    required this.totalReviewCount,
+    required this.overallRating,
+    this.hasReviewed,
     required this.limit,
     required this.nextPage,
     required this.totalPages,
@@ -113,13 +145,25 @@ class ReviewResponse {
   });
 
   factory ReviewResponse.fromJson(Map<String, dynamic> json) {
+    final parsedTotal =
+        (json['total_review_count'] ?? json['totalCount'] ?? json['total_count'] ?? 0) as num;
+    final parsedRating =
+        (json['overall_rating'] ?? json['average_rating'] ?? 0.0) as num;
+    final dynamic rawHasReviewed = json['has_reviewed'] ?? json['hasReviewed'];
+
     return ReviewResponse(
-      data: (json['data'] as List?)?.map((e) => ReviewModel.fromJson(e as Map<String, dynamic>)).toList() ?? [],
-      totalCount: json['totalCount'] ?? json['total_count'] ?? 0,
-      limit: json['limit'] ?? 10,
-      nextPage: json['next_page'] ?? json['nextPage'] ?? 0,
-      totalPages: json['total_pages'] ?? json['totalPages'] ?? 1,
-      currentPage: json['current_page'] ?? json['currentPage'] ?? 1,
+      data: (json['data'] as List?)
+              ?.map((e) => ReviewModel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      totalCount: parsedTotal.toInt(),
+      totalReviewCount: parsedTotal.toInt(),
+      overallRating: parsedRating.toDouble(),
+      hasReviewed: rawHasReviewed is bool ? rawHasReviewed : null,
+      limit: (json['limit'] as num?)?.toInt() ?? 10,
+      nextPage: ((json['next_page'] ?? json['nextPage']) as num?)?.toInt() ?? 0,
+      totalPages: ((json['total_pages'] ?? json['totalPages']) as num?)?.toInt() ?? 1,
+      currentPage: ((json['current_page'] ?? json['currentPage']) as num?)?.toInt() ?? 1,
     );
   }
 }

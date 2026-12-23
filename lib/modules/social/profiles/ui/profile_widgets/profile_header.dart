@@ -125,21 +125,29 @@ class ProfileHeader extends StatelessWidget {
           ),
 
           GestureDetector(
-            onTap: () {
-              Navigator.push(
+            onTap: () async {
+              final changed = await Navigator.push<bool>(
                 context,
                 MaterialPageRoute(
                   builder: (_) => ProfileReviewsPage(user: user),
-                  fullscreenDialog: true, // as the user requested it to be a popup like verify page
+                  fullscreenDialog: true,
                 ),
               );
+              if (changed == true && context.mounted) {
+                final currentId = getIt<AuthLocalDataSource>().getUserIdSync();
+                if (currentId == user.id) {
+                  context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+                } else {
+                  context.read<ProfileBloc>().add(FetchProfileDataById(user.id, forceRefresh: true));
+                }
+              }
             },
             child: Row(
               children: [
                 _buildRatingStars(user.overallRating),
                 const SizedBox(width: 6),
                 Text(
-                  '${user.overallRating}/5 (${user.totalReviewCount}) Reviews',
+                  '${user.overallRating.toStringAsFixed(1)}/5 (${user.totalReviewCount}) Reviews',
                   style: const TextStyle(color: secondaryTextColor, fontSize: 13),
                 ),
               ],

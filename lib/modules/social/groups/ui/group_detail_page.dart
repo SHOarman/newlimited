@@ -81,6 +81,12 @@ class GroupDetailPage extends StatelessWidget {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text(state.message), backgroundColor: Colors.green),
                 );
+                if (state.message.toLowerCase().contains('deleted')) {
+                  if (Navigator.canPop(context)) {
+                    Navigator.pop(context, true);
+                  }
+                  return;
+                }
                 final gid = controller.group.value.id;
                 context.read<GroupBloc>().add(FetchGroupDetailsEvent(gid));
                 context.read<GroupBloc>().add(FetchGroupMembersEvent(gid));
@@ -639,14 +645,15 @@ class GroupDetailPage extends StatelessWidget {
                     context: context,
                     builder: (dCtx) => AlertDialog(
                       title: const Text("Delete Group"),
-                      content: Text("Are you sure you want to delete \"${currentGroup.name}\"?"),
+                      content: Text(
+                        "Deleting \"${currentGroup.name}\" will permanently delete all posts and members.",
+                      ),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text("Cancel")),
                         TextButton(
                           onPressed: () {
                             Navigator.pop(dCtx);
                             groupBloc.add(DeleteGroupEvent(currentGroup.id));
-                            Navigator.pop(context);
                           },
                           child: const Text("Delete", style: TextStyle(color: Colors.red)),
                         ),

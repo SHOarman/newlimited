@@ -61,6 +61,25 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         return p;
       }));
     });
+    on<RemoveGroupPostsFromFeed>((event, emit) {
+      if (state is! FeedLoaded) return;
+      final currentState = state as FeedLoaded;
+      bool matchesGroup(PostModel p) =>
+          p.groupId == event.groupId || p.group?.id == event.groupId;
+
+      final updatedTabFeeds = <String, FeedTabData>{};
+      currentState.tabFeeds.forEach((key, tab) {
+        updatedTabFeeds[key] = tab.copyWith(
+          posts: tab.posts.where((p) => !matchesGroup(p)).toList(),
+        );
+      });
+
+      emit(currentState.copyWith(
+        allPosts: currentState.allPosts.where((p) => !matchesGroup(p)).toList(),
+        visiblePosts: currentState.visiblePosts.where((p) => !matchesGroup(p)).toList(),
+        tabFeeds: updatedTabFeeds,
+      ));
+    });
     on<FeedRequested>(_onFeedRequested);
     on<FeedTabRequested>(_onFeedTabRequested);
     on<LoadMoreTabFeedRequested>(_onLoadMoreTabFeedRequested);

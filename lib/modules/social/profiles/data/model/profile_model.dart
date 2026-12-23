@@ -256,8 +256,8 @@ class ProfileModel {
       followRequested: json['follow_requested'] ?? false,
       followerCount: json['follower_count'] ?? 0,
       followingCount: json['following_count'] ?? 0,
-      totalReviewCount: json['total_review_count'] ?? 0,
-      overallRating: (json['overall_rating'] as num?)?.toDouble() ?? 0.0,
+      totalReviewCount: ((json['total_review_count'] ?? json['total_count']) as num?)?.toInt() ?? 0,
+      overallRating: ((json['overall_rating'] ?? json['average_rating']) as num?)?.toDouble() ?? 0.0,
 
       // Safe DOB parsing
       dob: (json['dob'] != null &&

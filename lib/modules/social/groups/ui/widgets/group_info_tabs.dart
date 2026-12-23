@@ -1,6 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
+import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_member_model.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/groups/ui/group_member_posts_page.dart';
@@ -122,6 +125,42 @@ class GroupMembersTab extends StatelessWidget {
     required this.primaryColor,
   });
 
+  bool get _canManageMembers {
+    if (currentGroup.isUserOwner || currentGroup.ownerId == currentUserId) {
+      return true;
+    }
+    return currentGroup.myRole.toLowerCase() == 'admin';
+  }
+
+  void _confirmRemoveMember(
+    BuildContext context,
+    GroupMemberModel member,
+    String memberName,
+  ) {
+    final groupBloc = context.read<GroupBloc>();
+    final targetMemberId = member.userId.isNotEmpty ? member.userId : member.id;
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text("Remove Member"),
+        content: Text("Are you sure you want to remove $memberName from this group?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              groupBloc.add(RemoveGroupMemberEvent(currentGroup.id, targetMemberId));
+            },
+            child: const Text("Remove", style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isLoadingMembers) {
@@ -235,7 +274,11 @@ class GroupMembersTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  isOwner ? "Owner" : member.role[0].toUpperCase() + member.role.substring(1),
+                  isOwner
+                      ? "Owner"
+                      : (member.role.isNotEmpty
+                          ? member.role[0].toUpperCase() + member.role.substring(1)
+                          : "Member"),
                   style: TextStyle(
                     color: isOwner ? primaryColor : Colors.grey[700],
                     fontSize: 11,
@@ -243,6 +286,74 @@ class GroupMembersTab extends StatelessWidget {
                   ),
                 ),
               ),
+              if (_canManageMembers && !isMe && !isOwner)
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 20, color: Colors.black54),
+                  padding: EdgeInsets.zero,
+                  onSelected: (action) {
+                    final targetMemberId =
+                        member.userId.isNotEmpty ? member.userId : member.id;
+                    if (action == 'remove') {
+                      _confirmRemoveMember(context, member, memberName);
+                    } else {
+                      context.read<GroupBloc>().add(
+                            UpdateGroupMemberRoleEvent(
+                              currentGroup.id,
+                              targetMemberId,
+                              action,
+                            ),
+                          );
+                    }
+                  },
+                  itemBuilder: (_) {
+                    final currentRole = member.role.toLowerCase();
+                    return [
+                      if (currentRole != 'admin')
+                        const PopupMenuItem(
+                          value: 'admin',
+                          child: Row(
+                            children: [
+                              Icon(Icons.admin_panel_settings_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text("Make Admin"),
+                            ],
+                          ),
+                        ),
+                      if (currentRole != 'moderator')
+                        const PopupMenuItem(
+                          value: 'moderator',
+                          child: Row(
+                            children: [
+                              Icon(Icons.shield_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text("Make Moderator"),
+                            ],
+                          ),
+                        ),
+                      if (currentRole != 'member')
+                        const PopupMenuItem(
+                          value: 'member',
+                          child: Row(
+                            children: [
+                              Icon(Icons.person_outline, size: 18),
+                              SizedBox(width: 8),
+                              Text("Set as Member"),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        value: 'remove',
+                        child: Row(
+                          children: [
+                            Icon(Icons.person_remove_outlined, size: 18, color: Colors.red),
+                            SizedBox(width: 8),
+                            Text("Remove from Group", style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
+                      ),
+                    ];
+                  },
+                ),
             ],
           ),
         );
