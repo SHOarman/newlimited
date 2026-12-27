@@ -887,6 +887,125 @@ class ProfilePage extends StatelessWidget {
     }
   }
 
+  Widget _buildPostsStatusView({
+    required String message,
+    int? statusCode,
+    void Function(BuildContext context)? onRetry,
+  }) {
+    final bool isLocked = statusCode == 403;
+    final bool isNotFound = statusCode == 404;
+    final bool isInvalid = statusCode == 400;
+
+    final IconData icon = isLocked
+        ? Icons.lock_outline_rounded
+        : isNotFound
+            ? Icons.person_off_outlined
+            : Icons.error_outline_rounded;
+
+    final String title = isLocked
+        ? 'This profile is locked'
+        : isNotFound
+            ? 'User not found'
+            : isInvalid
+                ? 'Invalid user ID'
+                : message;
+
+    final String subtitle = isLocked
+        ? "Only accepted friends can view this user's posts."
+        : isNotFound
+            ? 'This account could not be found or is no longer available.'
+            : isInvalid
+                ? 'Unable to load posts for this user identifier.'
+                : 'Please try again in a moment.';
+
+    final Color accentColor = isLocked
+        ? primaryColor
+        : isInvalid
+            ? const Color(0xFFD97706)
+            : Colors.grey[700]!;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+      child: Center(
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxWidth: 380),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 26),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFF0F1F5)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 28, color: accentColor),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: Colors.grey[600],
+                ),
+              ),
+              if (onRetry != null && !isLocked && !isNotFound && !isInvalid) ...[
+                const SizedBox(height: 16),
+                Builder(
+                  builder: (btnContext) => ElevatedButton(
+                    onPressed: () => onRetry(btnContext),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primaryColor,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Retry',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMediaGridTab(
     ProfileState state,
     String type, {
@@ -903,28 +1022,63 @@ class ProfilePage extends StatelessWidget {
       );
     }
 
-    final allPosts = state.userPosts?.whereType<PostModel>().toList() ?? [];
-    final List<PostModel> posts = allPosts.where((post) {
-      if (post.audienceType.toLowerCase() == 'group' || GroupPostsStorage.isGroupPostSync(post.id)) {
+    if (state.mediaError != null) {
+      return _buildPostsStatusView(
+        message: state.mediaError!,
+        statusCode: state.mediaErrorStatusCode,
+        onRetry: (ctx) {
+          ctx.read<ProfileBloc>().add(
+            FetchTabMedia(userId: state.user.id, tabType: type),
+          );
+        },
+      );
+    }
+
+    if (state.postsError != null &&
+        (state.postsErrorStatusCode == 400 ||
+            state.postsErrorStatusCode == 403 ||
+            state.postsErrorStatusCode == 404)) {
+      return _buildPostsStatusView(
+        message: state.postsError!,
+        statusCode: state.postsErrorStatusCode,
+      );
+    }
+
+    final List<PostModel>? tabSpecificPosts =
+        type == "image" ? state.userImages : state.userVideos;
+    final List<PostModel> posts;
+    if (tabSpecificPosts != null) {
+      posts = tabSpecificPosts
+          .where((post) =>
+              post.audienceType.toLowerCase() != 'group' &&
+              !GroupPostsStorage.isGroupPostSync(post.id) &&
+              post.media.isNotEmpty)
+          .toList();
+    } else {
+      final allPosts = state.userPosts?.whereType<PostModel>().toList() ?? [];
+      posts = allPosts.where((post) {
+        if (post.audienceType.toLowerCase() == 'group' ||
+            GroupPostsStorage.isGroupPostSync(post.id)) {
+          return false;
+        }
+        if (post.media.isEmpty) return false;
+        final mediaType = post.media.first.mediaType;
+        if (type == "image") {
+          final lowerUrl = post.media.first.url.toLowerCase();
+          return post.type == "image" ||
+              post.type == "mixed" ||
+              mediaType == "image" ||
+              lowerUrl.endsWith(".png") ||
+              lowerUrl.endsWith(".jpg") ||
+              lowerUrl.endsWith(".jpeg") ||
+              lowerUrl.endsWith(".webp") ||
+              lowerUrl.endsWith(".heic");
+        } else if (type == "video") {
+          return post.type == "video" || mediaType == "video";
+        }
         return false;
-      }
-      if (post.media.isEmpty) return false;
-      final mediaType = post.media.first.mediaType;
-      if (type == "image") {
-        final lowerUrl = post.media.first.url.toLowerCase();
-        return post.type == "image" ||
-            post.type == "mixed" ||
-            mediaType == "image" ||
-            lowerUrl.endsWith(".png") ||
-            lowerUrl.endsWith(".jpg") ||
-            lowerUrl.endsWith(".jpeg") ||
-            lowerUrl.endsWith(".webp") ||
-            lowerUrl.endsWith(".heic");
-      } else if (type == "video") {
-        return post.type == "video" || mediaType == "video";
-      }
-      return false;
-    }).toList();
+      }).toList();
+    }
 
     if (posts.isEmpty) {
       return Padding(
@@ -1023,9 +1177,33 @@ class ProfilePage extends StatelessWidget {
     ProfileState state, {
     bool shrinkWrap = false,
   }) {
-    if (state is! ProfileLoaded ||
-        state.userPosts == null ||
-        state.userPosts!.isEmpty) {
+    if (state is! ProfileLoaded) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: Text("No posts yet")),
+      );
+    }
+
+    if (state.postsError != null &&
+        (state.userPosts == null || state.userPosts!.isEmpty)) {
+      return _buildPostsStatusView(
+        message: state.postsError!,
+        statusCode: state.postsErrorStatusCode,
+        onRetry: (ctx) {
+          if (user.id.isNotEmpty && user.id != _currentUserId) {
+            ctx.read<ProfileBloc>().add(
+              FetchProfileDataById(user.id, forceRefresh: true),
+            );
+          } else {
+            ctx.read<ProfileBloc>().add(
+              FetchProfileData(forceRefresh: true),
+            );
+          }
+        },
+      );
+    }
+
+    if (state.userPosts == null || state.userPosts!.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(40.0),
         child: Center(child: Text("No posts yet")),
@@ -1039,6 +1217,13 @@ class ProfilePage extends StatelessWidget {
             p.audienceType.toLowerCase() != 'group' &&
             !GroupPostsStorage.isGroupPostSync(p.id))
         .toList();
+
+    if (validPosts.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: Text("No posts yet")),
+      );
+    }
 
     return ListView.builder(
       shrinkWrap: shrinkWrap,
@@ -1244,6 +1429,8 @@ class ProfilePage extends StatelessWidget {
                       effectivePost = post.copyWith(
                         totalLikeCount: match.totalLikeCount,
                         userReaction: match.userReaction,
+                        isReacted: match.isReacted,
+                        isSaved: match.isSaved,
                         totalCommentCount: match.totalCommentCount,
                         totalShareCount: match.totalShareCount,
                       );
@@ -1255,6 +1442,34 @@ class ProfilePage extends StatelessWidget {
                       PostReactionButton(
                         post: effectivePost,
                         textColor: Colors.grey[700] ?? Colors.black,
+                        onReactionChanged: (reaction, isRemoving) {
+                          final prevReaction =
+                              effectivePost.userReaction.toLowerCase();
+                          final targetReaction = reaction.toLowerCase();
+                          final nextReaction = isRemoving ? '' : targetReaction;
+                          int nextLikeCount = effectivePost.totalLikeCount;
+                          if (isRemoving) {
+                            nextLikeCount =
+                                nextLikeCount > 0 ? nextLikeCount - 1 : 0;
+                          } else if (prevReaction.isEmpty) {
+                            nextLikeCount += 1;
+                          }
+                          context.read<ProfileBloc>().add(
+                            ToggleProfilePostReaction(
+                              postId: effectivePost.id,
+                              reaction: targetReaction,
+                              isRemoving: isRemoving,
+                            ),
+                          );
+                          context.read<FeedBloc>().add(
+                            SyncPostStatsInFeed(
+                              effectivePost.id,
+                              userReaction: nextReaction,
+                              isReacted: !isRemoving,
+                              totalLikeCount: nextLikeCount,
+                            ),
+                          );
+                        },
                       ),
                       GestureDetector(
                         onTap: () {
@@ -1305,6 +1520,36 @@ class ProfilePage extends StatelessWidget {
                         "assets/icons/newshear.png",
                         effectivePost.totalShareCount.toString(),
                         "share",
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          final nextSaved = !effectivePost.isSaved;
+                          context.read<ProfileBloc>().add(
+                            ToggleProfilePostSaved(effectivePost.id),
+                          );
+                          context.read<FeedBloc>().add(
+                            SyncPostStatsInFeed(
+                              effectivePost.id,
+                              isSaved: nextSaved,
+                            ),
+                          );
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          child: Icon(
+                            effectivePost.isSaved
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_border_rounded,
+                            color: effectivePost.isSaved
+                                ? const Color(0xfff50083)
+                                : Colors.grey[700],
+                            size: 22,
+                          ),
+                        ),
                       ),
                     ],
                   );

@@ -71,113 +71,31 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
   }
 
   void _showCreateAlbumDialog() {
-    final titleController = TextEditingController();
-    final descController = TextEditingController();
-    String visibility = 'public';
-    bool isSubmitting = false;
-
-    showDialog(
+    showDialog<AlbumModel>(
       context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Text("Create New Album", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleController,
-                      decoration: const InputDecoration(
-                        labelText: "Album Title",
-                        hintText: "e.g. Vacation 2026",
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: descController,
-                      decoration: const InputDecoration(
-                        labelText: "Description (optional)",
-                        hintText: "Add details about this album",
-                        border: OutlineInputBorder(),
-                      ),
-                      maxLines: 2,
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: visibility,
-                      decoration: const InputDecoration(
-                        labelText: "Privacy",
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: "public", child: Text("Public")),
-                        DropdownMenuItem(value: "friends", child: Text("Friends Only")),
-                        DropdownMenuItem(value: "private", child: Text("Private")),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setDialogState(() => visibility = val);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
-                  child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xfff50083),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: isSubmitting
-                      ? null
-                      : () async {
-                          final title = titleController.text.trim();
-                          if (title.isEmpty) return;
-
-                          setDialogState(() => isSubmitting = true);
-                          try {
-                            final token = await getIt<AuthLocalDataSource>().getToken();
-                            if (token != null) {
-                              await getIt<ApiClient>().createAlbum(
-                                accessToken: token,
-                                title: title,
-                                description: descController.text.trim(),
-                                visibility: visibility,
-                              );
-                              if (dialogCtx.mounted) {
-                                Navigator.pop(dialogCtx);
-                              }
-                              _fetchAlbums();
-                            }
-                          } catch (e) {
-                            setDialogState(() => isSubmitting = false);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text("Error creating album: $e")),
-                              );
-                            }
-                          }
-                        },
-                  child: isSubmitting
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Text("Create"),
-                ),
-              ],
-            );
-          },
+      barrierDismissible: true,
+      builder: (_) => const _CreateAlbumDialog(),
+    ).then((createdAlbum) {
+      if (createdAlbum != null && mounted) {
+        setState(() {
+          _albums = [
+            createdAlbum,
+            ..._albums.where((a) => a.id != createdAlbum.id),
+          ];
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xFF059669),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            content: Text('Album "${createdAlbum.title}" created!'),
+          ),
         );
-      },
-    );
+        _fetchAlbums();
+      }
+    });
   }
 
   void _openAlbumDetails(AlbumModel album) {
@@ -449,6 +367,11 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
               ? rawData['album'] as Map
               : (rawData is Map ? rawData : {}),
         );
+        if (albumJson['album_media'] == null &&
+            rawData is Map &&
+            rawData['album_media'] is List) {
+          albumJson['album_media'] = rawData['album_media'];
+        }
         if (albumJson['media'] == null && rawData is Map && rawData['media'] is List) {
           albumJson['media'] = rawData['media'];
         }
@@ -457,7 +380,9 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
         if (mounted) {
           setState(() {
             _fullAlbum = parsed;
-            _isOwnAlbum = currentUserId != null && (ownerId.isEmpty || ownerId == currentUserId);
+            _isOwnAlbum = currentUserId != null &&
+                ownerId.isNotEmpty &&
+                ownerId == currentUserId;
             _isLoading = false;
           });
         }
@@ -522,7 +447,26 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(album.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              album.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            ),
+            if (album.username != null && album.username!.isNotEmpty)
+              Text(
+                '@${album.username}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[600],
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+          ],
+        ),
         actions: [
           if (_isOwnAlbum) ...[
             IconButton(
@@ -904,6 +848,367 @@ class _AddAlbumPostSheetState extends State<_AddAlbumPostSheet> {
                       ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CreateAlbumDialog extends StatefulWidget {
+  const _CreateAlbumDialog();
+
+  @override
+  State<_CreateAlbumDialog> createState() => _CreateAlbumDialogState();
+}
+
+class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
+  static const Color _primaryColor = Color(0xfff50083);
+
+  final _formKey = GlobalKey<FormState>();
+  final _titleController = TextEditingController();
+  final _descController = TextEditingController();
+  String _visibility = 'public';
+  bool _isSubmitting = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController.addListener(_onTitleChanged);
+  }
+
+  void _onTitleChanged() {
+    if (mounted) {
+      setState(() {
+        if (_errorText != null && _titleController.text.trim().isNotEmpty) {
+          _errorText = null;
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleController.removeListener(_onTitleChanged);
+    _titleController.dispose();
+    _descController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    if (!_formKey.currentState!.validate()) return;
+
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      setState(() => _errorText = 'Please enter an album title');
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+
+    try {
+      final token = await getIt<AuthLocalDataSource>().getToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('Authentication required');
+      }
+
+      final response = await getIt<ApiClient>().createAlbum(
+        accessToken: token,
+        title: title,
+        description: _descController.text.trim(),
+        visibility: _visibility,
+      );
+
+      final rawData = response['data'];
+      final AlbumModel createdAlbum = rawData is Map
+          ? AlbumModel.fromJson(Map<String, dynamic>.from(rawData))
+          : AlbumModel(
+              id: '',
+              userId: '',
+              title: title,
+              description: _descController.text.trim(),
+              visibility: _visibility,
+              media: const [],
+            );
+
+      if (mounted) {
+        Navigator.of(context).pop(createdAlbum);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _errorText = e.message.isNotEmpty
+              ? e.message
+              : 'Failed to create album. Please try again.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _errorText = 'Failed to create album. Please try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSubmit = !_isSubmitting && _titleController.text.trim().isNotEmpty;
+
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF0F6),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(
+                        Icons.photo_album_outlined,
+                        color: _primaryColor,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Create New Album',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 18,
+                              color: Color(0xFF111827),
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Collect your favorite photos in one place',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF6B7280),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Material(
+                      color: const Color(0xFFF3F4F6),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _isSubmitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        child: const SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Color(0xFF4B5563),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                TextFormField(
+                  controller: _titleController,
+                  enabled: !_isSubmitting,
+                  textCapitalization: TextCapitalization.sentences,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Album title is required';
+                    }
+                    return null;
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Album Title *',
+                    hintText: 'e.g. Summer Memories',
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide:
+                          const BorderSide(color: _primaryColor, width: 1.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _descController,
+                  enabled: !_isSubmitting,
+                  maxLines: 2,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    labelText: 'Description (optional)',
+                    hintText: 'Add details about this album',
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide:
+                          const BorderSide(color: _primaryColor, width: 1.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: _visibility,
+                  decoration: InputDecoration(
+                    labelText: 'Privacy',
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide:
+                          const BorderSide(color: _primaryColor, width: 1.5),
+                    ),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'public', child: Text('Public')),
+                    DropdownMenuItem(
+                        value: 'friends', child: Text('Friends Only')),
+                    DropdownMenuItem(value: 'private', child: Text('Private')),
+                  ],
+                  onChanged: _isSubmitting
+                      ? null
+                      : (val) {
+                          if (val != null) {
+                            setState(() => _visibility = val);
+                          }
+                        },
+                ),
+                if (_errorText != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: Text(
+                      _errorText!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFFDC2626),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        style: TextButton.styleFrom(
+                          backgroundColor: const Color(0xFFF3F4F6),
+                          foregroundColor: const Color(0xFF374151),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: canSubmit ? _submit : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _primaryColor,
+                          disabledBackgroundColor:
+                              _primaryColor.withValues(alpha: 0.35),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: _isSubmitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Create',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

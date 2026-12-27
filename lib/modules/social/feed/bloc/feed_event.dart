@@ -157,6 +157,8 @@ class SyncGroupMembershipInFeed extends FeedEvent {
 class SyncPostStatsInFeed extends FeedEvent {
   final String postId;
   final String? userReaction;
+  final bool? isReacted;
+  final bool? isSaved;
   final int? totalLikeCount;
   final Map<String, int>? reactions;
   final int? totalCommentCount;
@@ -165,6 +167,8 @@ class SyncPostStatsInFeed extends FeedEvent {
   SyncPostStatsInFeed(
     this.postId, {
     this.userReaction,
+    this.isReacted,
+    this.isSaved,
     this.totalLikeCount,
     this.reactions,
     this.totalCommentCount,

@@ -1,8 +1,11 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/social/connections/friend/domain/friend_repository.dart';
 import 'package:limlit_new/modules/social/connections/follower/domain/follower_repository.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_request.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
@@ -70,7 +73,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         final currentState = state as ProfileLoaded;
 
         // 1. Set loading to true while keeping the profile header visible
-        emit(currentState.copyWith(isMediaLoading: true));
+        emit(currentState.copyWith(isMediaLoading: true, clearMediaError: true));
 
         final currentUserId = getIt<AuthLocalDataSource>().getUserIdSync();
         final actualUserId = event.userId.isNotEmpty
@@ -79,31 +82,51 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
                 ? currentState.user.id
                 : (currentUserId ?? ''));
 
-        final result = await repository.getProfilePosts(
-          userId: actualUserId,
-          tabType: event.tabType,
-        );
+        try {
+          final result = await repository.getProfilePosts(
+            userId: actualUserId,
+            tabType: event.tabType,
+          );
 
-        if (result != null) {
-          // 2. Update the specific list based on the tab type
-          if (event.tabType == "image") {
-            emit(
-              currentState.copyWith(
-                userImages: result.posts,
-                isMediaLoading: false,
-              ),
-            );
+          final latest = state is ProfileLoaded ? state as ProfileLoaded : currentState;
+          if (result != null) {
+            if (event.tabType == "image") {
+              emit(
+                latest.copyWith(
+                  userImages: result.posts,
+                  isMediaLoading: false,
+                  clearMediaError: true,
+                ),
+              );
+            } else {
+              emit(
+                latest.copyWith(
+                  userVideos: result.posts,
+                  isMediaLoading: false,
+                  clearMediaError: true,
+                ),
+              );
+            }
           } else {
-            emit(
-              currentState.copyWith(
-                userVideos: result.posts,
-                isMediaLoading: false,
-              ),
-            );
+            emit(latest.copyWith(isMediaLoading: false));
           }
-        } else {
-          emit(currentState.copyWith(isMediaLoading: false));
-          // Optionally emit a failure state for a snackbar
+        } on ApiException catch (e) {
+          final latest = state is ProfileLoaded ? state as ProfileLoaded : currentState;
+          emit(
+            latest.copyWith(
+              isMediaLoading: false,
+              mediaError: e.message,
+              mediaErrorStatusCode: e.statusCode,
+            ),
+          );
+        } catch (e) {
+          final latest = state is ProfileLoaded ? state as ProfileLoaded : currentState;
+          emit(
+            latest.copyWith(
+              isMediaLoading: false,
+              mediaError: 'Failed to load media',
+            ),
+          );
         }
       }
     });
@@ -120,6 +143,8 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<CancelFriendRequest>(_onCancelFriendRequest);
     on<AcceptFriendRequestOnProfile>(_onAcceptFriendRequestOnProfile);
     on<RejectFriendRequestOnProfile>(_onRejectFriendRequestOnProfile);
+    on<ToggleProfilePostSaved>(_onToggleProfilePostSaved);
+    on<ToggleProfilePostReaction>(_onToggleProfilePostReaction);
   }
 
   static final Map<String, ({ProfileLoaded state, DateTime fetchedAt})> _cache = {};
@@ -179,9 +204,17 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       if (profile == null) throw Exception("Profile not found");
 
       // 2. Fetch all other data in parallel for better performance with error guards
+      String? postsError;
+      int? postsErrorStatusCode;
       final results = await Future.wait([
         repository.getUserStories(profile.id).catchError((_) => <StoryModel?>[]),
-        repository.getUserFeeds(profile.id).catchError((_) => <PostModel>[]),
+        repository.getUserFeeds(profile.id).catchError((Object e) {
+          if (e is ApiException) {
+            postsError = e.message;
+            postsErrorStatusCode = e.statusCode;
+          }
+          return <PostModel>[];
+        }),
         repository.getFriends().catchError((_) => <Friend>[]),
         repository.getHighlights(profile.id).catchError((_) => <HighlightData>[]),
       ]).timeout(const Duration(seconds: 15));
@@ -202,6 +235,8 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         userPosts: userPosts,
         friends: friends,
         highlights: highlights,
+        postsError: postsError,
+        postsErrorStatusCode: postsErrorStatusCode,
       );
       final activeOwner = viewerId.isNotEmpty ? viewerId : profile.id;
       _cacheOwnerId = activeOwner;
@@ -251,11 +286,19 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       List<PostModel?>? userPosts = const [];
       List<Friend>? friends = const [];
       List<HighlightData> highlights = const [];
+      String? postsError = isLockedForViewer ? 'This profile is locked' : null;
+      int? postsErrorStatusCode = isLockedForViewer ? 403 : null;
 
       if (!isLockedForViewer) {
         final results = await Future.wait([
           repository.getUserStories(profile.id).catchError((_) => <StoryModel?>[]),
-          repository.getUserFeeds(profile.id).catchError((_) => <PostModel>[]),
+          repository.getUserFeeds(profile.id).catchError((Object e) {
+            if (e is ApiException) {
+              postsError = e.message;
+              postsErrorStatusCode = e.statusCode;
+            }
+            return <PostModel>[];
+          }),
           repository.getFriends().catchError((_) => <Friend>[]),
           repository.getHighlights(profile.id).catchError((_) => <HighlightData>[]),
         ]).timeout(const Duration(seconds: 15));
@@ -295,6 +338,8 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         userPosts: userPosts,
         friends: friends,
         highlights: highlights,
+        postsError: postsError,
+        postsErrorStatusCode: postsErrorStatusCode,
       );
       _cache[targetKey] = (state: loadedState, fetchedAt: DateTime.now());
       emit(loadedState);
@@ -513,6 +558,175 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     } catch (e) {
       print("Error rejecting friend request: $e");
       emit(currentState);
+    }
+  }
+
+  ProfileLoaded _mapProfilePosts(
+    ProfileLoaded currentState,
+    PostModel Function(PostModel) transform,
+  ) {
+    final updatedPosts = currentState.userPosts
+        ?.map((p) => p == null ? null : transform(p))
+        .toList();
+    final updatedImages =
+        currentState.userImages?.map(transform).toList();
+    final updatedVideos =
+        currentState.userVideos?.map(transform).toList();
+    final nextState = currentState.copyWith(
+      userPosts: updatedPosts,
+      userImages: updatedImages,
+      userVideos: updatedVideos,
+    );
+    _updateCacheForUser(nextState);
+    return nextState;
+  }
+
+  void _updateCacheForUser(ProfileLoaded updatedState) {
+    final now = DateTime.now();
+    for (final key in _cache.keys.toList()) {
+      final entry = _cache[key];
+      if (entry != null && entry.state.user.id == updatedState.user.id) {
+        _cache[key] = (state: updatedState, fetchedAt: now);
+      }
+    }
+  }
+
+  PostModel? _findProfilePost(ProfileLoaded currentState, String postId) {
+    for (final p in currentState.userPosts ?? const <PostModel?>[]) {
+      if (p != null && p.id == postId) return p;
+    }
+    for (final p in currentState.userImages ?? const <PostModel>[]) {
+      if (p.id == postId) return p;
+    }
+    for (final p in currentState.userVideos ?? const <PostModel>[]) {
+      if (p.id == postId) return p;
+    }
+    return null;
+  }
+
+  Future<void> _onToggleProfilePostSaved(
+    ToggleProfilePostSaved event,
+    Emitter<ProfileState> emit,
+  ) async {
+    if (state is! ProfileLoaded) return;
+    final currentState = state as ProfileLoaded;
+    final target = _findProfilePost(currentState, event.postId);
+    if (target == null) return;
+
+    final prevSaved = target.isSaved;
+    final nextSaved = !prevSaved;
+
+    emit(_mapProfilePosts(
+      currentState,
+      (p) => p.id == event.postId ? p.copyWith(isSaved: nextSaved) : p,
+    ));
+
+    try {
+      final response = await getIt<FeedRepository>().savePostById(event.postId);
+      bool? serverIsSaved;
+      if (response is Map) {
+        final data = response['data'];
+        if (data is Map && data['is_saved'] is bool) {
+          serverIsSaved = data['is_saved'] as bool;
+        } else if (response['is_saved'] is bool) {
+          serverIsSaved = response['is_saved'] as bool;
+        }
+      }
+      final finalSaved = serverIsSaved ?? nextSaved;
+      if (state is ProfileLoaded) {
+        emit(_mapProfilePosts(
+          state as ProfileLoaded,
+          (p) => p.id == event.postId ? p.copyWith(isSaved: finalSaved) : p,
+        ));
+      }
+      Fluttertoast.showToast(
+        msg: finalSaved ? "Post saved" : "Removed from saved posts",
+      );
+    } catch (e) {
+      if (state is ProfileLoaded) {
+        emit(_mapProfilePosts(
+          state as ProfileLoaded,
+          (p) => p.id == event.postId ? p.copyWith(isSaved: prevSaved) : p,
+        ));
+      }
+      Fluttertoast.showToast(msg: "Failed to update saved status");
+    }
+  }
+
+  Future<void> _onToggleProfilePostReaction(
+    ToggleProfilePostReaction event,
+    Emitter<ProfileState> emit,
+  ) async {
+    if (state is! ProfileLoaded) return;
+    final currentState = state as ProfileLoaded;
+    final oldPost = _findProfilePost(currentState, event.postId);
+    if (oldPost == null) return;
+
+    final oldReaction = oldPost.userReaction.toLowerCase();
+    final oldLikeCount = oldPost.totalLikeCount;
+    final oldReactions = Map<String, int>.from(oldPost.reactions);
+    final newReactions = Map<String, int>.from(oldPost.reactions);
+
+    String newReaction = '';
+    int newLikeCount = oldLikeCount;
+    final targetReaction = event.reaction.toLowerCase();
+
+    if (event.isRemoving) {
+      newReaction = '';
+      newLikeCount = oldLikeCount > 0 ? oldLikeCount - 1 : 0;
+      if (oldReaction.isNotEmpty) {
+        final prevCount = newReactions[oldReaction] ?? 0;
+        newReactions[oldReaction] = prevCount > 0 ? prevCount - 1 : 0;
+      }
+    } else {
+      newReaction = targetReaction;
+      if (oldReaction.isNotEmpty && oldReaction != targetReaction) {
+        final prevCount = newReactions[oldReaction] ?? 0;
+        newReactions[oldReaction] = prevCount > 0 ? prevCount - 1 : 0;
+        newReactions[targetReaction] = (newReactions[targetReaction] ?? 0) + 1;
+      } else if (oldReaction.isEmpty) {
+        newLikeCount = oldLikeCount + 1;
+        newReactions[targetReaction] = (newReactions[targetReaction] ?? 0) + 1;
+      }
+    }
+
+    final updatedPost = oldPost.copyWith(
+      userReaction: newReaction,
+      isReacted: newReaction.isNotEmpty,
+      totalLikeCount: newLikeCount,
+      reactions: newReactions,
+    );
+
+    emit(_mapProfilePosts(
+      currentState,
+      (p) => p.id == event.postId ? updatedPost : p,
+    ));
+
+    try {
+      final feedRepo = getIt<FeedRepository>();
+      if (event.isRemoving) {
+        await feedRepo.removePostReaction(event.postId);
+      } else {
+        await feedRepo.setPostReaction(
+          postId: event.postId,
+          reaction: targetReaction,
+        );
+      }
+    } catch (e) {
+      if (state is ProfileLoaded) {
+        emit(_mapProfilePosts(
+          state as ProfileLoaded,
+          (p) => p.id == event.postId
+              ? oldPost.copyWith(
+                  userReaction: oldPost.userReaction,
+                  isReacted: oldPost.isReacted,
+                  totalLikeCount: oldLikeCount,
+                  reactions: oldReactions,
+                )
+              : p,
+        ));
+      }
+      Fluttertoast.showToast(msg: "Failed to update reaction.");
     }
   }
 }

@@ -6,9 +6,11 @@ class ProfilePostResponse {
   ProfilePostResponse({required this.posts});
 
   factory ProfilePostResponse.fromJson(Map<String, dynamic> json) {
+    final rawList = json['data'] is List ? json['data'] as List : const [];
     return ProfilePostResponse(
-      posts: (json['data'] as List)
-          .map((i) => PostModel.fromJson(i)) // 👈 Use the PostModel parser
+      posts: rawList
+          .whereType<Map<String, dynamic>>()
+          .map((i) => PostModel.fromJson(i))
           .toList(),
     );
   }

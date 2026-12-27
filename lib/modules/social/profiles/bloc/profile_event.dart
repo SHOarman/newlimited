@@ -106,3 +106,20 @@ class LoadMoreTabMedia extends ProfileEvent {
 class DeleteAccount extends ProfileEvent {}
 
 class ResetProfileRequested extends ProfileEvent {}
+
+class ToggleProfilePostSaved extends ProfileEvent {
+  final String postId;
+  ToggleProfilePostSaved(this.postId);
+}
+
+class ToggleProfilePostReaction extends ProfileEvent {
+  final String postId;
+  final String reaction;
+  final bool isRemoving;
+
+  ToggleProfilePostReaction({
+    required this.postId,
+    required this.reaction,
+    this.isRemoving = false,
+  });
+}

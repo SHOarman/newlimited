@@ -30,6 +30,10 @@ class ProfileLoaded extends ProfileState {
   final List<PostModel>? userImages;
   final List<PostModel>? userVideos;
   final bool isMediaLoading;
+  final String? postsError;
+  final int? postsErrorStatusCode;
+  final String? mediaError;
+  final int? mediaErrorStatusCode;
 
   // 🔹 Added the highlights list
   final List<HighlightData>? highlights;
@@ -43,6 +47,10 @@ class ProfileLoaded extends ProfileState {
     this.userImages,
     this.userVideos,
     this.isMediaLoading = false,
+    this.postsError,
+    this.postsErrorStatusCode,
+    this.mediaError,
+    this.mediaErrorStatusCode,
     this.highlights, // 🔹 Initialize here
   });
 
@@ -55,6 +63,12 @@ class ProfileLoaded extends ProfileState {
     List<PostModel>? userImages,
     List<PostModel>? userVideos,
     bool? isMediaLoading,
+    String? postsError,
+    int? postsErrorStatusCode,
+    bool clearPostsError = false,
+    String? mediaError,
+    int? mediaErrorStatusCode,
+    bool clearMediaError = false,
     List<HighlightData>? highlights, // 🔹 Added to copyWith
   }) {
     return ProfileLoaded(
@@ -66,6 +80,14 @@ class ProfileLoaded extends ProfileState {
       userImages: userImages ?? this.userImages,
       userVideos: userVideos ?? this.userVideos,
       isMediaLoading: isMediaLoading ?? this.isMediaLoading,
+      postsError: clearPostsError ? null : (postsError ?? this.postsError),
+      postsErrorStatusCode: clearPostsError
+          ? null
+          : (postsErrorStatusCode ?? this.postsErrorStatusCode),
+      mediaError: clearMediaError ? null : (mediaError ?? this.mediaError),
+      mediaErrorStatusCode: clearMediaError
+          ? null
+          : (mediaErrorStatusCode ?? this.mediaErrorStatusCode),
       highlights: highlights ?? this.highlights, // 🔹 Map the new value
     );
   }

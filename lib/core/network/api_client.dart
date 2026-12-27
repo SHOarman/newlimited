@@ -2889,59 +2889,65 @@ class ApiClient {
     }
   }
 
+  ApiException _buildUserPostsError(pkg_http.Response response) {
+    String serverMessage = '';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        serverMessage = (decoded['message'] ?? decoded['error'] ?? '')
+            .toString()
+            .trim();
+      }
+    } catch (_) {}
+
+    switch (response.statusCode) {
+      case 400:
+        return ApiException(
+          message: serverMessage.isNotEmpty ? serverMessage : 'Invalid user ID',
+          statusCode: 400,
+        );
+      case 403:
+        return ApiException(
+          message: 'This profile is locked',
+          statusCode: 403,
+        );
+      case 404:
+        return ApiException(
+          message: 'User not found',
+          statusCode: 404,
+        );
+      default:
+        return ApiException(
+          message: serverMessage.isNotEmpty
+              ? serverMessage
+              : 'Failed to load posts',
+          statusCode: response.statusCode,
+        );
+    }
+  }
+
+  String _normalizeProfilePostsTab(String tabType) {
+    final lower = tabType.trim().toLowerCase();
+    if (lower == 'image' || lower == 'images' || lower == 'photo' || lower == 'photos') {
+      return 'image';
+    }
+    if (lower == 'video' || lower == 'videos' || lower == 'clip' || lower == 'clips') {
+      return 'video';
+    }
+    return 'all';
+  }
+
   Future<ProfilePostResponse?> getProfilePosts({
     required String accessToken,
     required String userId,
     required String tabType,
-  }) async {
-    try {
-      final String url = "$baseUrl/feed?user_id=$userId";
-      final response = await http.get(
-        Uri.parse(url),
-        headers: {
-          "Authorization": "Bearer $accessToken",
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-        },
-      );
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        final List<dynamic> allPosts = data['data'] ?? [];
-
-        final filteredPosts = allPosts.where((p) {
-          final type = (p['type'] ?? '').toString().toLowerCase();
-          final mediaUrl = (p['media_url'] ?? '').toString().toLowerCase();
-          if (tabType == 'video') {
-            return type == 'video' || mediaUrl.endsWith('.mp4');
-          } else {
-            return type == 'image' ||
-                (!mediaUrl.endsWith('.mp4') && mediaUrl.isNotEmpty);
-          }
-        }).toList();
-
-        return ProfilePostResponse(
-          posts: filteredPosts.map((i) => PostModel.fromJson(i)).toList(),
-        );
-      }
-      return null;
-    } catch (e) {
-      print("ERROR FETCHING PROFILE POSTS: $e");
-      return null;
-    }
-  }
-
-  Future<dynamic> getUserPosts({
-    required String accessToken,
-    required String userId,
     int page = 1,
     int limit = 10,
   }) async {
-    // 1. Primary endpoint: GET /users/$userId/posts
-    final Uri uri =
-        Uri.parse("$baseUrl/users/$userId/posts?page=$page&limit=$limit");
-
-    List<PostModel> posts = [];
+    final normalizedTab = _normalizeProfilePostsTab(tabType);
+    final Uri uri = Uri.parse(
+      "$baseUrl/users/$userId/posts?page=$page&limit=$limit&tab=$normalizedTab",
+    );
     final response = await http.get(
       uri,
       headers: {
@@ -2950,43 +2956,50 @@ class ApiClient {
         "Accept": "application/json",
       },
     );
-    try {
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        posts = await compute(_parseUserPostsIsolate, {
-          'body': response.body,
-          'userId': userId,
-        });
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final dynamic decoded =
+          response.body.isNotEmpty ? jsonDecode(response.body) : {};
+      if (decoded is Map<String, dynamic>) {
+        return ProfilePostResponse.fromJson(decoded);
       }
-    } catch (e) {
-      print("Error parsing user posts from /users/$userId/posts: $e");
+      return ProfilePostResponse(posts: []);
     }
 
-    // 2. Fallback only if /users/$userId/posts failed (non-2xx)
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      try {
-        final fallbackUri = Uri.parse(
-            "$baseUrl/feed?user_id=$userId&page=$page&limit=$limit");
-        final fbResponse = await http.get(
-          fallbackUri,
-          headers: {
-            "Authorization": "Bearer $accessToken",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-          },
-        );
-        if (fbResponse.statusCode >= 200 && fbResponse.statusCode < 300) {
-          posts = await compute(_parseUserPostsIsolate, {
-            'body': fbResponse.body,
-            'userId': userId,
-          });
-        }
-      } catch (e) {
-        print("Fallback to /feed error: $e");
-      }
+    throw _buildUserPostsError(response);
+  }
+
+  Future<dynamic> getUserPosts({
+    required String accessToken,
+    required String userId,
+    int page = 1,
+    int limit = 10,
+    String tab = 'all',
+  }) async {
+    final normalizedTab = _normalizeProfilePostsTab(tab);
+    final Uri uri = Uri.parse(
+      "$baseUrl/users/$userId/posts?page=$page&limit=$limit&tab=$normalizedTab",
+    );
+
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final posts = await compute(_parseUserPostsIsolate, {
+        'body': response.body,
+        'userId': userId,
+      });
+      print("User Posts fetched: ${posts.length} posts for userId: $userId (tab=$normalizedTab)");
+      return posts;
     }
 
-    print("User Posts fetched: ${posts.length} posts for userId: $userId");
-    return posts;
+    throw _buildUserPostsError(response);
   }
 
   Future<dynamic> voteOnPoll({
@@ -4660,11 +4673,20 @@ class ApiClient {
     String description = "",
     String visibility = "public",
   }) async {
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw ApiException(
+        message: 'Album title is required',
+        statusCode: 400,
+      );
+    }
+
     final uri = Uri.parse("$baseUrl/albums/create");
+    final trimmedVisibility = visibility.trim().toLowerCase();
     final payload = {
-      "title": title,
-      "description": description,
-      "visibility": visibility,
+      "title": trimmedTitle,
+      "description": description.trim(),
+      "visibility": trimmedVisibility.isEmpty ? "public" : trimmedVisibility,
     };
 
     final response = await http.post(

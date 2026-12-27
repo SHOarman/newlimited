@@ -52,6 +52,11 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         if (p.id == event.postId) {
           return p.copyWith(
             userReaction: event.userReaction ?? p.userReaction,
+            isReacted: event.isReacted ??
+                (event.userReaction != null
+                    ? event.userReaction!.isNotEmpty
+                    : p.isReacted),
+            isSaved: event.isSaved ?? p.isSaved,
             totalLikeCount: event.totalLikeCount ?? p.totalLikeCount,
             reactions: event.reactions ?? p.reactions,
             totalCommentCount: event.totalCommentCount ?? p.totalCommentCount,
@@ -917,6 +922,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     // Update the post optimistically across all loaded tabs
     final updatedPost = oldPost.copyWith(
       userReaction: newReaction,
+      isReacted: newReaction.isNotEmpty,
       totalLikeCount: newLikeCount,
       reactions: newReactions,
     );
@@ -945,6 +951,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       print("❌ POST REACTION API FAILED: $e. Reverting to old state.");
       final revertedPost = oldPost.copyWith(
         userReaction: oldPost.userReaction,
+        isReacted: oldPost.isReacted,
         totalLikeCount: oldLikeCount,
         reactions: oldReactions,
       );
@@ -1022,19 +1029,52 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     }
   }
 
-  void _onSavePosById(SavePostById event, Emitter<FeedState> emit) async {
-    if (state is! FeedLoaded) return;
+  Future<void> _onSavePosById(SavePostById event, Emitter<FeedState> emit) async {
+    PostModel? oldPost;
+    bool nextIsSaved = true;
+
+    if (state is FeedLoaded) {
+      final currentState = state as FeedLoaded;
+      oldPost = _findPostInState(currentState, event.postId);
+      if (oldPost != null) {
+        nextIsSaved = !oldPost.isSaved;
+        emit(_mapPostsInState(
+          currentState,
+          (p) => p.id == event.postId ? p.copyWith(isSaved: nextIsSaved) : p,
+        ));
+      }
+    }
 
     try {
       final response = await repository.savePostById(event.postId);
-      // Optionally show a success message or update UI
-      if (response != null) {
-        // emit(SavePostSuccess("The data is saved")); // Trigger a UI update if needed
-      } else {
-        // emit(SavePostError('Failed to save post'));
+      bool? serverIsSaved;
+      if (response is Map) {
+        final data = response['data'];
+        if (data is Map && data['is_saved'] is bool) {
+          serverIsSaved = data['is_saved'] as bool;
+        } else if (response['is_saved'] is bool) {
+          serverIsSaved = response['is_saved'] as bool;
+        }
       }
+      final finalSaved = serverIsSaved ?? nextIsSaved;
+      if (state is FeedLoaded) {
+        emit(_mapPostsInState(
+          state as FeedLoaded,
+          (p) => p.id == event.postId ? p.copyWith(isSaved: finalSaved) : p,
+        ));
+      }
+      Fluttertoast.showToast(
+        msg: finalSaved ? "Post saved" : "Removed from saved posts",
+      );
     } catch (e) {
-      emit(FeedFailure(e.toString()));
+      if (oldPost != null && state is FeedLoaded) {
+        final prevSaved = oldPost.isSaved;
+        emit(_mapPostsInState(
+          state as FeedLoaded,
+          (p) => p.id == event.postId ? p.copyWith(isSaved: prevSaved) : p,
+        ));
+      }
+      Fluttertoast.showToast(msg: "Failed to update saved status");
     }
   }
 

@@ -113,6 +113,7 @@ class PostModel {
   final DateTime? createdAt;
   final bool isSaved;
   final bool isSeen;
+  final bool isReacted;
   final String userReaction;
   final PostModel? sharedPost;
 
@@ -147,6 +148,7 @@ class PostModel {
     this.createdAt,
     this.isSaved = false,
     this.isSeen = false,
+    this.isReacted = false,
     this.userReaction = '',
     this.sharedPost,
   });
@@ -174,6 +176,7 @@ class PostModel {
     DateTime? createdAt,
     bool? isSaved,
     bool? isSeen,
+    bool? isReacted,
     String? userReaction,
     PostModel? sharedPost,
   }) {
@@ -200,6 +203,7 @@ class PostModel {
       createdAt: createdAt ?? this.createdAt,
       isSaved: isSaved ?? this.isSaved,
       isSeen: isSeen ?? this.isSeen,
+      isReacted: isReacted ?? this.isReacted,
       userReaction: userReaction ?? this.userReaction,
       sharedPost: sharedPost ?? this.sharedPost,
     );
@@ -219,7 +223,22 @@ class PostModel {
     // 2. Handle Nested Objects
     final stats = json['stats'] ?? {};
     final reactions = stats['reactions'] ?? {};
-    final interaction = json['user_interaction'] ?? {};
+    final interaction = json['user_interaction'] is Map<String, dynamic>
+        ? json['user_interaction'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final String rawUserReaction = interaction['user_reaction']?.toString() ??
+        interaction['reaction_type']?.toString() ??
+        json['user_reaction']?.toString() ??
+        json['reaction_type']?.toString() ??
+        '';
+    final bool? rawIsReacted = interaction['is_reacted'] is bool
+        ? interaction['is_reacted'] as bool
+        : (json['is_reacted'] is bool ? json['is_reacted'] as bool : null);
+    final bool resolvedIsReacted =
+        rawIsReacted ?? rawUserReaction.trim().isNotEmpty;
+    final String resolvedUserReaction = resolvedIsReacted
+        ? (rawUserReaction.trim().isNotEmpty ? rawUserReaction.trim() : 'love')
+        : '';
 
     // Parse the 7 reaction keys from stats.reactions
     final Map<String, int> parsedReactions = {
@@ -364,13 +383,10 @@ class PostModel {
       media: mediaList,
 
       // Interaction from nested objects
-      isSaved: interaction['is_saved'] ?? false,
+      isSaved: interaction['is_saved'] == true || json['is_saved'] == true,
       isSeen: json['is_seen'] == true,
-      userReaction: interaction['user_reaction']?.toString() ??
-          interaction['reaction_type']?.toString() ??
-          json['user_reaction']?.toString() ??
-          json['reaction_type']?.toString() ??
-          '',
+      isReacted: resolvedIsReacted,
+      userReaction: resolvedUserReaction,
 
       hashtags: json['hashtags'] != null && json['hashtags'] is List
           ? (json['hashtags'] as List)
@@ -399,6 +415,11 @@ class PostModel {
         'comment_count': totalCommentCount,
         'view_count': totalViewCount,
         'share_count': totalShareCount,
+      },
+      'user_interaction': {
+        'is_saved': isSaved,
+        'user_reaction': userReaction,
+        'is_reacted': isReacted,
       },
       'user': user?.toJson(),
       'media_url': media.isNotEmpty ? media.first.url : null,

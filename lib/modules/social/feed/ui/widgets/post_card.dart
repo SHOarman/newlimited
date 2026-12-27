@@ -301,6 +301,27 @@ class PostCard extends StatelessWidget {
                           _showShareSheet(context, post.id);
                         },
                       ),
+                    GestureDetector(
+                      onTap: () {
+                        context.read<FeedBloc>().add(SavePostById(post.id));
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Icon(
+                          post.isSaved
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_border_rounded,
+                          color: post.isSaved
+                              ? const Color(0xfff50083)
+                              : Colors.black87,
+                          size: 22,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
