@@ -1,9 +1,9 @@
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
-// 🔹 Import your highlight model here
 
 abstract class ProfileState {}
 
@@ -28,6 +28,7 @@ class ProfileLoaded extends ProfileState {
   final List<PostModel?>? userPosts;
   final List<Friend?>? friends;
   final List<PostModel>? userImages;
+  final List<ProfilePhotoItem>? userPhotos;
   final List<PostModel>? userVideos;
   final bool isMediaLoading;
   final String? postsError;
@@ -35,7 +36,6 @@ class ProfileLoaded extends ProfileState {
   final String? mediaError;
   final int? mediaErrorStatusCode;
 
-  // 🔹 Added the highlights list
   final List<HighlightData>? highlights;
 
   ProfileLoaded({
@@ -45,13 +45,14 @@ class ProfileLoaded extends ProfileState {
     this.userPosts,
     this.friends,
     this.userImages,
+    this.userPhotos,
     this.userVideos,
     this.isMediaLoading = false,
     this.postsError,
     this.postsErrorStatusCode,
     this.mediaError,
     this.mediaErrorStatusCode,
-    this.highlights, // 🔹 Initialize here
+    this.highlights,
   });
 
   ProfileLoaded copyWith({
@@ -61,6 +62,7 @@ class ProfileLoaded extends ProfileState {
     List<PostModel?>? userPosts,
     List<Friend?>? friends,
     List<PostModel>? userImages,
+    List<ProfilePhotoItem>? userPhotos,
     List<PostModel>? userVideos,
     bool? isMediaLoading,
     String? postsError,
@@ -69,7 +71,7 @@ class ProfileLoaded extends ProfileState {
     String? mediaError,
     int? mediaErrorStatusCode,
     bool clearMediaError = false,
-    List<HighlightData>? highlights, // 🔹 Added to copyWith
+    List<HighlightData>? highlights,
   }) {
     return ProfileLoaded(
       user: user ?? this.user,
@@ -78,6 +80,7 @@ class ProfileLoaded extends ProfileState {
       userPosts: userPosts ?? this.userPosts,
       friends: friends ?? this.friends,
       userImages: userImages ?? this.userImages,
+      userPhotos: userPhotos ?? this.userPhotos,
       userVideos: userVideos ?? this.userVideos,
       isMediaLoading: isMediaLoading ?? this.isMediaLoading,
       postsError: clearPostsError ? null : (postsError ?? this.postsError),
@@ -88,7 +91,7 @@ class ProfileLoaded extends ProfileState {
       mediaErrorStatusCode: clearMediaError
           ? null
           : (mediaErrorStatusCode ?? this.mediaErrorStatusCode),
-      highlights: highlights ?? this.highlights, // 🔹 Map the new value
+      highlights: highlights ?? this.highlights,
     );
   }
 }

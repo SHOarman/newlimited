@@ -6,6 +6,7 @@ import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_views_model.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
@@ -75,6 +76,14 @@ class MockProfileRepository implements ProfileRepository {
 
   @override
   Future<dynamic> getProfilePosts({required String userId, required String tabType}) async => null;
+
+  @override
+  Future<ProfilePhotosResponse> getProfilePhotos({
+    required String userId,
+    int page = 1,
+    int limit = 30,
+  }) async =>
+      const ProfilePhotosResponse(photos: []);
 
   @override
   Future<dynamic> recordProfileView(String profileId, {required bool isGuest}) async => true;

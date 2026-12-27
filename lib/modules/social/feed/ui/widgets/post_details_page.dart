@@ -7,6 +7,7 @@ import 'package:limlit_new/modules/social/comments/bloc/comment_bloc.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
+import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
@@ -17,11 +18,16 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 
 class PostDetailsPage extends StatelessWidget {
   final PostModel post;
+  final bool showCommentComposer;
 
   final TextEditingController _commentController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
 
-  PostDetailsPage({super.key, required this.post});
+  PostDetailsPage({
+    super.key,
+    required this.post,
+    this.showCommentComposer = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -65,14 +71,19 @@ class PostDetailsPage extends StatelessWidget {
                       PostContentSelector(post: post),
                       _buildActionRow(context),
                       _buildLikesAndCaption(),
-                      const Divider(height: 32),
-                      _buildCommentsSection(),
+                      if (showCommentComposer) ...[
+                        const Divider(height: 32),
+                        _buildCommentsSection(),
+                      ] else
+                        const SizedBox(height: 24),
                     ],
                   ),
                 ),
               ),
-              _buildReplyBanner(), // Shows "Replying to..." if active
-              _buildInputArea(context),
+              if (showCommentComposer) ...[
+                _buildReplyBanner(), // Shows "Replying to..." if active
+                _buildInputArea(context),
+              ],
             ],
           ),
         ),
@@ -156,12 +167,33 @@ class PostDetailsPage extends StatelessWidget {
             textColor: Colors.black87,
             showCount: true,
           ),
-          // 2. COMMENT FOCUS
+          // 2. COMMENT FOCUS / SHEET
           _buildActionItem(
             imagePath: 'assets/icons/newcomment.png',
             count: post.totalCommentCount.toString(),
             textColor: Colors.black87,
-            onTap: () => _focusNode.requestFocus(),
+            onTap: () {
+              if (showCommentComposer) {
+                _focusNode.requestFocus();
+              } else {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => Padding(
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.of(context).viewInsets.bottom,
+                    ),
+                    child: CommentBottomSheet(
+                      postId: post.id,
+                      postOwnerId: post.userId.isNotEmpty
+                          ? post.userId
+                          : post.user?.id,
+                    ),
+                  ),
+                );
+              }
+            },
           ),
           // 3. VIEWS
           _buildActionItem(

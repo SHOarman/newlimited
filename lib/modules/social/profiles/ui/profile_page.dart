@@ -19,6 +19,7 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_web_widgets.dart';
@@ -30,6 +31,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart'
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
 import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_album_tab.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_photo_viewer_page.dart';
 import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
@@ -287,6 +289,7 @@ class ProfilePage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       child: TabBar(
         isScrollable: true,
+        onTap: (index) => context.read<ProfileBloc>().add(ChangeTab(index)),
         labelColor: primaryColor,
         unselectedLabelColor: Colors.grey[600],
         indicatorColor: primaryColor,
@@ -727,6 +730,7 @@ class ProfilePage extends StatelessWidget {
       ),
       child: TabBar(
         isScrollable: true,
+        onTap: (index) => context.read<ProfileBloc>().add(ChangeTab(index)),
         tabAlignment: TabAlignment.start,
         padding: const EdgeInsets.only(left: 25.0),
         labelColor: primaryColor,
@@ -926,46 +930,240 @@ class ProfilePage extends StatelessWidget {
       );
     }
 
-    final List<PostModel>? tabSpecificPosts =
-        type == "image" ? state.userImages : state.userVideos;
-    final List<PostModel> posts;
-    if (tabSpecificPosts != null) {
-      posts = tabSpecificPosts
-          .where((post) =>
-              post.audienceType.toLowerCase() != 'group' &&
-              !GroupPostsStorage.isGroupPostSync(post.id) &&
-              post.media.isNotEmpty)
-          .toList();
-    } else {
-      final allPosts = state.userPosts?.whereType<PostModel>().toList() ?? [];
-      posts = allPosts.where((post) {
-        if (post.audienceType.toLowerCase() == 'group' ||
-            GroupPostsStorage.isGroupPostSync(post.id)) {
-          return false;
-        }
-        if (post.media.isEmpty) return false;
-        final mediaType = post.media.first.mediaType;
-        if (type == "image") {
-          final lowerUrl = post.media.first.url.toLowerCase();
-          return post.type == "image" ||
-              post.type == "mixed" ||
-              mediaType == "image" ||
-              lowerUrl.endsWith(".png") ||
-              lowerUrl.endsWith(".jpg") ||
-              lowerUrl.endsWith(".jpeg") ||
-              lowerUrl.endsWith(".webp") ||
-              lowerUrl.endsWith(".heic");
-        } else if (type == "video") {
-          return post.type == "video" || mediaType == "video";
-        }
-        return false;
-      }).toList();
+    if (type == "image") {
+      // Trigger GET /api/users/{userId}/photos automatically when user swipes OR taps onto Photo tab
+      if (state.userPhotos == null &&
+          !state.isMediaLoading &&
+          state.mediaError == null &&
+          state.user.id.isNotEmpty) {
+        return _AutoFetchMediaTrigger(
+          onTrigger: (ctx) => ctx.read<ProfileBloc>().add(
+            FetchTabMedia(userId: state.user.id, tabType: "image"),
+          ),
+          child: const Padding(
+            padding: EdgeInsets.all(50.0),
+            child: Center(
+              child: CircularProgressIndicator(color: primaryColor),
+            ),
+          ),
+        );
+      }
+
+      final List<PostModel> fallbackImagePosts =
+          (state.userImages ?? state.userPosts?.whereType<PostModel>().toList() ?? const <PostModel>[])
+              .where((post) =>
+                  post.audienceType.toLowerCase() != 'group' &&
+                  !GroupPostsStorage.isGroupPostSync(post.id) &&
+                  post.media.isNotEmpty)
+              .toList();
+
+      final List<ProfilePhotoItem> photoItems = state.userPhotos ??
+          ProfilePhotoItem.flattenFromPosts(fallbackImagePosts);
+
+      if (photoItems.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFFF0F6),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.photo_library_outlined,
+                    color: primaryColor,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  "No photos yet",
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1F2937),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return GridView.builder(
+        shrinkWrap: shrinkWrap,
+        physics: shrinkWrap
+            ? const NeverScrollableScrollPhysics()
+            : const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(2.5),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 2.5,
+          mainAxisSpacing: 2.5,
+        ),
+        itemCount: photoItems.length,
+        itemBuilder: (context, index) {
+          final item = photoItems[index];
+          final thumbUrl = item.displayThumbUrl;
+          final isAlbum = item.source.toLowerCase() == 'album';
+
+          return RepaintBoundary(
+            child: GestureDetector(
+              onTap: () {
+                ProfileBloc? profileBloc;
+                try {
+                  profileBloc = context.read<ProfileBloc>();
+                } catch (_) {}
+                Navigator.of(context).push(
+                  PageRouteBuilder(
+                    opaque: true,
+                    transitionDuration: const Duration(milliseconds: 220),
+                    reverseTransitionDuration: const Duration(milliseconds: 180),
+                    pageBuilder: (_, __, ___) => ProfilePhotoViewerPage(
+                      photos: photoItems,
+                      initialIndex: index,
+                      owner: state.user,
+                      profileBloc: profileBloc,
+                    ),
+                    transitionsBuilder: (_, anim, __, child) =>
+                        FadeTransition(opacity: anim, child: child),
+                  ),
+                );
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Hero(
+                    tag: 'profile_photo_${item.id}_$index',
+                    child: CachedNetworkImage(
+                      imageUrl: thumbUrl,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 420,
+                      placeholder: (_, __) => Container(color: const Color(0xFFF1F2F6)),
+                      errorWidget: (_, __, ___) => Container(
+                        color: const Color(0xFFF1F2F6),
+                        child: const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.grey,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (isAlbum)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Icon(
+                          Icons.photo_album_outlined,
+                          color: Colors.white,
+                          size: 13,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
     }
 
-    if (posts.isEmpty) {
+    // Clip (Video) Tab — trigger GET /users/{id}/posts?tab=video when swiping OR tapping onto Clip tab
+    if (state.userVideos == null &&
+        !state.isMediaLoading &&
+        state.mediaError == null &&
+        state.user.id.isNotEmpty) {
+      return _AutoFetchMediaTrigger(
+        onTrigger: (ctx) => ctx.read<ProfileBloc>().add(
+          FetchTabMedia(userId: state.user.id, tabType: "video"),
+        ),
+        child: const Padding(
+          padding: EdgeInsets.all(50.0),
+          child: Center(
+            child: CircularProgressIndicator(color: primaryColor),
+          ),
+        ),
+      );
+    }
+
+    // Clip (Video) Tab — flatten all videos across video and mixed posts
+    final List<PostModel> videoSourcePosts =
+        (state.userVideos ?? state.userPosts?.whereType<PostModel>().toList() ?? const <PostModel>[])
+            .where((post) =>
+                post.audienceType.toLowerCase() != 'group' &&
+                !GroupPostsStorage.isGroupPostSync(post.id) &&
+                post.media.isNotEmpty)
+            .toList();
+
+    final List<({PostModel post, String? thumbUrl})> videoEntries = [];
+    for (final post in videoSourcePosts) {
+      final matchingVideos =
+          post.media.where(ProfilePhotoItem.isVideoMedia).toList();
+      if (matchingVideos.isNotEmpty) {
+        for (final media in matchingVideos) {
+          final rawThumb = media.thumbnailUrl;
+          final validThumb = (rawThumb != null &&
+                  rawThumb.isNotEmpty &&
+                  !rawThumb.toLowerCase().endsWith('.mp4'))
+              ? rawThumb
+              : null;
+          videoEntries.add((post: post, thumbUrl: validThumb));
+        }
+      } else if (post.type.toLowerCase() == 'video') {
+        final rawThumb = post.media.firstOrNull?.thumbnailUrl;
+        final validThumb = (rawThumb != null &&
+                rawThumb.isNotEmpty &&
+                !rawThumb.toLowerCase().endsWith('.mp4'))
+            ? rawThumb
+            : null;
+        videoEntries.add((post: post, thumbUrl: validThumb));
+      }
+    }
+
+    if (videoEntries.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(40.0),
-        child: Center(child: Text("No ${type}s found")),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFF0F6),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.videocam_outlined,
+                  color: primaryColor,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                "No clips yet",
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1F2937),
+                ),
+              ),
+            ],
+          ),
+        ),
       );
     }
 
@@ -974,32 +1172,25 @@ class ProfilePage extends StatelessWidget {
       physics: shrinkWrap
           ? const NeverScrollableScrollPhysics()
           : const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(2.5),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        crossAxisSpacing: 2,
-        mainAxisSpacing: 2,
+        crossAxisSpacing: 2.5,
+        mainAxisSpacing: 2.5,
       ),
-      itemCount: posts.length,
+      itemCount: videoEntries.length,
       itemBuilder: (context, index) {
-        final post = posts[index];
-
-        final String? rawThumb = post.media.firstOrNull?.thumbnailUrl;
-        final String? rawUrl = post.media.firstOrNull?.url;
-        final String? displayUrl = (type == "video")
-            ? ((rawThumb != null &&
-                    rawThumb.isNotEmpty &&
-                    !rawThumb.toLowerCase().endsWith('.mp4'))
-                ? rawThumb
-                : null)
-            : rawUrl;
+        final entry = videoEntries[index];
+        final displayUrl = entry.thumbUrl;
 
         return RepaintBoundary(
           child: GestureDetector(
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => PostDetailsPage(post: post)),
+                MaterialPageRoute(
+                  builder: (_) => PostDetailsPage(post: entry.post),
+                ),
               );
             },
             child: Stack(
@@ -1009,43 +1200,38 @@ class ProfilePage extends StatelessWidget {
                   CachedNetworkImage(
                     imageUrl: displayUrl,
                     fit: BoxFit.cover,
-                    memCacheWidth: 400,
-                    placeholder: (context, url) =>
-                        Container(color: Colors.grey[200]),
-                    errorWidget: (context, url, error) => Container(
-                      color: Colors.grey[300],
-                      child: const Icon(Icons.videocam, color: Colors.white),
+                    memCacheWidth: 420,
+                    placeholder: (_, __) => Container(color: Colors.black87),
+                    errorWidget: (_, __, ___) => Container(
+                      color: Colors.black87,
+                      child: const Icon(Icons.videocam, color: Colors.white70),
                     ),
                   )
                 else
                   Container(
-                    color: type == "video" ? Colors.black87 : Colors.black12,
-                    child: Icon(
-                      type == "video"
-                          ? Icons.play_circle_outline
-                          : Icons.image_not_supported,
+                    color: const Color(0xFF18181B),
+                    child: const Icon(
+                      Icons.play_circle_outline_rounded,
                       color: Colors.white70,
-                      size: 32,
+                      size: 34,
                     ),
                   ),
-
-                if (type == "video")
-                  Positioned(
-                    top: 5,
-                    right: 5,
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.58),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 16,
                     ),
                   ),
+                ),
               ],
             ),
           ),
@@ -2545,4 +2731,35 @@ class _FocusedProfilePostsListState extends State<_FocusedProfilePostsList> {
       ),
     );
   }
+}
+
+class _AutoFetchMediaTrigger extends StatefulWidget {
+  final void Function(BuildContext context) onTrigger;
+  final Widget child;
+
+  const _AutoFetchMediaTrigger({
+    required this.onTrigger,
+    required this.child,
+  });
+
+  @override
+  State<_AutoFetchMediaTrigger> createState() => _AutoFetchMediaTriggerState();
+}
+
+class _AutoFetchMediaTriggerState extends State<_AutoFetchMediaTrigger> {
+  bool _triggered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_triggered) {
+        _triggered = true;
+        widget.onTrigger(context);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

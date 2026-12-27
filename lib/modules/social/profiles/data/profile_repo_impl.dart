@@ -3,6 +3,7 @@ import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_views_model.dart';
 import 'package:limlit_new/modules/social/profiles/data/profile_remote_ds.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
@@ -234,6 +235,25 @@ class ProfileRepoImpl implements ProfileRepository {
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDs.recordProfileView(token, targetId, isGuest: isGuest);
+    } else {
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
+  Future<ProfilePhotosResponse> getProfilePhotos({
+    required String userId,
+    int page = 1,
+    int limit = 30,
+  }) async {
+    final token = await localDataSource.getToken();
+    if (token != null) {
+      return remoteDs.getProfilePhotos(
+        accessToken: token,
+        userId: userId,
+        page: page,
+        limit: limit,
+      );
     } else {
       throw Exception('No access token found');
     }

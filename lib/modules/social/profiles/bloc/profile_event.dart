@@ -131,6 +131,20 @@ class ToggleProfilePostReaction extends ProfileEvent {
   });
 }
 
+class SyncProfilePostReaction extends ProfileEvent {
+  final String postId;
+  final bool isReacted;
+  final String userReaction;
+  final int totalLikeCount;
+
+  SyncProfilePostReaction({
+    required this.postId,
+    required this.isReacted,
+    required this.userReaction,
+    required this.totalLikeCount,
+  });
+}
+
 class RemoveProfileHighlight extends ProfileEvent {
   final String highlightId;
   RemoveProfileHighlight(this.highlightId);

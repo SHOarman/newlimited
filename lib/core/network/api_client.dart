@@ -13,6 +13,7 @@ import 'package:limlit_new/modules/social/connections/friend/data/model/friend_r
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_suggestion.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_post_response.dart';
 import 'package:limlit_new/modules/social/sound/data/model/sound_model.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
@@ -3054,6 +3055,37 @@ class ApiClient {
         return ProfilePostResponse.fromJson(decoded);
       }
       return ProfilePostResponse(posts: []);
+    }
+
+    throw _buildUserPostsError(response);
+  }
+
+  // Endpoint: /users/:userId/photos?page=1&limit=30 | Method: GET
+  Future<ProfilePhotosResponse> getProfilePhotos({
+    required String accessToken,
+    required String userId,
+    int page = 1,
+    int limit = 30,
+  }) async {
+    final Uri uri = Uri.parse(
+      "$baseUrl/users/$userId/photos?page=$page&limit=$limit",
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final dynamic decoded =
+          response.body.isNotEmpty ? jsonDecode(response.body) : {};
+      if (decoded is Map<String, dynamic>) {
+        return ProfilePhotosResponse.fromJson(decoded);
+      }
+      return const ProfilePhotosResponse(photos: []);
     }
 
     throw _buildUserPostsError(response);

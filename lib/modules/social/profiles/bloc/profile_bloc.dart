@@ -11,6 +11,7 @@ import 'package:limlit_new/modules/social/connections/friend/data/model/friend_r
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
@@ -83,32 +84,81 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
                 : (currentUserId ?? ''));
 
         try {
-          final result = await repository.getProfilePosts(
-            userId: actualUserId,
-            tabType: event.tabType,
-          );
+          if (event.tabType == "image") {
+            List<ProfilePhotoItem>? resolvedPhotos;
+            List<PostModel>? resolvedImagePosts;
 
-          final latest = state is ProfileLoaded ? state as ProfileLoaded : currentState;
-          if (result != null) {
-            if (event.tabType == "image") {
-              emit(
-                latest.copyWith(
-                  userImages: result.posts,
-                  isMediaLoading: false,
-                  clearMediaError: true,
-                ),
+            try {
+              final photosRes = await repository.getProfilePhotos(
+                userId: actualUserId,
+                page: 1,
+                limit: 30,
               );
-            } else {
-              emit(
-                latest.copyWith(
-                  userVideos: result.posts,
-                  isMediaLoading: false,
-                  clearMediaError: true,
-                ),
-              );
+              final postById = <String, PostModel>{};
+              for (final p in currentState.userPosts ?? const <PostModel?>[]) {
+                if (p != null && p.id.isNotEmpty) {
+                  postById[p.id] = p;
+                }
+              }
+              resolvedPhotos = photosRes.photos
+                  .map(
+                    (photo) => photo.hasParentPost &&
+                            postById.containsKey(photo.postId)
+                        ? photo.copyWith(parentPost: postById[photo.postId])
+                        : photo,
+                  )
+                  .toList();
+            } on ApiException catch (e) {
+              // If /users/{id}/photos is not deployed yet (404/405), fall back to /users/{id}/posts?tab=image
+              if (e.statusCode != 404 && e.statusCode != 405) {
+                rethrow;
+              }
+            } catch (_) {
+              // Fall back cleanly to /posts?tab=image
             }
+
+            if (resolvedPhotos == null) {
+              final result = await repository.getProfilePosts(
+                userId: actualUserId,
+                tabType: "image",
+              );
+              if (result != null) {
+                resolvedImagePosts = result.posts;
+                resolvedPhotos = ProfilePhotoItem.flattenFromPosts(
+                  result.posts,
+                );
+              }
+            }
+
+            final latest =
+                state is ProfileLoaded ? state as ProfileLoaded : currentState;
+            final nextState = latest.copyWith(
+              userImages: resolvedImagePosts ?? latest.userImages,
+              userPhotos: resolvedPhotos ?? latest.userPhotos,
+              isMediaLoading: false,
+              clearMediaError: true,
+            );
+            _updateCacheForUser(nextState);
+            emit(nextState);
           } else {
-            emit(latest.copyWith(isMediaLoading: false));
+            final result = await repository.getProfilePosts(
+              userId: actualUserId,
+              tabType: event.tabType,
+            );
+
+            final latest =
+                state is ProfileLoaded ? state as ProfileLoaded : currentState;
+            if (result != null) {
+              final nextState = latest.copyWith(
+                userVideos: result.posts,
+                isMediaLoading: false,
+                clearMediaError: true,
+              );
+              _updateCacheForUser(nextState);
+              emit(nextState);
+            } else {
+              emit(latest.copyWith(isMediaLoading: false));
+            }
           }
         } on ApiException catch (e) {
           final latest = state is ProfileLoaded ? state as ProfileLoaded : currentState;
@@ -146,6 +196,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<ToggleProfilePostSaved>(_onToggleProfilePostSaved);
     on<SyncProfilePostSaved>(_onSyncProfilePostSaved);
     on<ToggleProfilePostReaction>(_onToggleProfilePostReaction);
+    on<SyncProfilePostReaction>(_onSyncProfilePostReaction);
     on<RemoveProfileHighlight>(_onRemoveProfileHighlight);
     on<UpdateProfileHighlightTitle>(_onUpdateProfileHighlightTitle);
   }
@@ -575,9 +626,35 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         currentState.userImages?.map(transform).toList();
     final updatedVideos =
         currentState.userVideos?.map(transform).toList();
+
+    final Map<String, PostModel> updatedById = {};
+    for (final p in updatedPosts ?? const <PostModel?>[]) {
+      if (p != null && p.id.isNotEmpty) updatedById[p.id] = p;
+    }
+    for (final p in updatedImages ?? const <PostModel>[]) {
+      if (p.id.isNotEmpty) updatedById[p.id] = p;
+    }
+
+    final updatedPhotos = currentState.userPhotos?.map((photo) {
+      final matched = updatedById[photo.postId];
+      if (matched != null) {
+        return photo.copyWith(
+          likeCount: matched.totalLikeCount,
+          commentCount: matched.totalCommentCount,
+          shareCount: matched.totalShareCount,
+          isReacted: matched.isReacted,
+          userReaction: matched.userReaction,
+          isSaved: matched.isSaved,
+          parentPost: matched,
+        );
+      }
+      return photo;
+    }).toList();
+
     final nextState = currentState.copyWith(
       userPosts: updatedPosts,
       userImages: updatedImages,
+      userPhotos: updatedPhotos,
       userVideos: updatedVideos,
     );
     _updateCacheForUser(nextState);
@@ -612,10 +689,59 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     Emitter<ProfileState> emit,
   ) {
     if (state is! ProfileLoaded) return;
-    emit(_mapProfilePosts(
-      state as ProfileLoaded,
+    final current = state as ProfileLoaded;
+    final mapped = _mapProfilePosts(
+      current,
       (p) => p.id == event.postId ? p.copyWith(isSaved: event.isSaved) : p,
-    ));
+    );
+    final updatedPhotos = mapped.userPhotos?.map((photo) {
+      if (photo.postId == event.postId) {
+        return photo.copyWith(
+          isSaved: event.isSaved,
+          parentPost: photo.parentPost?.copyWith(isSaved: event.isSaved),
+        );
+      }
+      return photo;
+    }).toList();
+    final nextState = mapped.copyWith(userPhotos: updatedPhotos);
+    _updateCacheForUser(nextState);
+    emit(nextState);
+  }
+
+  void _onSyncProfilePostReaction(
+    SyncProfilePostReaction event,
+    Emitter<ProfileState> emit,
+  ) {
+    if (state is! ProfileLoaded) return;
+    final current = state as ProfileLoaded;
+    final mapped = _mapProfilePosts(
+      current,
+      (p) => p.id == event.postId
+          ? p.copyWith(
+              isReacted: event.isReacted,
+              userReaction: event.userReaction,
+              totalLikeCount: event.totalLikeCount,
+            )
+          : p,
+    );
+    final updatedPhotos = mapped.userPhotos?.map((photo) {
+      if (photo.postId == event.postId) {
+        return photo.copyWith(
+          isReacted: event.isReacted,
+          userReaction: event.userReaction,
+          likeCount: event.totalLikeCount,
+          parentPost: photo.parentPost?.copyWith(
+            isReacted: event.isReacted,
+            userReaction: event.userReaction,
+            totalLikeCount: event.totalLikeCount,
+          ),
+        );
+      }
+      return photo;
+    }).toList();
+    final nextState = mapped.copyWith(userPhotos: updatedPhotos);
+    _updateCacheForUser(nextState);
+    emit(nextState);
   }
 
   Future<void> _onToggleProfilePostSaved(
