@@ -41,7 +41,6 @@ class FollowerRepoImpl extends FollowerRepository {
 
   @override
   Future<dynamic> followRequestSend(String userId) async {
-    // TODO: implement followRequestSend
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
       try {
@@ -56,7 +55,6 @@ class FollowerRepoImpl extends FollowerRepository {
 
   @override
   Future<dynamic> unFollowRequest(String userId) async {
-    // TODO: implement unFollowRequest
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
       try {

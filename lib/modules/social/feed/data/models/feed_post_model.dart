@@ -396,6 +396,8 @@ class PostModel {
           fullName:
               fallbackFullName.isNotEmpty ? fallbackFullName : fallbackUsername,
           profilePicture: fallbackAvatar,
+          isVerified: json['is_verified'] == true ||
+              json['author_is_verified'] == true,
         );
       }
     }
@@ -581,7 +583,7 @@ class UserModel {
       username: username,
       fullName: fullName.isNotEmpty ? fullName : username,
       profilePicture: profilePicture,
-      isVerified: json['is_verified'] ?? false,
+      isVerified: json['is_verified'] == true,
       isFollowing: json['is_following'] ?? false,
       isFollowedBy: json['is_followed_by'] ?? false,
       followRequested: json['follow_requested'] ?? false,

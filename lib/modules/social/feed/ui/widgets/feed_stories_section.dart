@@ -11,6 +11,7 @@ import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
 import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class FeedStoriesSection extends StatelessWidget {
   final FeedState? state;
@@ -448,16 +449,28 @@ class FeedStoriesSection extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Text(
-              displayName,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: Colors.black87,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    displayName,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ),
+                if (group.user.isVerified) ...[
+                  const SizedBox(width: 2),
+                  const VerifiedBadge(size: 11),
+                ],
+              ],
             ),
             const SizedBox(height: 4),
             if (hasUnseen)

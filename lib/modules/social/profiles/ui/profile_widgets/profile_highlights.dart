@@ -536,6 +536,7 @@ class ProfileHighlights extends StatelessWidget {
               username: user.username,
               fullName: user.fullName,
               avatarUrl: user.profilePicture,
+              isVerified: user.isVerified,
             ),
             latestStory: Story(
               id: storiesToPlay.first.id,

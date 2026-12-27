@@ -487,17 +487,62 @@ class ApiClient {
     }
   }
 
+  // Endpoint: /user/verification | Method: GET
+  Future<Map<String, dynamic>> getProfileVerificationStatus(
+    String accessToken,
+  ) async {
+    final uri = Uri.parse("$baseUrl/user/verification");
+
+    final response = await _executeWithRetry((t) async {
+      return http.get(
+        uri,
+        headers: {
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+      );
+    }, accessToken);
+
+    debugPrint('[Profile Verification API] GET $uri -> ${response.statusCode}');
+    debugPrint('[Profile Verification API] Body: ${response.body}');
+
+    Map<String, dynamic> decoded = {};
+    if (response.body.isNotEmpty) {
+      try {
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) decoded = parsed;
+      } catch (_) {}
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded;
+    }
+    if (response.statusCode == 404) {
+      return {
+        "data": {"status": "not_submitted"},
+      };
+    }
+
+    throw ApiException(
+      message: decoded['message']?.toString() ??
+          'Failed to check verification status',
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<int> submitProfileVerification({
     required String documentType,
-    required String documentFrontBase64,
-    required String documentBackBase64,
-    required String selfieBase64,
+    String documentFrontBase64 = '',
+    String documentBackBase64 = '',
+    String selfieBase64 = '',
     required String accessToken,
     File? documentFrontFile,
     File? documentBackFile,
     File? selfieFile,
   }) async {
     final uri = Uri.parse("$baseUrl/user/verification");
+    final jpegType = MediaType('image', 'jpeg');
 
     final response = await _executeWithRetry((t) async {
       final request = pkg_http.MultipartRequest("POST", uri);
@@ -513,14 +558,19 @@ class ApiClient {
           await pkg_http.MultipartFile.fromPath(
             "document_front",
             documentFrontFile.path,
+            contentType: jpegType,
           ),
         );
-      } else {
+      } else if (documentFrontBase64.isNotEmpty) {
         final tempDir = Directory.systemTemp;
         final file = File('${tempDir.path}/temp_front.jpg');
         await file.writeAsBytes(base64Decode(documentFrontBase64));
         request.files.add(
-          await pkg_http.MultipartFile.fromPath("document_front", file.path),
+          await pkg_http.MultipartFile.fromPath(
+            "document_front",
+            file.path,
+            contentType: jpegType,
+          ),
         );
       }
 
@@ -529,42 +579,52 @@ class ApiClient {
           await pkg_http.MultipartFile.fromPath(
             "document_back",
             documentBackFile.path,
+            contentType: jpegType,
           ),
         );
-      } else {
+      } else if (documentBackBase64.isNotEmpty) {
         final tempDir = Directory.systemTemp;
         final file = File('${tempDir.path}/temp_back.jpg');
         await file.writeAsBytes(base64Decode(documentBackBase64));
         request.files.add(
-          await pkg_http.MultipartFile.fromPath("document_back", file.path),
+          await pkg_http.MultipartFile.fromPath(
+            "document_back",
+            file.path,
+            contentType: jpegType,
+          ),
         );
       }
 
       if (selfieFile != null) {
         request.files.add(
-          await pkg_http.MultipartFile.fromPath("selfie", selfieFile.path),
+          await pkg_http.MultipartFile.fromPath(
+            "selfie_url",
+            selfieFile.path,
+            contentType: jpegType,
+          ),
         );
-      } else {
+      } else if (selfieBase64.isNotEmpty) {
         final tempDir = Directory.systemTemp;
         final file = File('${tempDir.path}/temp_selfie.jpg');
         await file.writeAsBytes(base64Decode(selfieBase64));
         request.files.add(
-          await pkg_http.MultipartFile.fromPath("selfie", file.path),
+          await pkg_http.MultipartFile.fromPath(
+            "selfie_url",
+            file.path,
+            contentType: jpegType,
+          ),
         );
       }
-
-      print('ðŸš€ Sending Profile Verification Multipart Request:');
-      print('URL: $uri');
-      print('Fields: ${request.fields}');
-      print(
-        'Files: ${request.files.map((f) => '${f.field}: ${f.filename}')}',
-      );
 
       debugPrint('[Profile Verification API] POST $uri');
       debugPrint('[Profile Verification API] Content-Type: multipart/form-data');
       debugPrint('[Profile Verification API] Fields: ${request.fields}');
-      debugPrint('[Profile Verification API] Files: ${request.files.map((f) => '${f.field}: ${f.filename}').join(', ')}');
-      final streamedResponse = await request.send();
+      debugPrint(
+        '[Profile Verification API] Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').join(', ')}',
+      );
+      final streamedResponse = await request.send().timeout(
+        const Duration(seconds: 30),
+      );
       return pkg_http.Response.fromStream(streamedResponse);
     }, accessToken);
 
@@ -576,10 +636,22 @@ class ApiClient {
     } else {
       Map<String, dynamic> body = {};
       try {
-        body = jsonDecode(response.body);
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) body = parsed;
       } catch (_) {}
+      final serverMsg = body['message']?.toString() ?? body['error']?.toString();
+      if (response.statusCode == 409) {
+        throw ApiException(
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Already pending or verified',
+          statusCode: 409,
+        );
+      }
       throw ApiException(
-        message: body['message'] ?? 'Profile verification submission failed',
+        message: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Profile verification submission failed',
         statusCode: response.statusCode,
       );
     }
@@ -5390,6 +5462,19 @@ class ApiClient {
     required String albumId,
     required String postId,
   }) async {
+    final trimmedPostId = postId.trim();
+    final uuidRegex = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+    if (trimmedPostId.isEmpty ||
+        trimmedPostId == '00000000-0000-0000-0000-000000000000' ||
+        !uuidRegex.hasMatch(trimmedPostId)) {
+      throw ApiException(
+        message: 'A valid post_id UUID is required',
+        statusCode: 400,
+      );
+    }
+
     final uri = Uri.parse("$baseUrl/albums/$albumId/posts");
     final response = await http.post(
       uri,
@@ -5398,7 +5483,7 @@ class ApiClient {
         "Content-Type": "application/json",
         "Authorization": "Bearer $accessToken",
       },
-      body: jsonEncode({"post_id": postId}),
+      body: jsonEncode({"post_id": trimmedPostId}),
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -5637,8 +5722,12 @@ class ApiClient {
   Future<dynamic> adminRejectProfileVerification({
     required String accessToken,
     required String id,
+    String rejectionReason = 'Document could not be verified',
   }) async {
     final uri = Uri.parse("$baseUrl/admin/verification-rejection/$id");
+    final reason = rejectionReason.trim().isNotEmpty
+        ? rejectionReason.trim()
+        : 'Document could not be verified';
     final response = await http.post(
       uri,
       headers: {
@@ -5646,6 +5735,7 @@ class ApiClient {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
+      body: jsonEncode({"rejection_reason": reason}),
     );
     debugPrint('[Admin API] POST /admin/verification-rejection/$id -> ${response.statusCode}');
     debugPrint('[Admin API] rejection response: ${_adminResponseSummary(response.body)}');

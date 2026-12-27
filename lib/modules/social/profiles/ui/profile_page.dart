@@ -37,6 +37,7 @@ import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
 
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import '../../../../shared/widgets/app_shell_view.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -1311,8 +1312,12 @@ class ProfilePage extends StatelessWidget {
         posts: validPosts,
         focusPostId: targetFocusId,
         shrinkWrap: shrinkWrap,
-        itemBuilder: (ctx, post) =>
-            _buildEnhancedFeedCard(ctx, post, primaryColor),
+        itemBuilder: (ctx, post) => _buildEnhancedFeedCard(
+          ctx,
+          post,
+          primaryColor,
+          profileOwner: user,
+        ),
       );
     }
 
@@ -1325,7 +1330,12 @@ class ProfilePage extends StatelessWidget {
       itemCount: validPosts.length,
       itemBuilder: (context, index) {
         return RepaintBoundary(
-          child: _buildEnhancedFeedCard(context, validPosts[index], primaryColor),
+          child: _buildEnhancedFeedCard(
+            context,
+            validPosts[index],
+            primaryColor,
+            profileOwner: user,
+          ),
         );
       },
     );
@@ -1334,13 +1344,18 @@ class ProfilePage extends StatelessWidget {
   Widget _buildEnhancedFeedCard(
     BuildContext context,
     PostModel post,
-    Color color,
-  ) {
+    Color color, {
+    ProfileModel? profileOwner,
+  }) {
     final user = post.user ?? UserModel(
       id: post.userId,
       username: '',
       fullName: '',
     );
+    final bool isAuthorVerified = user.isVerified ||
+        (profileOwner != null &&
+            profileOwner.isVerified &&
+            (user.id == profileOwner.id || post.userId == profileOwner.id));
     final List hashtags = post.hashtags;
 
     return Container(
@@ -1366,22 +1381,41 @@ class ProfilePage extends StatelessWidget {
                     ? const Icon(Icons.person, size: 30, color: Colors.grey)
                     : null,
               ),
-              title: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: user.fullName,
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
-                    ),
-                    if (post.type == 'share' || post.sharedPost != null)
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text.rich(
                       TextSpan(
-                        text: ' shared a post',
-                        style: TextStyle(fontWeight: FontWeight.normal, color: Colors.grey[600], fontSize: 13),
+                        children: [
+                          TextSpan(
+                            text: user.fullName.isNotEmpty
+                                ? user.fullName
+                                : (profileOwner?.fullName ?? ''),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          if (post.type == 'share' || post.sharedPost != null)
+                            TextSpan(
+                              text: ' shared a post',
+                              style: TextStyle(
+                                fontWeight: FontWeight.normal,
+                                color: Colors.grey[600],
+                                fontSize: 13,
+                              ),
+                            ),
+                        ],
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isAuthorVerified) ...[
+                    const SizedBox(width: 4),
+                    const VerifiedBadge(size: 16),
                   ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                ],
               ),
               subtitle: Text(
                 (user.username.isNotEmpty)

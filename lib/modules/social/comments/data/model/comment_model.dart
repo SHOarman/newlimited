@@ -79,7 +79,7 @@ class CommentModel {
       userId: userMap?['id']?.toString() ?? json['user_id']?.toString() ?? '',
       userName: fullName.isNotEmpty ? fullName : username,
       userAvatar: userMap?['profile_picture']?.toString() ?? json['profile_picture']?.toString() ?? '',
-      isVerified: userMap?['is_verified'] == true,
+      isVerified: userMap?['is_verified'] == true || json['is_verified'] == true,
       text: json['text']?.toString() ?? json['message']?.toString() ?? '',
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()

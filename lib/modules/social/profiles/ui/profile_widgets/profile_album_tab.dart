@@ -1730,8 +1730,19 @@ class _AddAlbumPostSheetState extends State<_AddAlbumPostSheet> {
         limit: 50,
       );
       if (mounted) {
+        final uuidRegex = RegExp(
+          r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+        );
+        final allPosts = res is List<PostModel> ? res : <PostModel>[];
         setState(() {
-          _posts = res is List<PostModel> ? res : [];
+          _posts = allPosts
+              .where(
+                (p) =>
+                    p.id.trim().isNotEmpty &&
+                    p.id.trim() != '00000000-0000-0000-0000-000000000000' &&
+                    uuidRegex.hasMatch(p.id.trim()),
+              )
+              .toList();
           _isLoading = false;
         });
       }
@@ -1743,13 +1754,18 @@ class _AddAlbumPostSheetState extends State<_AddAlbumPostSheet> {
   }
 
   Future<void> _addPost(PostModel post) async {
-    if (_submittingPostId != null || post.id.isEmpty) return;
-    setState(() => _submittingPostId = post.id);
+    final trimmedPostId = post.id.trim();
+    if (_submittingPostId != null ||
+        trimmedPostId.isEmpty ||
+        trimmedPostId == '00000000-0000-0000-0000-000000000000') {
+      return;
+    }
+    setState(() => _submittingPostId = trimmedPostId);
     try {
       await getIt<ApiClient>().addPostToAlbum(
         accessToken: widget.accessToken,
         albumId: widget.albumId,
-        postId: post.id,
+        postId: trimmedPostId,
       );
       if (mounted) {
         Navigator.pop(context);

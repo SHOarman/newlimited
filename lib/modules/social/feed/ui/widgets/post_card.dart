@@ -15,6 +15,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/groups/ui/group_detail_page.dart';
@@ -156,8 +157,7 @@ class PostCard extends StatelessWidget {
                         ),
                       ),
                       if (user.isVerified) const SizedBox(width: 4),
-                      if (user.isVerified)
-                        const Icon(Icons.verified, color: Colors.blue, size: 16),
+                      if (user.isVerified) const VerifiedBadge(size: 16),
                       _buildInlineFollowButton(context, user, (state as FeedLoaded).userId ?? ''),
                     ],
                   ),
@@ -1392,7 +1392,7 @@ class _GroupFeedPostHeaderState extends State<_GroupFeedPostHeader> {
                       ),
                       if (u.isVerified) ...[
                         const SizedBox(width: 3),
-                        const Icon(Icons.verified, color: Colors.blue, size: 13),
+                        const VerifiedBadge(size: 13),
                       ],
                       if (timeStr.isNotEmpty) ...[
                         Text(

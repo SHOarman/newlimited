@@ -24,6 +24,7 @@ import 'package:limlit_new/modules/social/stories/highlight/ui/widgets/create_hi
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/comments/domain/comment_repository.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 final Set<String> localViewedStoryIds = {};
 
@@ -496,17 +497,25 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                                     children: [
                                       Row(
                                         children: [
-                                          Text(
-                                            widget.group.user.fullName.isNotEmpty
-                                                ? widget.group.user.fullName
-                                                : widget.group.user.username,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                              shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                                          Flexible(
+                                            child: Text(
+                                              widget.group.user.fullName.isNotEmpty
+                                                  ? widget.group.user.fullName
+                                                  : widget.group.user.username,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                                shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                                              ),
                                             ),
                                           ),
+                                          if (widget.group.user.isVerified) ...[
+                                            const SizedBox(width: 4),
+                                            const VerifiedBadge(size: 15),
+                                          ],
                                           const SizedBox(width: 8),
                                           Text(
                                             _getTimeAgo(storyModel.createdAt),
@@ -840,9 +849,22 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                                           ),
                                       ],
                                     ),
-                                    title: Text(
-                                      viewer.fullName.isNotEmpty ? viewer.fullName : viewer.username,
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                                    title: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            viewer.fullName.isNotEmpty ? viewer.fullName : viewer.username,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                                          ),
+                                        ),
+                                        if (viewer.isVerified) ...[
+                                          const SizedBox(width: 4),
+                                          const VerifiedBadge(size: 14),
+                                        ],
+                                      ],
                                     ),
                                     subtitle: viewer.username.isNotEmpty
                                         ? Text(

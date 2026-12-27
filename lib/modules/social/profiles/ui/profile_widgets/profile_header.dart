@@ -14,6 +14,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class ProfileHeader extends StatelessWidget {
@@ -59,11 +60,7 @@ class ProfileHeader extends StatelessWidget {
                     ),
                     if (user.isVerified) ...[
                       const SizedBox(width: 5),
-                      SvgPicture.asset(
-                        'assets/icons/verified-badge-svgrepo-com.svg',
-                        width: 22,
-                        height: 22,
-                      ),
+                      const VerifiedBadge(size: 22),
                     ] else ...[
                       const SizedBox(width: 5),
                       FutureBuilder<dynamic>(

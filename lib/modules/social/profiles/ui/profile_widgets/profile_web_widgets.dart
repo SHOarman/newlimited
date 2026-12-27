@@ -7,6 +7,7 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/shared/widgets/app_shell_view.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/domain/hightlight_repository.dart';
@@ -645,11 +646,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           if (user.isVerified)
-                            SvgPicture.asset(
-                              'assets/icons/verified-badge-svgrepo-com.svg',
-                              width: 32,
-                              height: 32,
-                            )
+                            const VerifiedBadge(size: 24)
                           else
                             FutureBuilder<dynamic>(
                               future: Future.wait([
@@ -1062,6 +1059,7 @@ class ProfileWebHighlights extends StatelessWidget {
                               username: user.username,
                               fullName: user.fullName,
                               avatarUrl: user.profilePicture,
+                              isVerified: user.isVerified,
                             ),
                             latestStory: Story(
                               id: storiesToPlay.first.id,

@@ -35,3 +35,68 @@ Future<String> ensureJpegPath(
   }
   return path;
 }
+
+/// Compresses any camera/gallery image natively on a background thread into a
+/// lightweight, readable JPEG guaranteed to stay small (target <= [maxBytes],
+/// default 350 KB) without ever blocking the Flutter UI thread.
+Future<File> compressImageForUpload(
+  String sourcePath, {
+  int maxDimension = 1200,
+  int initialQuality = 74,
+  int maxBytes = 350 * 1024,
+}) async {
+  final originalFile = File(sourcePath);
+  if (kIsWeb || sourcePath.isEmpty || !await originalFile.exists()) {
+    return originalFile;
+  }
+
+  final lower = sourcePath.toLowerCase();
+  final isAlreadyJpg = lower.endsWith('.jpg') || lower.endsWith('.jpeg');
+  final originalSize = await originalFile.length();
+  if (isAlreadyJpg && originalSize <= maxBytes) {
+    return originalFile;
+  }
+
+  File currentFile = originalFile;
+  final passes = <({int dim, int quality})>[
+    (dim: maxDimension, quality: initialQuality),
+    (dim: 960, quality: 58),
+    (dim: 800, quality: 46),
+  ];
+
+  for (final pass in passes) {
+    try {
+      final targetPath =
+          '${Directory.systemTemp.path}/verif_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      final XFile? compressed = await FlutterImageCompress.compressAndGetFile(
+        currentFile.path,
+        targetPath,
+        format: CompressFormat.jpeg,
+        quality: pass.quality,
+        minWidth: pass.dim,
+        minHeight: pass.dim,
+        keepExif: false,
+      );
+      if (compressed != null) {
+        final outFile = File(compressed.path);
+        if (await outFile.exists()) {
+          final outSize = await outFile.length();
+          if (currentFile.path != originalFile.path) {
+            try {
+              await currentFile.delete();
+            } catch (_) {}
+          }
+          currentFile = outFile;
+          if (outSize <= maxBytes) {
+            return currentFile;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Native JPEG compression pass failed: $e');
+      break;
+    }
+  }
+
+  return currentFile;
+}

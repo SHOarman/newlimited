@@ -29,6 +29,8 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   // Search & filter
   String _searchQuery = "";
   String _selectedStatusFilter = "All Status";
+  String _verificationFilter = 'pending'; // pending | approved | rejected | all
+  String? _processingVerificationId;
 
   // Data lists - REAL DATA ONLY
   bool _isLoading = false;
@@ -895,155 +897,1029 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   // =========================================================================
   // 2. PROFILE VERIFICATION SECTION (REAL DATA)
   // =========================================================================
+  String _normalizeVerificationStatus(dynamic raw) {
+    final s = (raw ?? 'pending').toString().trim().toLowerCase();
+    if (s == 'approved' || s == 'verified') return 'approved';
+    if (s == 'rejected') return 'rejected';
+    return 'pending';
+  }
+
+  String _formatDocTypeLabel(dynamic raw) {
+    final s = (raw ?? '').toString().trim().toLowerCase();
+    switch (s) {
+      case 'driver_license':
+        return 'Driver License';
+      case 'passport':
+        return 'Passport';
+      case 'photo_id':
+        return 'Photo ID';
+      case 'national_id':
+        return 'National ID';
+      default:
+        return s.isEmpty
+            ? ''
+            : s
+                .split('_')
+                .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
+                .join(' ');
+    }
+  }
+
   Widget _buildProfileVerificationSection() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final allItems = _verificationRequests
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final pendingCount = allItems
+        .where((r) => _normalizeVerificationStatus(r['status']) == 'pending')
+        .length;
+    final approvedCount = allItems
+        .where((r) => _normalizeVerificationStatus(r['status']) == 'approved')
+        .length;
+    final rejectedCount = allItems
+        .where((r) => _normalizeVerificationStatus(r['status']) == 'rejected')
+        .length;
+
+    final filteredItems = _verificationFilter == 'all'
+        ? allItems
+        : allItems
+            .where(
+              (r) =>
+                  _normalizeVerificationStatus(r['status']) ==
+                  _verificationFilter,
+            )
+            .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Top Filter Tabs Bar
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text("Pending Verification Requests", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                Text("${_verificationRequests.length} records", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _buildVerificationFilterChip(
+                      keyValue: 'pending',
+                      label: 'Pending',
+                      count: pendingCount,
+                      activeColor: const Color(0xFFD97706),
+                      activeBg: const Color(0xFFFFFBEB),
+                    ),
+                    _buildVerificationFilterChip(
+                      keyValue: 'approved',
+                      label: 'Approved',
+                      count: approvedCount,
+                      activeColor: const Color(0xFF16A34A),
+                      activeBg: const Color(0xFFF0FDF4),
+                    ),
+                    _buildVerificationFilterChip(
+                      keyValue: 'rejected',
+                      label: 'Rejected',
+                      count: rejectedCount,
+                      activeColor: const Color(0xFFDC2626),
+                      activeBg: const Color(0xFFFEF2F2),
+                    ),
+                    _buildVerificationFilterChip(
+                      keyValue: 'all',
+                      label: 'All',
+                      count: allItems.length,
+                      activeColor: primaryColor,
+                      activeBg: const Color(0xFFFFF0F6),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${filteredItems.length} ${filteredItems.length == 1 ? 'request' : 'requests'}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey[600],
+                  ),
+                ),
               ],
             ),
           ),
-          const Divider(height: 1, color: Color(0xFFE5E7EB)),
-          if (_verificationRequests.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(36.0),
-              child: Center(
-                child: Text(
-                  _errorMessage != null ? "Could not load verification requests." : "No pending verification requests.",
-                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+        ),
+        const SizedBox(height: 16),
+
+        // Empty State or Verification Cards
+        if (filteredItems.isEmpty)
+          Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      color: _verificationFilter == 'pending'
+                          ? const Color(0xFFF0FDF4)
+                          : const Color(0xFFF3F4F6),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _verificationFilter == 'pending'
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.verified_user_outlined,
+                      size: 30,
+                      color: _verificationFilter == 'pending'
+                          ? const Color(0xFF16A34A)
+                          : Colors.grey[500],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    _errorMessage != null
+                        ? 'Could not load verification requests'
+                        : _verificationFilter == 'pending'
+                            ? 'All caught up!'
+                            : 'No $_verificationFilter verification requests',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _errorMessage != null
+                        ? _errorMessage!
+                        : _verificationFilter == 'pending'
+                            ? 'There are no pending profile verification requests right now.'
+                            : 'Switch tabs above to browse other verification records.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                  ),
+                  if (_verificationFilter == 'pending' &&
+                      approvedCount > 0) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          setState(() => _verificationFilter = 'approved'),
+                      icon: const Icon(
+                        Icons.verified_rounded,
+                        size: 16,
+                        color: Color(0xFF16A34A),
+                      ),
+                      label: Text(
+                        'View $approvedCount Approved',
+                        style: const TextStyle(
+                          color: Color(0xFF16A34A),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(
+                          color: const Color(0xFF16A34A).withValues(alpha: 0.35),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filteredItems.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 14),
+            itemBuilder: (context, index) =>
+                _buildVerificationRequestCard(filteredItems[index], index),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildVerificationFilterChip({
+    required String keyValue,
+    required String label,
+    required int count,
+    required Color activeColor,
+    required Color activeBg,
+  }) {
+    final isSelected = _verificationFilter == keyValue;
+    return Material(
+      color: isSelected ? activeBg : const Color(0xFFF8F9FB),
+      borderRadius: BorderRadius.circular(999),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => setState(() => _verificationFilter = keyValue),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isSelected
+                  ? activeColor.withValues(alpha: 0.45)
+                  : const Color(0xFFE5E7EB),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: isSelected ? activeColor : const Color(0xFF4B5563),
                 ),
               ),
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _verificationRequests.length,
-              separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE5E7EB)),
-              itemBuilder: (context, index) {
-                final req = Map<String, dynamic>.from(_verificationRequests[index] as Map);
-                final id = (req['id'] ?? req['ID'] ?? req['_id'] ?? index.toString()).toString();
-                final profileId = _verificationUserId(req);
-                final profile = _verificationProfiles[profileId];
-                final applicant = req['User'] is Map
-                    ? Map<String, dynamic>.from(req['User'] as Map)
-                    : (req['user'] is Map ? Map<String, dynamic>.from(req['user'] as Map) : <String, dynamic>{});
-                final name = (applicant['full_name'] ?? req['full_name'] ?? req['fullName'] ?? req['name'] ?? profile?.fullName ?? '').toString().trim();
-                final username = (applicant['username'] ?? req['username'] ?? profile?.username ?? '').toString().trim();
-                final displayName = name.isNotEmpty ? name : (username.isNotEmpty ? '@$username' : 'User details unavailable');
-                final avatarUrl = (applicant['profile_picture'] ?? req['profile_picture'] ?? req['avatar_url'] ?? profile?.profilePicture ?? '').toString();
-                final frontUrl = _normalizeVerificationUrl(req['document_front']);
-                final backUrl = _normalizeVerificationUrl(req['document_back']);
-                final selfieUrl = _normalizeVerificationUrl(req['selfie_url']);
-
-                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  leading: CircleAvatar(
-                    backgroundColor: Colors.blue.withValues(alpha: 0.1),
-                    backgroundImage: avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
-                    child: avatarUrl.isEmpty
-                        ? const Icon(Icons.verified_user_outlined, color: Colors.blue, size: 20)
-                        : null,
-                  ),
-                  title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text(
-                    '${username.isNotEmpty ? '@$username  â€¢  ' : ''}Request ID: $id  â€¢  Status: ${req['status'] ?? 'pending'}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ElevatedButton.icon(
-                        icon: const Icon(Icons.check, size: 14),
-                        label: const Text("Approve", style: TextStyle(fontSize: 12)),
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                        onPressed: () async {
-                          final token = await _getToken();
-                          if (token == null) return;
-                          try {
-                            await getIt<ApiClient>().adminApproveProfileVerification(accessToken: token, id: id);
-                            Fluttertoast.showToast(msg: "Verification approved!");
-                            _loadSectionData();
-                          } catch (e) {
-                            Fluttertoast.showToast(msg: "Approve failed: $e");
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.close, size: 14, color: Colors.red),
-                        label: const Text("Reject", style: TextStyle(color: Colors.red, fontSize: 12)),
-                        onPressed: () async {
-                          final token = await _getToken();
-                          if (token == null) return;
-                          try {
-                            await getIt<ApiClient>().adminRejectProfileVerification(accessToken: token, id: id);
-                            Fluttertoast.showToast(msg: "Verification rejected");
-                            _loadSectionData();
-                          } catch (e) {
-                            Fluttertoast.showToast(msg: "Reject failed: $e");
-                          }
-                        },
-                      ),
-                    ],
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? activeColor
+                      : const Color(0xFFE5E7EB),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? Colors.white : const Color(0xFF374151),
                   ),
                 ),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Wrap(spacing: 10, runSpacing: 10, children: [
-                    _buildVerificationImage('Document front', frontUrl),
-                    _buildVerificationImage('Document back', backUrl),
-                    _buildVerificationImage('Selfie', selfieUrl),
-                  ])),
-                  ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                    title: const Text('Applicant profile details', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    children: [_buildVerificationProfileDetails(req, applicant, profile)],
-                  ),
-                ]);
-              },
-            ),
-        ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildVerificationImage(String label, String url) {
-    return InkWell(
-      onTap: url.isEmpty ? null : () => showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(padding: const EdgeInsets.all(12), child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold))),
-          Flexible(child: InteractiveViewer(child: Image.network(url, fit: BoxFit.contain,
-            errorBuilder: (_, error, ___) {
-              debugPrint('[Profile Verification] $label image failed: $url ($error)');
-              return const Padding(padding: EdgeInsets.all(24), child: Text('Could not load image'));
-            }))),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-        ])),
+  Widget _buildVerificationRequestCard(Map<String, dynamic> req, int index) {
+    final id = (req['id'] ?? req['ID'] ?? req['_id'] ?? index.toString())
+        .toString();
+    final shortId = id.length > 8 ? id.substring(0, 8) : id;
+    final status = _normalizeVerificationStatus(req['status']);
+    final isPending = status == 'pending';
+    final isApproved = status == 'approved';
+    final isRejected = status == 'rejected';
+    final isBusy = _processingVerificationId == id;
+
+    final profileId = _verificationUserId(req);
+    final profile = _verificationProfiles[profileId];
+    final applicant = req['User'] is Map
+        ? Map<String, dynamic>.from(req['User'] as Map)
+        : (req['user'] is Map
+            ? Map<String, dynamic>.from(req['user'] as Map)
+            : <String, dynamic>{});
+    final name = (applicant['full_name'] ??
+            req['full_name'] ??
+            req['fullName'] ??
+            req['name'] ??
+            profile?.fullName ??
+            '')
+        .toString()
+        .trim();
+    final username = (applicant['username'] ??
+            req['username'] ??
+            profile?.username ??
+            '')
+        .toString()
+        .trim();
+    final displayName = name.isNotEmpty
+        ? name
+        : (username.isNotEmpty ? '@$username' : 'Unknown Applicant');
+    final avatarUrl = (applicant['profile_picture'] ??
+            req['profile_picture'] ??
+            req['avatar_url'] ??
+            profile?.profilePicture ??
+            '')
+        .toString()
+        .trim();
+    final docTypeLabel = _formatDocTypeLabel(req['document_type']);
+    final rejectionReason = (req['rejection_reason'] ?? '').toString().trim();
+
+    final frontUrl = _normalizeVerificationUrl(req['document_front']);
+    final backUrl = _normalizeVerificationUrl(req['document_back']);
+    final selfieUrl = _normalizeVerificationUrl(req['selfie_url']);
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.025),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Card Header: Avatar + Identity + Status/Actions
+              Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isApproved
+                                ? const Color(0xFF16A34A)
+                                : isRejected
+                                    ? const Color(0xFFDC2626)
+                                    : primaryColor.withValues(alpha: 0.45),
+                            width: 2,
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: const Color(0xFFFFF0F6),
+                          backgroundImage: avatarUrl.isNotEmpty
+                              ? NetworkImage(avatarUrl)
+                              : null,
+                          child: avatarUrl.isEmpty
+                              ? Icon(
+                                  Icons.person_rounded,
+                                  color: primaryColor,
+                                  size: 22,
+                                )
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15.5,
+                                      color: Color(0xFF111827),
+                                    ),
+                                  ),
+                                ),
+                                if (isApproved) ...[
+                                  const SizedBox(width: 5),
+                                  const Icon(
+                                    Icons.verified_rounded,
+                                    color: Color(0xFF1D9BF0),
+                                    size: 17,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (username.isNotEmpty)
+                                  Text(
+                                    '@$username',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.grey[700],
+                                    ),
+                                  ),
+                                if (docTypeLabel.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF3F4F6),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      docTypeLabel,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF374151),
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  '#$shortId',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey[500],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Action buttons (ONLY when pending) OR Status Badge (when approved/rejected)
+                  if (isPending)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ElevatedButton.icon(
+                          icon: isBusy
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.check_rounded, size: 16),
+                          label: const Text(
+                            'Approve',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: isBusy
+                              ? null
+                              : () async {
+                                  final token = await _getToken();
+                                  if (token == null) return;
+                                  setState(
+                                    () => _processingVerificationId = id,
+                                  );
+                                  try {
+                                    await getIt<ApiClient>()
+                                        .adminApproveProfileVerification(
+                                          accessToken: token,
+                                          id: id,
+                                        );
+                                    Fluttertoast.showToast(
+                                      msg: 'Verification approved!',
+                                    );
+                                    await _loadSectionData();
+                                  } catch (e) {
+                                    Fluttertoast.showToast(
+                                      msg: 'Approve failed: $e',
+                                    );
+                                  } finally {
+                                    if (mounted) {
+                                      setState(
+                                        () => _processingVerificationId = null,
+                                      );
+                                    }
+                                  }
+                                },
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: Color(0xFFDC2626),
+                          ),
+                          label: const Text(
+                            'Reject',
+                            style: TextStyle(
+                              color: Color(0xFFDC2626),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: const Color(0xFFDC2626)
+                                  .withValues(alpha: 0.45),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: isBusy
+                              ? null
+                              : () async {
+                                  final reason =
+                                      await _promptVerificationRejectionReason(
+                                        context,
+                                      );
+                                  if (reason == null || reason.trim().isEmpty) {
+                                    return;
+                                  }
+                                  final token = await _getToken();
+                                  if (token == null) return;
+                                  setState(
+                                    () => _processingVerificationId = id,
+                                  );
+                                  try {
+                                    await getIt<ApiClient>()
+                                        .adminRejectProfileVerification(
+                                          accessToken: token,
+                                          id: id,
+                                          rejectionReason: reason.trim(),
+                                        );
+                                    Fluttertoast.showToast(
+                                      msg: 'Verification rejected',
+                                    );
+                                    await _loadSectionData();
+                                  } catch (e) {
+                                    Fluttertoast.showToast(
+                                      msg: 'Reject failed: $e',
+                                    );
+                                  } finally {
+                                    if (mounted) {
+                                      setState(
+                                        () => _processingVerificationId = null,
+                                      );
+                                    }
+                                  }
+                                },
+                        ),
+                      ],
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isApproved
+                            ? const Color(0xFFF0FDF4)
+                            : const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: isApproved
+                              ? const Color(0xFF16A34A).withValues(alpha: 0.3)
+                              : const Color(0xFFDC2626).withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isApproved
+                                ? Icons.verified_rounded
+                                : Icons.cancel_rounded,
+                            size: 16,
+                            color: isApproved
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFFDC2626),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isApproved ? 'Approved' : 'Rejected',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: isApproved
+                                  ? const Color(0xFF16A34A)
+                                  : const Color(0xFFDC2626),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+
+              if (isRejected && rejectionReason.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFFDC2626).withValues(alpha: 0.2),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: Color(0xFFDC2626),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Rejection reason: $rejectionReason',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Color(0xFF991B1B),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 16),
+
+              // Submitted Documents Gallery
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _buildVerificationImage('Document Front', frontUrl),
+                  _buildVerificationImage('Document Back', backUrl),
+                  _buildVerificationImage('Live Selfie', selfieUrl),
+                ],
+              ),
+
+              const SizedBox(height: 14),
+
+              // Applicant Profile Details (Material-safe ExpansionTile)
+              Material(
+                color: const Color(0xFFF8F9FC),
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: Theme(
+                  data: Theme.of(context).copyWith(
+                    dividerColor: Colors.transparent,
+                  ),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 0,
+                    ),
+                    leading: Icon(
+                      Icons.badge_outlined,
+                      size: 18,
+                      color: Colors.grey[700],
+                    ),
+                    title: const Text(
+                      'Applicant Profile Details',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF374151),
+                      ),
+                    ),
+                    children: [
+                      _buildVerificationProfileDetails(req, applicant, profile),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      child: Container(width: 130, height: 92, clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE5E7EB)), borderRadius: BorderRadius.circular(8)),
-        child: url.isEmpty
-            ? Center(child: Text('$label\nNot provided', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11)))
-            : Stack(fit: StackFit.expand, children: [
-                Image.network(url, fit: BoxFit.cover, errorBuilder: (_, error, ___) {
-                  debugPrint('[Profile Verification] $label image failed: $url ($error)');
-                  return const Icon(Icons.broken_image_outlined);
-                }),
-                Align(alignment: Alignment.bottomCenter, child: Container(color: Colors.black54, padding: const EdgeInsets.all(4),
-                    child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 10)))),
-              ]),
+    );
+  }
+
+  Future<String?> _promptVerificationRejectionReason(
+    BuildContext context,
+  ) async {
+    final controller = TextEditingController();
+    const presets = [
+      'Blurry document',
+      'Expired ID',
+      'Selfie does not match',
+      'Document details unreadable',
+    ];
+    final dialogWidth =
+        (MediaQuery.of(context).size.width - 80).clamp(260.0, 380.0);
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Reject Verification',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+        ),
+        content: SingleChildScrollView(
+          child: SizedBox(
+            width: dialogWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Provide a rejection reason so the user knows what to fix:',
+                  style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: presets.map((reason) {
+                    return ActionChip(
+                      label: Text(reason, style: const TextStyle(fontSize: 11.5)),
+                      backgroundColor: const Color(0xFFF3F4F6),
+                      onPressed: () {
+                        controller.text = reason;
+                        controller.selection = TextSelection.fromPosition(
+                          TextPosition(offset: reason.length),
+                        );
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. Blurry document',
+                    filled: true,
+                    fillColor: const Color(0xFFF6F7FB),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: Color(0xFFF50083),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isEmpty) {
+                Fluttertoast.showToast(msg: 'Please enter a rejection reason');
+                return;
+              }
+              Navigator.pop(dialogCtx, text);
+            },
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Widget _buildVerificationImage(String label, String url) {
+    return Material(
+      color: const Color(0xFFF3F4F6),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: url.isEmpty
+            ? null
+            : () => showDialog<void>(
+                context: context,
+                barrierColor: Colors.black.withValues(alpha: 0.85),
+                builder: (dialogCtx) => Dialog(
+                  backgroundColor: const Color(0xFF111827),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: 720,
+                      maxHeight: 620,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                label,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: Colors.white70,
+                                ),
+                                onPressed: () => Navigator.pop(dialogCtx),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Flexible(
+                          child: Container(
+                            color: Colors.black,
+                            width: double.infinity,
+                            child: InteractiveViewer(
+                              minScale: 1.0,
+                              maxScale: 4.0,
+                              child: Image.network(
+                                url,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, error, ___) {
+                                  debugPrint(
+                                    '[Profile Verification] $label image failed: $url ($error)',
+                                  );
+                                  return const Padding(
+                                    padding: EdgeInsets.all(32),
+                                    child: Text(
+                                      'Could not load image',
+                                      style: TextStyle(color: Colors.white70),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+        child: Container(
+          width: 172,
+          height: 114,
+          decoration: BoxDecoration(
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: url.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.image_not_supported_outlined,
+                        size: 22,
+                        color: Colors.grey[400],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$label\nNot provided',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                )
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.network(
+                      url,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, error, ___) {
+                        debugPrint(
+                          '[Profile Verification] $label image failed: $url ($error)',
+                        );
+                        return const Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.grey,
+                          ),
+                        );
+                      },
+                    ),
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.zoom_in_rounded,
+                          color: Colors.white,
+                          size: 14,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.bottomCenter,
+                            end: Alignment.topCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.78),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                        child: Text(
+                          label,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -1059,37 +1935,106 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
 
   Widget _buildVerificationProfileDetails(Map<String, dynamic> req, Map<String, dynamic> user, ProfileModel? profile) {
     final values = <String, dynamic>{
-      'User ID': user['id'] ?? req['user_id'], 'Email': user['email'] ?? profile?.email,
-      'Phone': user['phone'] ?? profile?.phone, 'Document type': req['document_type'],
-      'Request status': req['status'], 'Rejection reason': req['rejection_reason'],
-      'Date of birth': user['dob'], 'Gender': user['gender'],
-      'City': user['city'] ?? profile?.city, 'Country': user['country'] ?? profile?.country,
-      'Bio': user['bio'] ?? profile?.bio, 'About': user['about'] ?? profile?.about,
-      'Family members': user['family_members'], 'Cover photo': user['cover_photo'],
-      'Resume': user['resume'], 'Provider': user['provider'],
-      'Relationship status': user['relationship_status'], 'Profile locked': user['is_profile_locked'],
-      'Super admin': user['is_super_admin'], 'Active': user['is_active'], 'Verified': user['is_verified'],
-      'Email verified': user['email_verified'], 'Suspended reason': user['suspended_reason'],
-      'Suspended until': user['suspended_until'], 'Profile views': user['profile_views'],
-      'Followers': user['follower_count'], 'Following': user['following_count'],
-      'Review count': user['total_review_count'], 'Overall rating': user['overall_rating'],
-      'User created': user['created_at'], 'User updated': user['updated_at'],
-      'Request created': req['created_at'], 'Request updated': req['updated_at'],
+      'User ID': user['id'] ?? req['user_id'],
+      'Email': user['email'] ?? profile?.email,
+      'Phone': user['phone'] ?? profile?.phone,
+      'Document type': _formatDocTypeLabel(req['document_type']),
+      'Status': req['status'],
+      'Rejection reason': req['rejection_reason'],
+      'City': user['city'] ?? profile?.city,
+      'Country': user['country'] ?? profile?.country,
+      'Bio': user['bio'] ?? profile?.bio,
+      'Profile views': user['profile_views'] ?? profile?.profileViews,
+      'Followers': user['follower_count'] ?? profile?.followerCount,
+      'Following': user['following_count'] ?? profile?.followingCount,
+      'Submitted': req['created_at'],
     };
+    final entries = values.entries
+        .where(
+          (e) =>
+              e.value != null &&
+              e.value.toString().trim().isNotEmpty &&
+              e.value.toString().trim().toLowerCase() != 'null' &&
+              !e.value.toString().startsWith('0001-01-01'),
+        )
+        .toList();
     final work = user['work_experience'];
     final education = user['education_details'];
-    return Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      ...values.entries.where((e) => e.value != null && e.value.toString().trim().isNotEmpty).map((e) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2), child: Text('${e.key}: ${e.value}', style: const TextStyle(fontSize: 12)))),
-      if (work is List && work.isNotEmpty) ...[
-        const SizedBox(height: 6), const Text('Work experience', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        ...work.whereType<Map>().map((e) => Text('${e['role'] ?? ''} â€¢ ${e['company'] ?? ''} (${e['start_date'] ?? ''} â€“ ${e['end_date'] ?? ''})', style: const TextStyle(fontSize: 12))),
-      ],
-      if (education is List && education.isNotEmpty) ...[
-        const SizedBox(height: 6), const Text('Education', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        ...education.whereType<Map>().map((e) => Text('${e['school'] ?? ''}${(e['college'] ?? '').toString().isNotEmpty ? ' â€¢ ${e['college']}' : ''} (${e['start_date'] ?? ''} â€“ ${e['end_date'] ?? ''})', style: const TextStyle(fontSize: 12))),
-      ],
-    ]));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: entries.map((e) {
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                ),
+                child: RichText(
+                  text: TextSpan(
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF111827),
+                    ),
+                    children: [
+                      TextSpan(
+                        text: '${e.key}: ',
+                        style: TextStyle(
+                          color: Colors.grey[600],
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '${e.value}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (work is List && work.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Work experience',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            ...work.whereType<Map>().map(
+              (e) => Text(
+                '${e['role'] ?? ''} • ${e['company'] ?? ''} (${e['start_date'] ?? ''} – ${e['end_date'] ?? ''})',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+          if (education is List && education.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Education',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            ...education.whereType<Map>().map(
+              (e) => Text(
+                '${e['school'] ?? ''}${(e['college'] ?? '').toString().isNotEmpty ? ' • ${e['college']}' : ''} (${e['start_date'] ?? ''} – ${e['end_date'] ?? ''})',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   // =========================================================================
@@ -1521,6 +2466,15 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   // 7. OVERVIEW SECTION (REAL METRICS)
   // =========================================================================
   Widget _buildOverviewSection() {
+    final pendingVerifications = _verificationRequests
+        .whereType<Map>()
+        .where((r) => _normalizeVerificationStatus(r['status']) == 'pending')
+        .length;
+    final approvedVerifications = _verificationRequests
+        .whereType<Map>()
+        .where((r) => _normalizeVerificationStatus(r['status']) == 'approved')
+        .length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1549,8 +2503,10 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
             _buildStatCard(
               icon: Icons.verified_user_outlined,
               title: "Pending Verifications",
-              value: "${_verificationRequests.length}",
-              trend: "Verification queue",
+              value: "$pendingVerifications",
+              trend: approvedVerifications > 0
+                  ? "$approvedVerifications approved • ${_verificationRequests.length} total"
+                  : "Verification queue",
               color: Colors.blue,
             ),
             _buildStatCard(
