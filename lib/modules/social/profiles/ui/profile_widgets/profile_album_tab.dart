@@ -1,5 +1,7 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
@@ -27,6 +29,7 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
   bool _isLoading = true;
   String? _errorMessage;
   List<AlbumModel> _albums = [];
+  final Map<String, String> _coverUrlCache = {};
 
   @override
   void initState() {
@@ -52,7 +55,15 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
 
       final response = await getIt<ApiClient>().getUserAlbums(token, widget.userId);
       final List<dynamic> data = response['data'] ?? [];
-      final albums = data.map((json) => AlbumModel.fromJson(json as Map<String, dynamic>)).toList();
+      final albums = data
+          .map((json) => AlbumModel.fromJson(json as Map<String, dynamic>))
+          .toList();
+
+      for (final a in albums) {
+        if (a.coverUrl != null && a.coverUrl!.isNotEmpty) {
+          _coverUrlCache[a.id] = a.coverUrl!;
+        }
+      }
 
       if (mounted) {
         setState(() {
@@ -74,7 +85,7 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
     showDialog<AlbumModel>(
       context: context,
       barrierDismissible: true,
-      builder: (_) => const _CreateAlbumDialog(),
+      builder: (_) => const _AlbumFormDialog(),
     ).then((createdAlbum) {
       if (createdAlbum != null && mounted) {
         setState(() {
@@ -98,12 +109,20 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
     });
   }
 
-  void _openAlbumDetails(AlbumModel album) {
-    Navigator.of(context).push(
+  Future<void> _openAlbumDetails(AlbumModel album) async {
+    final result = await Navigator.of(context).push<dynamic>(
       MaterialPageRoute(
         builder: (_) => _AlbumDetailsPage(album: album),
       ),
     );
+    if (result is AlbumModel && mounted) {
+      if (result.coverUrl != null && result.coverUrl!.isNotEmpty) {
+        _coverUrlCache[result.id] = result.coverUrl!;
+      }
+      _fetchAlbums();
+    } else if (result == true && mounted) {
+      _fetchAlbums();
+    }
   }
 
   @override
@@ -239,6 +258,10 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
   }
 
   Widget _buildAlbumCard(AlbumModel album) {
+    final effectiveCoverUrl =
+        (album.coverUrl != null && album.coverUrl!.isNotEmpty)
+            ? album.coverUrl!
+            : (_coverUrlCache[album.id] ?? '');
     return InkWell(
       onTap: () => _openAlbumDetails(album),
       borderRadius: BorderRadius.circular(12),
@@ -263,10 +286,11 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (album.coverUrl != null && album.coverUrl!.isNotEmpty)
+                  if (effectiveCoverUrl.isNotEmpty)
                     CachedNetworkImage(
-                      imageUrl: album.coverUrl!,
+                      imageUrl: effectiveCoverUrl,
                       fit: BoxFit.cover,
+                      memCacheWidth: 400,
                       placeholder: (_, __) => Container(color: Colors.grey[200]),
                       errorWidget: (_, __, ___) => _buildPlaceholder(),
                     )
@@ -344,9 +368,15 @@ class _AlbumDetailsPage extends StatefulWidget {
 }
 
 class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
+  static const Color _primaryColor = Color(0xfff50083);
+
   bool _isLoading = true;
+  bool _isUploading = false;
   bool _isOwnAlbum = false;
+  bool _didMutate = false;
   AlbumModel? _fullAlbum;
+  String? _errorMessage;
+  int? _errorStatusCode;
 
   @override
   void initState() {
@@ -354,46 +384,360 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
     _loadAlbumDetails();
   }
 
+  void _showSnack(String message, {bool isError = false, bool isSuccess = false}) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isError
+            ? const Color(0xFFDC2626)
+            : isSuccess
+                ? const Color(0xFF059669)
+                : const Color(0xFF1F2937),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        content: Text(
+          message,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+        ),
+      ),
+    );
+  }
+
   Future<void> _loadAlbumDetails() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+        _errorStatusCode = null;
+      });
+    }
+
     try {
       final authDs = getIt<AuthLocalDataSource>();
       final token = await authDs.getToken();
       final currentUserId = await authDs.getUserId();
-      if (token != null) {
-        final res = await getIt<ApiClient>().getAlbumDetails(token, widget.album.id);
-        final rawData = res['data'];
-        final Map<String, dynamic> albumJson = Map<String, dynamic>.from(
-          (rawData is Map && rawData['album'] is Map)
-              ? rawData['album'] as Map
-              : (rawData is Map ? rawData : {}),
-        );
-        if (albumJson['album_media'] == null &&
-            rawData is Map &&
-            rawData['album_media'] is List) {
-          albumJson['album_media'] = rawData['album_media'];
-        }
-        if (albumJson['media'] == null && rawData is Map && rawData['media'] is List) {
-          albumJson['media'] = rawData['media'];
-        }
-        final parsed = AlbumModel.fromJson(albumJson);
-        final ownerId = parsed.userId.isNotEmpty ? parsed.userId : widget.album.userId;
+      if (token == null || token.isEmpty) {
         if (mounted) {
           setState(() {
-            _fullAlbum = parsed;
-            _isOwnAlbum = currentUserId != null &&
-                ownerId.isNotEmpty &&
-                ownerId == currentUserId;
             _isLoading = false;
+            _errorMessage = 'Authentication required';
           });
         }
+        return;
+      }
+
+      final res = await getIt<ApiClient>().getAlbumDetails(token, widget.album.id);
+      final rawData = res['data'];
+      final Map<String, dynamic> albumJson = Map<String, dynamic>.from(
+        (rawData is Map && rawData['album'] is Map)
+            ? rawData['album'] as Map
+            : (rawData is Map ? rawData : {}),
+      );
+      if (albumJson['album_media'] == null &&
+          rawData is Map &&
+          rawData['album_media'] is List) {
+        albumJson['album_media'] = rawData['album_media'];
+      }
+      if (albumJson['media'] == null && rawData is Map && rawData['media'] is List) {
+        albumJson['media'] = rawData['media'];
+      }
+      if (albumJson['visibility'] == null && widget.album.visibility.isNotEmpty) {
+        albumJson['visibility'] = widget.album.visibility;
+      }
+      final parsed = AlbumModel.fromJson(albumJson);
+      final ownerId = parsed.userId.isNotEmpty ? parsed.userId : widget.album.userId;
+      if (mounted) {
+        setState(() {
+          _fullAlbum = parsed;
+          _isOwnAlbum = currentUserId != null &&
+              ownerId.isNotEmpty &&
+              ownerId == currentUserId;
+          _isLoading = false;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorStatusCode = e.statusCode;
+          _errorMessage = e.statusCode == 404
+              ? 'Album not found'
+              : e.statusCode == 403
+                  ? 'Private album'
+                  : (e.message.isNotEmpty
+                      ? e.message
+                      : 'Failed to load album details');
+        });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isLoading = false;
+          _errorMessage = 'Failed to load album details';
         });
       }
     }
+  }
+
+  Future<void> _uploadFilesToAlbum(List<XFile> files) async {
+    if (files.isEmpty || _isUploading) return;
+    final token = await getIt<AuthLocalDataSource>().getToken();
+    if (token == null || token.isEmpty || !mounted) return;
+
+    setState(() => _isUploading = true);
+    try {
+      await getIt<ApiClient>().uploadMediaToAlbum(
+        accessToken: token,
+        albumId: widget.album.id,
+        files: files,
+      );
+      _didMutate = true;
+      await _loadAlbumDetails();
+      _showSnack(
+        files.length == 1
+            ? 'Media uploaded to album!'
+            : '${files.length} items uploaded to album!',
+        isSuccess: true,
+      );
+    } on ApiException catch (e) {
+      _showSnack(
+        e.message.isNotEmpty ? e.message : 'Failed to upload media',
+        isError: true,
+      );
+    } catch (e) {
+      _showSnack('Failed to upload media. Please try again.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isUploading = false);
+      }
+    }
+  }
+
+  Future<void> _pickAndUploadPhotos() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickMultiImage(imageQuality: 85);
+      if (picked.isNotEmpty) {
+        await _uploadFilesToAlbum(picked);
+      }
+    } catch (e) {
+      _showSnack('Could not pick photos: $e', isError: true);
+    }
+  }
+
+  Future<void> _pickAndUploadVideo() async {
+    try {
+      final picker = ImagePicker();
+      final video = await picker.pickVideo(source: ImageSource.gallery);
+      if (video != null) {
+        await _uploadFilesToAlbum([video]);
+      }
+    } catch (e) {
+      _showSnack('Could not pick video: $e', isError: true);
+    }
+  }
+
+  Future<void> _openEditAlbumDialog() async {
+    final current = _fullAlbum ?? widget.album;
+    final updated = await showDialog<AlbumModel>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _AlbumFormDialog(initialAlbum: current),
+    );
+    if (updated != null && mounted) {
+      _didMutate = true;
+      setState(() {
+        _fullAlbum = AlbumModel(
+          id: current.id,
+          userId: updated.userId.isNotEmpty ? updated.userId : current.userId,
+          user: updated.user ?? current.user,
+          title: updated.title,
+          description: updated.description,
+          coverMediaId: updated.coverMediaId ?? current.coverMediaId,
+          coverUrl: (updated.coverUrl != null && updated.coverUrl!.isNotEmpty)
+              ? updated.coverUrl
+              : current.coverUrl,
+          visibility: updated.visibility,
+          totalMediaCount: current.totalMediaCount,
+          totalLikeCount: current.totalLikeCount,
+          totalCommentCount: current.totalCommentCount,
+          totalViewCount: current.totalViewCount,
+          createdAt: current.createdAt,
+          media: current.media,
+          username: updated.username ?? current.username,
+        );
+      });
+      _showSnack('Album updated successfully!', isSuccess: true);
+      _loadAlbumDetails();
+    }
+  }
+
+  void _openAddOptionsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
+          ),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+            ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                12,
+                20,
+                MediaQuery.of(sheetCtx).padding.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey[300],
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Add to Album',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Upload directly from your gallery or pick from existing posts',
+                    style: TextStyle(fontSize: 12.5, color: Colors.grey[600]),
+                  ),
+                  const SizedBox(height: 16),
+                  _buildAddOptionTile(
+                    icon: Icons.photo_library_outlined,
+                    iconColor: _primaryColor,
+                    iconBg: const Color(0xFFFFF0F6),
+                    title: 'Upload Photos from Gallery',
+                    subtitle: 'Select one or multiple photos from your device',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _pickAndUploadPhotos();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAddOptionTile(
+                    icon: Icons.video_library_outlined,
+                    iconColor: const Color(0xFF7C3AED),
+                    iconBg: const Color(0xFFF5F3FF),
+                    title: 'Upload Video from Gallery',
+                    subtitle: 'Upload a video clip directly into this album',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _pickAndUploadVideo();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAddOptionTile(
+                    icon: Icons.collections_outlined,
+                    iconColor: const Color(0xFF2563EB),
+                    iconBg: const Color(0xFFEFF6FF),
+                    title: 'Choose from My Posts Media',
+                    subtitle: 'Reuse photos or videos from your existing posts',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _openAddMediaSheet();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAddOptionTile(
+                    icon: Icons.post_add_outlined,
+                    iconColor: const Color(0xFF059669),
+                    iconBg: const Color(0xFFECFDF5),
+                    title: 'Add Existing Post',
+                    subtitle: 'Attach an entire post to this album',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _openAddPostSheet();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAddOptionTile({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFF0F1F5)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: iconColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Colors.grey[400]),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openAddMediaSheet() async {
@@ -413,7 +757,10 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
         accessToken: token,
         userId: userId,
         albumId: widget.album.id,
-        onAdded: _loadAlbumDetails,
+        onAdded: () {
+          _didMutate = true;
+          _loadAlbumDetails();
+        },
       ),
     );
   }
@@ -435,7 +782,315 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
         accessToken: token,
         userId: userId,
         albumId: widget.album.id,
-        onAdded: _loadAlbumDetails,
+        onAdded: () {
+          _didMutate = true;
+          _loadAlbumDetails();
+        },
+      ),
+    );
+  }
+
+  Future<void> _setAsAlbumCover(AlbumMediaModel media) async {
+    final targetMediaId =
+        media.mediaId.isNotEmpty ? media.mediaId : media.id;
+    if (targetMediaId.isEmpty || _isUploading) return;
+
+    final token = await getIt<AuthLocalDataSource>().getToken();
+    if (token == null || token.isEmpty || !mounted) return;
+
+    setState(() => _isUploading = true);
+    try {
+      await getIt<ApiClient>().setAlbumCoverMedia(
+        accessToken: token,
+        albumId: widget.album.id,
+        coverMediaId: targetMediaId,
+      );
+      _didMutate = true;
+      await _loadAlbumDetails();
+      _showSnack('Album cover updated!', isSuccess: true);
+    } on ApiException catch (e) {
+      _showSnack(
+        e.message.isNotEmpty ? e.message : 'Failed to update album cover',
+        isError: true,
+      );
+    } catch (_) {
+      _showSnack('Failed to update album cover. Please try again.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isUploading = false);
+      }
+    }
+  }
+
+  void _openMediaPreview(AlbumMediaModel media) {
+    final url = media.mediaUrl.isNotEmpty ? media.mediaUrl : media.thumbnailUrl;
+    if (url.isEmpty) return;
+
+    final currentAlbum = _fullAlbum ?? widget.album;
+    final targetMediaId = media.mediaId.isNotEmpty ? media.mediaId : media.id;
+    final isCurrentCover = (currentAlbum.coverMediaId != null &&
+            currentAlbum.coverMediaId!.isNotEmpty &&
+            currentAlbum.coverMediaId == targetMediaId) ||
+        (currentAlbum.coverUrl != null &&
+            currentAlbum.coverUrl!.isNotEmpty &&
+            currentAlbum.coverUrl == media.mediaUrl);
+    final canSetCover =
+        _isOwnAlbum && !media.isVideo && targetMediaId.isNotEmpty;
+
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.92),
+      builder: (ctx) {
+        return Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4.0,
+                child: CachedNetworkImage(
+                  imageUrl: media.isVideo && media.thumbnailUrl.isNotEmpty
+                      ? media.thumbnailUrl
+                      : url,
+                  fit: BoxFit.contain,
+                  placeholder: (_, __) => const CircularProgressIndicator(
+                    color: _primaryColor,
+                  ),
+                  errorWidget: (_, __, ___) => const Icon(
+                    Icons.broken_image_outlined,
+                    color: Colors.white54,
+                    size: 56,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: MediaQuery.of(ctx).padding.top + 12,
+              right: 16,
+              child: Material(
+                color: Colors.black54,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ),
+            ),
+            if (canSetCover)
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: MediaQuery.of(ctx).padding.bottom + 24,
+                child: Center(
+                  child: isCurrentCover
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF059669),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'Current Album Cover',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            _setAsAlbumCover(media);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _primaryColor,
+                            foregroundColor: Colors.white,
+                            elevation: 4,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                          icon: const Icon(Icons.photo_outlined, size: 18),
+                          label: const Text(
+                            'Set as Album Cover',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _formatVisibility(String raw) {
+    switch (raw.toLowerCase()) {
+      case 'friends':
+        return 'Friends Only';
+      case 'private':
+        return 'Private';
+      case 'public':
+      default:
+        return 'Public';
+    }
+  }
+
+  IconData _visibilityIcon(String raw) {
+    switch (raw.toLowerCase()) {
+      case 'friends':
+        return Icons.group_outlined;
+      case 'private':
+        return Icons.lock_outline_rounded;
+      case 'public':
+      default:
+        return Icons.public_rounded;
+    }
+  }
+
+  Widget _buildErrorState() {
+    final isPrivate = _errorStatusCode == 403;
+    final isNotFound = _errorStatusCode == 404;
+
+    final IconData icon = isPrivate
+        ? Icons.lock_outline_rounded
+        : isNotFound
+            ? Icons.photo_album_outlined
+            : Icons.error_outline_rounded;
+    final String title = isPrivate
+        ? 'Private album'
+        : isNotFound
+            ? 'Album not found'
+            : (_errorMessage ?? 'Something went wrong');
+    final String subtitle = isPrivate
+        ? "You don't have permission to view this private album."
+        : isNotFound
+            ? 'This album may have been removed or is no longer available.'
+            : 'Please check your connection and try again.';
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFF0F1F5)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: (isPrivate ? _primaryColor : Colors.grey[700]!)
+                      .withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  size: 30,
+                  color: isPrivate ? _primaryColor : Colors.grey[700],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: Colors.grey[600],
+                ),
+              ),
+              const SizedBox(height: 20),
+              if (isPrivate || isNotFound)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.of(context).pop(_didMutate),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _primaryColor,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Go Back',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: _loadAlbumDetails,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text(
+                    'Retry',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -445,77 +1100,409 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
     final album = _fullAlbum ?? widget.album;
     final mediaList = album.media;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              album.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-            ),
-            if (album.username != null && album.username!.isNotEmpty)
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.of(context).pop(_didMutate ? (_fullAlbum ?? true) : false);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFFAFAFC),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0.5,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded, color: _primaryColor),
+            onPressed: () => Navigator.of(context)
+                .pop(_didMutate ? (_fullAlbum ?? true) : false),
+          ),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                '@${album.username}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey[600],
-                  fontWeight: FontWeight.w500,
+                album.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                  color: Color(0xFF111827),
+                ),
+              ),
+              if (album.username != null && album.username!.isNotEmpty)
+                Text(
+                  '@${album.username}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey[600],
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            if (_isOwnAlbum && _errorMessage == null) ...[
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, color: _primaryColor),
+                tooltip: 'Edit Album',
+                onPressed: _isUploading ? null : _openEditAlbumDialog,
+              ),
+              IconButton(
+                icon: const Icon(
+                  Icons.add_photo_alternate_outlined,
+                  color: _primaryColor,
+                ),
+                tooltip: 'Add Media',
+                onPressed: _isUploading ? null : _openAddOptionsSheet,
+              ),
+            ],
+          ],
+        ),
+        body: Stack(
+          children: [
+            _isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: _primaryColor),
+                  )
+                : _errorMessage != null
+                    ? _buildErrorState()
+                    : RefreshIndicator(
+                        color: _primaryColor,
+                        onRefresh: _loadAlbumDetails,
+                        child: Column(
+                          children: [
+                            // Album metadata header
+                            Container(
+                              width: double.infinity,
+                              color: Colors.white,
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  if (album.coverUrl != null &&
+                                      album.coverUrl!.isNotEmpty) ...[
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: CachedNetworkImage(
+                                        imageUrl: album.coverUrl!,
+                                        width: 54,
+                                        height: 54,
+                                        fit: BoxFit.cover,
+                                        memCacheWidth: 160,
+                                        placeholder: (_, __) => Container(
+                                          width: 54,
+                                          height: 54,
+                                          color: Colors.grey[200],
+                                        ),
+                                        errorWidget: (_, __, ___) => Container(
+                                          width: 54,
+                                          height: 54,
+                                          color: Colors.grey[200],
+                                          child: Icon(
+                                            Icons.photo_album_outlined,
+                                            color: Colors.grey[400],
+                                            size: 22,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                  ],
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (album.description.isNotEmpty) ...[
+                                          Text(
+                                            album.description,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              height: 1.4,
+                                              color: Colors.grey[700],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                        ],
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 4,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFFFF0F6),
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    _visibilityIcon(
+                                                        album.visibility),
+                                                    size: 13,
+                                                    color: _primaryColor,
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Text(
+                                                    _formatVisibility(
+                                                        album.visibility),
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: _primaryColor,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              '${mediaList.length} ${mediaList.length == 1 ? 'item' : 'items'}',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.grey[600],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(height: 1, color: Colors.grey[200]),
+                            Expanded(
+                              child: mediaList.isEmpty
+                                  ? ListView(
+                                      physics: const AlwaysScrollableScrollPhysics(),
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 28,
+                                            vertical: 64,
+                                          ),
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Container(
+                                                width: 72,
+                                                height: 72,
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFFFF0F6),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: const Icon(
+                                                  Icons.photo_library_outlined,
+                                                  size: 34,
+                                                  color: _primaryColor,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 16),
+                                              const Text(
+                                                'This album has no photos yet',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF1F2937),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                _isOwnAlbum
+                                                    ? 'Upload photos or videos directly from your gallery, or add existing posts.'
+                                                    : 'No media has been added to this album yet.',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  color: Colors.grey[600],
+                                                ),
+                                              ),
+                                              if (_isOwnAlbum) ...[
+                                                const SizedBox(height: 20),
+                                                ElevatedButton.icon(
+                                                  onPressed: _pickAndUploadPhotos,
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: _primaryColor,
+                                                    foregroundColor: Colors.white,
+                                                    elevation: 0,
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                      horizontal: 20,
+                                                      vertical: 12,
+                                                    ),
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(14),
+                                                    ),
+                                                  ),
+                                                  icon: const Icon(
+                                                    Icons.cloud_upload_outlined,
+                                                    size: 19,
+                                                  ),
+                                                  label: const Text(
+                                                    'Upload from Gallery',
+                                                    style: TextStyle(
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                TextButton(
+                                                  onPressed: _openAddOptionsSheet,
+                                                  style: TextButton.styleFrom(
+                                                    foregroundColor: _primaryColor,
+                                                  ),
+                                                  child: const Text(
+                                                    'More add options',
+                                                    style: TextStyle(
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : GridView.builder(
+                                      physics: const AlwaysScrollableScrollPhysics(),
+                                      padding: const EdgeInsets.all(8),
+                                      gridDelegate:
+                                          const SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: 3,
+                                        crossAxisSpacing: 6,
+                                        mainAxisSpacing: 6,
+                                      ),
+                                      itemCount: mediaList.length,
+                                      itemBuilder: (context, idx) {
+                                        final media = mediaList[idx];
+                                        final thumbUrl = media.isVideo
+                                            ? (media.thumbnailUrl.isNotEmpty
+                                                ? media.thumbnailUrl
+                                                : '')
+                                            : (media.mediaUrl.isNotEmpty
+                                                ? media.mediaUrl
+                                                : media.thumbnailUrl);
+
+                                        return GestureDetector(
+                                          onTap: () => _openMediaPreview(media),
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(8),
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                if (thumbUrl.isNotEmpty)
+                                                  CachedNetworkImage(
+                                                    imageUrl: thumbUrl,
+                                                    fit: BoxFit.cover,
+                                                    memCacheWidth: 400,
+                                                    placeholder: (_, __) =>
+                                                        Container(
+                                                      color: Colors.grey[200],
+                                                    ),
+                                                    errorWidget: (_, __, ___) =>
+                                                        Container(
+                                                      color: Colors.grey[200],
+                                                      child: const Icon(
+                                                        Icons.broken_image_outlined,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  )
+                                                else
+                                                  Container(
+                                                    color: media.isVideo
+                                                        ? Colors.black87
+                                                        : Colors.grey[200],
+                                                    child: Icon(
+                                                      media.isVideo
+                                                          ? Icons
+                                                              .play_circle_outline
+                                                          : Icons
+                                                              .image_not_supported_outlined,
+                                                      color: media.isVideo
+                                                          ? Colors.white70
+                                                          : Colors.grey,
+                                                      size: 30,
+                                                    ),
+                                                  ),
+                                                if (media.isVideo)
+                                                  Positioned(
+                                                    top: 6,
+                                                    right: 6,
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.all(3),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.black
+                                                            .withValues(alpha: 0.6),
+                                                        borderRadius:
+                                                            BorderRadius.circular(6),
+                                                      ),
+                                                      child: const Icon(
+                                                        Icons.play_arrow_rounded,
+                                                        color: Colors.white,
+                                                        size: 16,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+            if (_isUploading)
+              Container(
+                color: Colors.black.withValues(alpha: 0.35),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 20,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(color: _primaryColor),
+                        SizedBox(height: 14),
+                        Text(
+                          'Uploading media...',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                            color: Color(0xFF111827),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
           ],
         ),
-        actions: [
-          if (_isOwnAlbum) ...[
-            IconButton(
-              icon: const Icon(Icons.post_add_outlined, color: Color(0xfff50083)),
-              tooltip: 'Add Post',
-              onPressed: _openAddPostSheet,
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_photo_alternate_outlined, color: Color(0xfff50083)),
-              tooltip: 'Add Media',
-              onPressed: _openAddMediaSheet,
-            ),
-          ],
-        ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xfff50083)))
-          : mediaList.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.photo_library_outlined, size: 60, color: Colors.grey[400]),
-                      const SizedBox(height: 12),
-                      const Text("This album has no photos yet", style: TextStyle(color: Colors.grey, fontSize: 16)),
-                    ],
-                  ),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.all(8),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 6,
-                    mainAxisSpacing: 6,
-                  ),
-                  itemCount: mediaList.length,
-                  itemBuilder: (context, idx) {
-                    final media = mediaList[idx];
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: CachedNetworkImage(
-                        imageUrl: media.mediaUrl,
-                        fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(color: Colors.grey[200]),
-                        errorWidget: (_, __, ___) => Container(color: Colors.grey[200], child: const Icon(Icons.broken_image)),
-                      ),
-                    );
-                  },
-                ),
     );
   }
 }
@@ -853,26 +1840,64 @@ class _AddAlbumPostSheetState extends State<_AddAlbumPostSheet> {
   }
 }
 
-class _CreateAlbumDialog extends StatefulWidget {
-  const _CreateAlbumDialog();
+class _AlbumFormDialog extends StatefulWidget {
+  final AlbumModel? initialAlbum;
+
+  const _AlbumFormDialog({this.initialAlbum});
 
   @override
-  State<_CreateAlbumDialog> createState() => _CreateAlbumDialogState();
+  State<_AlbumFormDialog> createState() => _AlbumFormDialogState();
 }
 
-class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
+class _AlbumFormDialogState extends State<_AlbumFormDialog> {
   static const Color _primaryColor = Color(0xfff50083);
 
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
-  final _descController = TextEditingController();
-  String _visibility = 'public';
+  late final TextEditingController _titleController;
+  late final TextEditingController _descController;
+  late String _visibility;
   bool _isSubmitting = false;
   String? _errorText;
+  XFile? _pickedCoverFile;
+  Uint8List? _pickedCoverBytes;
+
+  bool get _isEditMode => widget.initialAlbum != null;
+
+  Future<void> _pickCoverPhoto() async {
+    if (_isSubmitting) return;
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        if (mounted) {
+          setState(() {
+            _pickedCoverFile = picked;
+            _pickedCoverBytes = bytes;
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorText = 'Could not select cover photo');
+      }
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialAlbum;
+    _titleController = TextEditingController(text: initial?.title ?? '');
+    _descController = TextEditingController(text: initial?.description ?? '');
+    final initialVis = (initial?.visibility ?? 'public').toLowerCase();
+    _visibility =
+        (initialVis == 'public' || initialVis == 'friends' || initialVis == 'private')
+            ? initialVis
+            : 'public';
     _titleController.addListener(_onTitleChanged);
   }
 
@@ -916,27 +1941,41 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
         throw Exception('Authentication required');
       }
 
-      final response = await getIt<ApiClient>().createAlbum(
-        accessToken: token,
-        title: title,
-        description: _descController.text.trim(),
-        visibility: _visibility,
-      );
+      final Map<String, dynamic> response;
+      if (_isEditMode) {
+        response = await getIt<ApiClient>().updateAlbum(
+          accessToken: token,
+          albumId: widget.initialAlbum!.id,
+          title: title,
+          description: _descController.text.trim(),
+          visibility: _visibility,
+          coverFile: _pickedCoverFile,
+        );
+      } else {
+        response = await getIt<ApiClient>().createAlbum(
+          accessToken: token,
+          title: title,
+          description: _descController.text.trim(),
+          visibility: _visibility,
+          coverFile: _pickedCoverFile,
+        );
+      }
 
       final rawData = response['data'];
-      final AlbumModel createdAlbum = rawData is Map
+      final AlbumModel resultAlbum = rawData is Map
           ? AlbumModel.fromJson(Map<String, dynamic>.from(rawData))
           : AlbumModel(
-              id: '',
-              userId: '',
+              id: widget.initialAlbum?.id ?? '',
+              userId: widget.initialAlbum?.userId ?? '',
               title: title,
               description: _descController.text.trim(),
               visibility: _visibility,
-              media: const [],
+              media: widget.initialAlbum?.media ?? const [],
+              username: widget.initialAlbum?.username,
             );
 
       if (mounted) {
-        Navigator.of(context).pop(createdAlbum);
+        Navigator.of(context).pop(resultAlbum);
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -944,14 +1983,18 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
           _isSubmitting = false;
           _errorText = e.message.isNotEmpty
               ? e.message
-              : 'Failed to create album. Please try again.';
+              : (_isEditMode
+                  ? 'Failed to update album. Please try again.'
+                  : 'Failed to create album. Please try again.');
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _isSubmitting = false;
-          _errorText = 'Failed to create album. Please try again.';
+          _errorText = _isEditMode
+              ? 'Failed to update album. Please try again.'
+              : 'Failed to create album. Please try again.';
         });
       }
     }
@@ -985,29 +2028,33 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
                         color: const Color(0xFFFFF0F6),
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: const Icon(
-                        Icons.photo_album_outlined,
+                      child: Icon(
+                        _isEditMode
+                            ? Icons.edit_outlined
+                            : Icons.photo_album_outlined,
                         color: _primaryColor,
                         size: 22,
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Create New Album',
-                            style: TextStyle(
+                            _isEditMode ? 'Edit Album' : 'Create New Album',
+                            style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 18,
                               color: Color(0xFF111827),
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
-                            'Collect your favorite photos in one place',
-                            style: TextStyle(
+                            _isEditMode
+                                ? 'Update album title, details, or privacy'
+                                : 'Collect your favorite photos in one place',
+                            style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xFF6B7280),
                             ),
@@ -1036,7 +2083,143 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
+                // Optional Custom Cover Photo Picker
+                GestureDetector(
+                  onTap: _isSubmitting ? null : _pickCoverPhoto,
+                  child: Container(
+                    height: 126,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF5FA),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFFFBCFE8),
+                        width: 1.2,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_pickedCoverBytes != null)
+                          Image.memory(
+                            _pickedCoverBytes!,
+                            fit: BoxFit.cover,
+                          )
+                        else if (widget.initialAlbum?.coverUrl != null &&
+                            widget.initialAlbum!.coverUrl!.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: widget.initialAlbum!.coverUrl!,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 500,
+                            placeholder: (_, __) =>
+                                Container(color: Colors.grey[200]),
+                            errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                          )
+                        else
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: _primaryColor.withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  color: _primaryColor,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Add Cover Photo (Optional)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1F2937),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Tap to select a cover from gallery',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                        if (_pickedCoverBytes != null ||
+                            (widget.initialAlbum?.coverUrl != null &&
+                                widget.initialAlbum!.coverUrl!.isNotEmpty))
+                          Positioned(
+                            right: 10,
+                            bottom: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.camera_alt_outlined,
+                                    color: Colors.white,
+                                    size: 14,
+                                  ),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'Change Cover',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (_pickedCoverBytes != null && !_isSubmitting)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _pickedCoverFile = null;
+                                  _pickedCoverBytes = null;
+                                });
+                              },
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: _titleController,
                   enabled: !_isSubmitting,
@@ -1197,9 +2380,11 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Text(
-                                'Create',
-                                style: TextStyle(fontWeight: FontWeight.w700),
+                            : Text(
+                                _isEditMode ? 'Save Changes' : 'Create',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                       ),
                     ),

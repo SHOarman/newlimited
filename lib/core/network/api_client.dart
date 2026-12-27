@@ -4666,12 +4666,13 @@ class ApiClient {
     }
   }
 
-  // 2. Create Album: POST /albums/create
+  // 2. Create Album: POST /albums/create (JSON or multipart/form-data when cover is provided)
   Future<Map<String, dynamic>> createAlbum({
     required String accessToken,
     required String title,
     String description = "",
     String visibility = "public",
+    XFile? coverFile,
   }) async {
     final trimmedTitle = title.trim();
     if (trimmedTitle.isEmpty) {
@@ -4682,25 +4683,69 @@ class ApiClient {
     }
 
     final uri = Uri.parse("$baseUrl/albums/create");
+    final trimmedDesc = description.trim();
     final trimmedVisibility = visibility.trim().toLowerCase();
-    final payload = {
-      "title": trimmedTitle,
-      "description": description.trim(),
-      "visibility": trimmedVisibility.isEmpty ? "public" : trimmedVisibility,
-    };
+    final effectiveVisibility =
+        trimmedVisibility.isEmpty ? "public" : trimmedVisibility;
 
-    final response = await http.post(
-      uri,
-      headers: {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "Authorization": "Bearer $accessToken",
-      },
-      body: jsonEncode(payload),
-    );
+    final pkg_http.Response response;
+    if (coverFile != null) {
+      response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("POST", uri);
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+        request.fields["title"] = trimmedTitle;
+        request.fields["description"] = trimmedDesc;
+        request.fields["visibility"] = effectiveVisibility;
+
+        final contentType = _getMediaType(coverFile.name, 'image', 'jpeg');
+        if (kIsWeb) {
+          final bytes = await coverFile.readAsBytes();
+          request.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "cover",
+              bytes,
+              filename: coverFile.name,
+              contentType: contentType,
+            ),
+          );
+        } else {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "cover",
+              coverFile.path,
+              filename: coverFile.name,
+              contentType: contentType,
+            ),
+          );
+        }
+
+        final streamed = await request.send();
+        return pkg_http.Response.fromStream(streamed);
+      }, accessToken);
+    } else {
+      final payload = {
+        "title": trimmedTitle,
+        "description": trimmedDesc,
+        "visibility": effectiveVisibility,
+      };
+      response = await http.post(
+        uri,
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer $accessToken",
+        },
+        body: jsonEncode(payload),
+      );
+    }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      return response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {'status': response.statusCode};
     } else {
       Map<String, dynamic> body = {};
       try {
@@ -4733,8 +4778,170 @@ class ApiClient {
       try {
         body = jsonDecode(response.body);
       } catch (_) {}
+      final String serverMsg = (body['message'] ?? '').toString().trim();
+      if (response.statusCode == 404) {
+        throw ApiException(
+          message: 'Album not found',
+          statusCode: 404,
+        );
+      }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: 'Private album',
+          statusCode: 403,
+        );
+      }
       throw ApiException(
-        message: body['message'] ?? 'Failed to retrieve album details',
+        message: serverMsg.isNotEmpty
+            ? serverMsg
+            : 'Failed to retrieve album details',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 3b. Update / Edit Album: PUT /albums/:albumId (JSON or multipart/form-data with cover file)
+  Future<Map<String, dynamic>> updateAlbum({
+    required String accessToken,
+    required String albumId,
+    required String title,
+    String description = "",
+    String visibility = "public",
+    XFile? coverFile,
+    String? coverMediaId,
+  }) async {
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw ApiException(
+        message: 'Album title is required',
+        statusCode: 400,
+      );
+    }
+
+    final uri = Uri.parse("$baseUrl/albums/$albumId");
+    final trimmedDesc = description.trim();
+    final trimmedVisibility = visibility.trim().toLowerCase();
+    final effectiveVisibility =
+        trimmedVisibility.isEmpty ? "public" : trimmedVisibility;
+
+    final pkg_http.Response response;
+    if (coverFile != null) {
+      response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("PUT", uri);
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+        request.fields["title"] = trimmedTitle;
+        request.fields["description"] = trimmedDesc;
+        request.fields["visibility"] = effectiveVisibility;
+
+        final contentType = _getMediaType(coverFile.name, 'image', 'jpeg');
+        if (kIsWeb) {
+          final bytes = await coverFile.readAsBytes();
+          request.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "cover",
+              bytes,
+              filename: coverFile.name,
+              contentType: contentType,
+            ),
+          );
+        } else {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "cover",
+              coverFile.path,
+              filename: coverFile.name,
+              contentType: contentType,
+            ),
+          );
+        }
+
+        final streamed = await request.send();
+        return pkg_http.Response.fromStream(streamed);
+      }, accessToken);
+    } else {
+      final payload = <String, dynamic>{
+        "title": trimmedTitle,
+        "description": trimmedDesc,
+        "visibility": effectiveVisibility,
+        if (coverMediaId != null && coverMediaId.trim().isNotEmpty)
+          "cover_media_id": coverMediaId.trim(),
+      };
+      response = await http.put(
+        uri,
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer $accessToken",
+        },
+        body: jsonEncode(payload),
+      );
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {'status': response.statusCode};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      if (response.statusCode == 404) {
+        throw ApiException(message: 'Album not found', statusCode: 404);
+      }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: body['message']?.toString() ?? 'Private album',
+          statusCode: 403,
+        );
+      }
+      throw ApiException(
+        message: body['message'] ?? 'Failed to update album',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 3c. Set Album Cover from an existing media item inside the album: PUT /albums/:albumId
+  Future<Map<String, dynamic>> setAlbumCoverMedia({
+    required String accessToken,
+    required String albumId,
+    required String coverMediaId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/albums/$albumId");
+    final response = await http.put(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+      body: jsonEncode({"cover_media_id": coverMediaId}),
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {'status': response.statusCode};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      if (response.statusCode == 404) {
+        throw ApiException(message: 'Album not found', statusCode: 404);
+      }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: body['message']?.toString() ?? 'Private album',
+          statusCode: 403,
+        );
+      }
+      throw ApiException(
+        message: body['message'] ?? 'Failed to update album cover',
         statusCode: response.statusCode,
       );
     }
@@ -4755,12 +4962,143 @@ class ApiClient {
     return response.statusCode >= 200 && response.statusCode < 300;
   }
 
-  // 5. Add Media to Album: POST /albums/:albumId/media
+  // 5a. Upload Media Files directly from device gallery: POST /albums/:albumId/media (multipart/form-data)
+  Future<Map<String, dynamic>> uploadMediaToAlbum({
+    required String accessToken,
+    required String albumId,
+    required List<XFile> files,
+  }) async {
+    if (files.isEmpty) {
+      throw ApiException(message: 'No files selected', statusCode: 400);
+    }
+
+    final uri = Uri.parse("$baseUrl/albums/$albumId/media");
+    final response = await _executeWithRetry((t) async {
+      final request = pkg_http.MultipartRequest("POST", uri);
+      request.headers.addAll({
+        "Authorization": "Bearer $t",
+        "Accept": "application/json",
+      });
+
+      for (final file in files) {
+        final ext = file.name.split('.').last.toLowerCase();
+        final isVideo =
+            ext == 'mp4' || ext == 'mov' || ext == 'avi' || ext == 'mkv' || ext == 'webm';
+        final contentType = _getMediaType(
+          file.name,
+          isVideo ? 'video' : 'image',
+          isVideo ? 'mp4' : 'jpeg',
+        );
+        if (kIsWeb) {
+          final bytes = await file.readAsBytes();
+          request.files.add(
+            pkg_http.MultipartFile.fromBytes(
+              "files",
+              bytes,
+              filename: file.name,
+              contentType: contentType,
+            ),
+          );
+        } else {
+          request.files.add(
+            await pkg_http.MultipartFile.fromPath(
+              "files",
+              file.path,
+              filename: file.name,
+              contentType: contentType,
+            ),
+          );
+        }
+      }
+
+      print("🚀 Album Upload Media - Request URL: POST $uri");
+      print(
+        "🚀 Album Upload Media - Files: ${request.files.map((f) => '${f.field}: ${f.filename} (${f.length} bytes)').toList()}",
+      );
+
+      final streamedResponse = await request.send();
+      return pkg_http.Response.fromStream(streamedResponse);
+    }, accessToken);
+
+    print("📥 Album Upload Media - Status: ${response.statusCode}");
+    print("📥 Album Upload Media - Body: ${response.body}");
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {'status': response.statusCode};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      if (response.statusCode == 404) {
+        throw ApiException(message: 'Album not found', statusCode: 404);
+      }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: body['message']?.toString() ?? 'Private album',
+          statusCode: 403,
+        );
+      }
+      throw ApiException(
+        message: body['message'] ?? 'Failed to upload media to album',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 5b. Add Single Existing Media by ID: POST /albums/:albumId/media/:mediaId
+  Future<Map<String, dynamic>> addSingleMediaToAlbum({
+    required String accessToken,
+    required String albumId,
+    required String mediaId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/albums/$albumId/media/$mediaId");
+    final response = await http.post(
+      uri,
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": "Bearer $accessToken",
+      },
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {'status': response.statusCode};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to add media to album',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  // 5c. Add Existing Media to Album (single -> /media/:mediaId, multiple -> /media with media_ids)
   Future<Map<String, dynamic>> addMediaToAlbum({
     required String accessToken,
     required String albumId,
     required List<String> mediaIds,
   }) async {
+    final cleanedIds =
+        mediaIds.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (cleanedIds.isEmpty) {
+      throw ApiException(message: 'No media selected', statusCode: 400);
+    }
+    if (cleanedIds.length == 1) {
+      return addSingleMediaToAlbum(
+        accessToken: accessToken,
+        albumId: albumId,
+        mediaId: cleanedIds.first,
+      );
+    }
+
     final uri = Uri.parse("$baseUrl/albums/$albumId/media");
     final response = await http.post(
       uri,
@@ -4769,11 +5107,13 @@ class ApiClient {
         "Content-Type": "application/json",
         "Authorization": "Bearer $accessToken",
       },
-      body: jsonEncode({"media_ids": mediaIds}),
+      body: jsonEncode({"media_ids": cleanedIds}),
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      return response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {'status': response.statusCode};
     } else {
       Map<String, dynamic> body = {};
       try {

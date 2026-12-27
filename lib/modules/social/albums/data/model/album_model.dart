@@ -89,9 +89,19 @@ class AlbumModel {
             ? parsedUser.username.trim()
             : null;
 
-    String? cover = json['cover_url']?.toString();
-    if ((cover == null || cover.isEmpty) && mediaList.isNotEmpty) {
-      cover = mediaList.first.mediaUrl;
+    final Map<String, dynamic> stats = json['stats'] is Map
+        ? Map<String, dynamic>.from(json['stats'] as Map)
+        : const <String, dynamic>{};
+
+    String? cover = json['cover_url']?.toString().trim();
+    if (cover != null && cover.isEmpty) {
+      cover = null;
+    }
+    if (cover == null && mediaList.isNotEmpty) {
+      final first = mediaList.first;
+      final candidate =
+          first.thumbnailUrl.isNotEmpty ? first.thumbnailUrl : first.mediaUrl;
+      if (candidate.isNotEmpty) cover = candidate;
     }
 
     return AlbumModel(
@@ -103,15 +113,30 @@ class AlbumModel {
       coverMediaId: json['cover_media_id']?.toString(),
       coverUrl: cover,
       visibility: json['visibility']?.toString() ?? 'public',
-      totalMediaCount:
-          int.tryParse(json['total_media_count']?.toString() ?? '') ??
-              mediaList.length,
-      totalLikeCount:
-          int.tryParse(json['total_like_count']?.toString() ?? '') ?? 0,
-      totalCommentCount:
-          int.tryParse(json['total_comment_count']?.toString() ?? '') ?? 0,
-      totalViewCount:
-          int.tryParse(json['total_view_count']?.toString() ?? '') ?? 0,
+      totalMediaCount: int.tryParse(
+            (json['total_media_count'] ?? stats['total_media_count'])
+                    ?.toString() ??
+                '',
+          ) ??
+          mediaList.length,
+      totalLikeCount: int.tryParse(
+            (json['total_like_count'] ?? stats['total_like_count'])
+                    ?.toString() ??
+                '',
+          ) ??
+          0,
+      totalCommentCount: int.tryParse(
+            (json['total_comment_count'] ?? stats['total_comment_count'])
+                    ?.toString() ??
+                '',
+          ) ??
+          0,
+      totalViewCount: int.tryParse(
+            (json['total_view_count'] ?? stats['total_view_count'])
+                    ?.toString() ??
+                '',
+          ) ??
+          0,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -123,23 +148,47 @@ class AlbumModel {
 
 class AlbumMediaModel {
   final String id;
+  final String mediaId;
+  final String postId;
   final String mediaUrl;
   final String thumbnailUrl;
   final String mediaType;
+  final int sortOrder;
+  final DateTime? createdAt;
 
   AlbumMediaModel({
     required this.id,
+    this.mediaId = '',
+    this.postId = '',
     required this.mediaUrl,
     this.thumbnailUrl = '',
     this.mediaType = 'image',
+    this.sortOrder = 0,
+    this.createdAt,
   });
+
+  bool get isVideo {
+    final lowerType = mediaType.toLowerCase();
+    final lowerUrl = mediaUrl.toLowerCase();
+    return lowerType == 'video' ||
+        lowerUrl.endsWith('.mp4') ||
+        lowerUrl.endsWith('.mov') ||
+        lowerUrl.endsWith('.mkv') ||
+        lowerUrl.endsWith('.webm');
+  }
 
   factory AlbumMediaModel.fromJson(Map<String, dynamic> json) {
     return AlbumMediaModel(
       id: json['id']?.toString() ?? '',
-      mediaUrl: json['media_url']?.toString() ?? json['url']?.toString() ?? '',
+      mediaId: json['media_id']?.toString() ?? '',
+      postId: json['post_id']?.toString() ?? '',
+      mediaUrl: json['url']?.toString() ?? json['media_url']?.toString() ?? '',
       thumbnailUrl: json['thumbnail_url']?.toString() ?? '',
-      mediaType: json['media_type']?.toString() ?? json['type']?.toString() ?? 'image',
+      mediaType: json['type']?.toString() ?? json['media_type']?.toString() ?? 'image',
+      sortOrder: int.tryParse(json['sort_order']?.toString() ?? '') ?? 0,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
     );
   }
 }
