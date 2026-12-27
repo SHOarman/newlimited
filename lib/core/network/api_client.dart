@@ -2866,7 +2866,9 @@ class ApiClient {
       print("STATUS CODE: ${response.statusCode}");
       print("RAW RESPONSE: ${response.body}");
 
-      final body = jsonDecode(response.body);
+      final Map<String, dynamic> body = response.body.isNotEmpty
+          ? (jsonDecode(response.body) as Map<String, dynamic>)
+          : {};
 
       print("DECODED RESPONSE: $body");
 
@@ -2885,6 +2887,44 @@ class ApiClient {
       print("SAVE POST EXCEPTION: $e");
       print("STACK TRACE: $stackTrace");
 
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> unsavePost(
+    String accessToken,
+    String postId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/posts/$postId/save");
+
+    print("========== UNSAVE POST ==========");
+    print("URL: DELETE $uri");
+    print("POST ID: $postId");
+
+    try {
+      final response = await http.delete(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+
+      final Map<String, dynamic> body = response.body.isNotEmpty
+          ? (jsonDecode(response.body) as Map<String, dynamic>)
+          : {};
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return body;
+      } else {
+        throw ApiException(
+          message: body['message'] ?? 'Failed to unsave post',
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      print("UNSAVE POST EXCEPTION: $e");
       rethrow;
     }
   }
@@ -3075,9 +3115,9 @@ class ApiClient {
 
     final Map<String, dynamic> body = {
       "title": title,
-      "cover_story_id": coverStoryId,
       "is_public": isPublic,
       "story_ids": storyIds,
+      if (coverStoryId.trim().isNotEmpty) "cover_story_id": coverStoryId.trim(),
     };
 
     try {
@@ -3093,7 +3133,29 @@ class ApiClient {
       print("Create Story Highlight response status: ${response.statusCode}");
       print("Create Story Highlight response body: ${response.body}");
 
-      return jsonDecode(response.body);
+      Map<String, dynamic> decoded = {};
+      if (response.body.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map<String, dynamic>) {
+            decoded = parsed;
+          }
+        } catch (_) {}
+      }
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return decoded;
+      }
+
+      final serverMsg = decoded['message']?.toString() ?? decoded['error']?.toString();
+      throw ApiException(
+        message: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Failed to create highlight',
+        statusCode: response.statusCode,
+      );
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("CreateStoryHighlight failed: $e");
     }
@@ -3120,7 +3182,45 @@ class ApiClient {
       print("Get Highlight Details response status: ${response.statusCode}");
       print("Get Highlight Details response body: ${response.body}");
 
-      return jsonDecode(response.body);
+      Map<String, dynamic> decoded = {};
+      if (response.body.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map<String, dynamic>) {
+            decoded = parsed;
+          }
+        } catch (_) {}
+      }
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return decoded;
+      }
+
+      final serverMsg = decoded['message']?.toString() ?? decoded['error']?.toString();
+      if (response.statusCode == 404) {
+        throw ApiException(
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Highlight not found',
+          statusCode: 404,
+        );
+      }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'You do not have permission to view this highlight',
+          statusCode: 403,
+        );
+      }
+      throw ApiException(
+        message: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Failed to load highlight details',
+        statusCode: response.statusCode,
+      );
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("GetHighlightDetails failed: $e");
     }
@@ -3140,9 +3240,9 @@ class ApiClient {
 
     final Map<String, dynamic> body = {
       "title": title,
-      "cover_story_id": coverStoryId,
       "is_public": isPublic,
-      "story_ids": storyIds,
+      if (coverStoryId.trim().isNotEmpty) "cover_story_id": coverStoryId.trim(),
+      if (storyIds.isNotEmpty) "story_ids": storyIds,
     };
 
     try {
@@ -3158,7 +3258,45 @@ class ApiClient {
       print("Update Story Highlight response status: ${response.statusCode}");
       print("Update Story Highlight response body: ${response.body}");
 
-      return jsonDecode(response.body);
+      Map<String, dynamic> decoded = {};
+      if (response.body.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map<String, dynamic>) {
+            decoded = parsed;
+          }
+        } catch (_) {}
+      }
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return decoded;
+      }
+
+      final serverMsg = decoded['message']?.toString() ?? decoded['error']?.toString();
+      if (response.statusCode == 404) {
+        throw ApiException(
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Highlight not found',
+          statusCode: 404,
+        );
+      }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'You do not have permission to edit this highlight',
+          statusCode: 403,
+        );
+      }
+      throw ApiException(
+        message: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Failed to update highlight',
+        statusCode: response.statusCode,
+      );
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("UpdateStoryHighlight failed: $e");
     }
@@ -3215,15 +3353,44 @@ class ApiClient {
         },
       );
 
-      // Image shows "204 No Content" as the successful response
       if (response.statusCode == 204 || response.statusCode == 200) {
         return true;
-      } else {
+      }
+
+      String? serverMsg;
+      if (response.body.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            serverMsg = decoded['message']?.toString() ?? decoded['error']?.toString();
+          }
+        } catch (_) {}
+      }
+
+      if (response.statusCode == 404) {
         throw ApiException(
-          message: 'Failed to delete highlight',
-          statusCode: response.statusCode,
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Highlight not found',
+          statusCode: 404,
         );
       }
+      if (response.statusCode == 403) {
+        throw ApiException(
+          message: (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'You do not have permission to delete this highlight',
+          statusCode: 403,
+        );
+      }
+      throw ApiException(
+        message: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Failed to delete highlight',
+        statusCode: response.statusCode,
+      );
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("DeleteStoryHighlight error: $e");
     }
@@ -3555,17 +3722,26 @@ class ApiClient {
         },
       );
 
-      final Map<String, dynamic> body = jsonDecode(response.body);
+      final dynamic decoded =
+          response.body.isNotEmpty ? jsonDecode(response.body) : {};
+      final Map<String, dynamic> body =
+          decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
 
       if (response.statusCode == 200) {
-        final List data = body['data'] ?? [];
-        return data.map((json) => PostModel.fromJson(json)).toList();
+        final rawData = body['data'];
+        if (rawData is! List) return [];
+        return rawData
+            .whereType<Map<String, dynamic>>()
+            .map((json) => PostModel.fromJson(json).copyWith(isSaved: true))
+            .toList();
       } else {
         throw ApiException(
-          message: body['message'] ?? 'Failed to fetch saved posts',
+          message: body['message']?.toString() ?? 'Failed to fetch saved posts',
           statusCode: response.statusCode,
         );
       }
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("getSavedPosts error: $e");
     }

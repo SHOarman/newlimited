@@ -90,6 +90,10 @@ class FeedRemoteDatasource {
     return await apiClient.savePost(accessToken, postId);
   }
 
+  Future<dynamic> unsavePostById(String accessToken, String postId) async {
+    return await apiClient.unsavePost(accessToken, postId);
+  }
+
   Future<dynamic> setVotOnPoll(
     String accessToken,
     String pollId,

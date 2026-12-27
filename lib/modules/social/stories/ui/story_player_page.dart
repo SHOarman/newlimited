@@ -6,7 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_block.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_event.dart';
@@ -17,6 +20,7 @@ import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart'
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/domain/hightlight_repository.dart';
+import 'package:limlit_new/modules/social/stories/highlight/ui/widgets/create_highlight_popup.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/comments/domain/comment_repository.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
@@ -93,7 +97,28 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   bool _isOwnStory = false;
   bool _isLoading = false;
   bool _isSwitchingUser = false;
+  int _modalPauseCount = 0;
   DateTime? _touchStartTime;
+
+  void _pauseForModal() {
+    _modalPauseCount++;
+    _animController.stop();
+  }
+
+  void _resumeFromModal() {
+    if (_modalPauseCount > 0) _modalPauseCount--;
+    _resumeIfAllowed();
+  }
+
+  void _resumeIfAllowed() {
+    if (_modalPauseCount == 0 &&
+        mounted &&
+        !_isLoading &&
+        !_isSwitchingUser &&
+        !_commentFocusNode.hasFocus) {
+      _animController.forward();
+    }
+  }
 
   @override
   void initState() {
@@ -132,8 +157,8 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
     setState(() {});
     if (_commentFocusNode.hasFocus) {
       _animController.stop();
-    } else if (!_isLoading && !_isSwitchingUser) {
-      _animController.forward();
+    } else {
+      _resumeIfAllowed();
     }
   }
 
@@ -185,8 +210,8 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
       final groups = widget.allGroups;
       if (groups != null && widget.initialGroupIndex - 1 >= 0) {
         _openAdjacentUserStory(widget.initialGroupIndex - 1);
-      } else if (!_isLoading && !_commentFocusNode.hasFocus) {
-        _animController.forward();
+      } else {
+        _resumeIfAllowed();
       }
     }
   }
@@ -422,21 +447,15 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                       _goToNextStoryOrUser();
                     } else {
                       // Middle tap: just resume
-                      if (!_isLoading) {
-                        _animController.forward();
-                      }
+                      _resumeIfAllowed();
                     }
                   } else {
                     // Release after hold: resume timer
-                    if (!_isLoading) {
-                      _animController.forward();
-                    }
+                    _resumeIfAllowed();
                   }
                 },
                 onTapCancel: () {
-                  if (!_isLoading && !_commentFocusNode.hasFocus && !_isSwitchingUser) {
-                    _animController.forward();
-                  }
+                  _resumeIfAllowed();
                 },
                 child: Stack(
                   children: [
@@ -526,7 +545,6 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                                   padding: const EdgeInsets.all(8),
                                   icon: const Icon(Icons.more_vert, color: Colors.white, size: 24),
                                   onPressed: () {
-                                    _animController.stop();
                                     _showMoreSheet(context, state);
                                   },
                                 ),
@@ -615,14 +633,14 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   }
 
   void _showMoreSheet(BuildContext context, StoryState state) {
+    _pauseForModal();
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
+      builder: (modalCtx) => Material(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -640,14 +658,14 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
               "Report",
               isDestructive: true,
               onTap: () {
-                Navigator.pop(context);
+                Navigator.pop(modalCtx);
               },
             ),
             _moreOptionTile(
               Icons.bookmark_border,
               "Save",
               onTap: () {
-                Navigator.pop(context);
+                Navigator.pop(modalCtx);
                 _saveStory(widget.stories[_currentIndex]);
               },
             ),
@@ -655,32 +673,31 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
               Icons.copy,
               "Copy Link",
               onTap: () {
-                Navigator.pop(context);
+                Navigator.pop(modalCtx);
               },
             ),
             _moreOptionTile(
               Icons.share_outlined,
               "Share to...",
               onTap: () {
-                Navigator.pop(context);
+                _pauseForModal();
+                Navigator.pop(modalCtx);
                 context.read<StoryBloc>().add(FetchFriendsData());
-                _showShareSheet(context, state);
+                _showShareSheet(context, state, alreadyPaused: true);
               },
             ),
             _moreOptionTile(
               Icons.block_flipped,
               "Not interested",
               onTap: () {
-                Navigator.pop(context);
+                Navigator.pop(modalCtx);
               },
             ),
             const SizedBox(height: 20),
           ],
         ),
       ),
-    ).then((_) {
-      _animController.forward();
-    });
+    ).then((_) => _resumeFromModal());
   }
 
   Widget _moreOptionTile(
@@ -717,7 +734,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   }
 
   void _showViewersSheet(BuildContext context, StoryModel story) {
-    _animController.stop();
+    _pauseForModal();
     final storyBloc = context.read<StoryBloc>();
     storyBloc.add(FetchStoryViewers(story.id));
 
@@ -856,12 +873,17 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
           },
         );
       },
-    ).then((_) {
-      _animController.forward();
-    });
+    ).then((_) => _resumeFromModal());
   }
 
-  void _showShareSheet(BuildContext context, StoryState state) {
+  void _showShareSheet(
+    BuildContext context,
+    StoryState state, {
+    bool alreadyPaused = false,
+  }) {
+    if (!alreadyPaused) {
+      _pauseForModal();
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -950,9 +972,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
           ],
         ),
       ),
-    ).then((_) {
-      _animController.forward();
-    });
+    ).then((_) => _resumeFromModal());
   }
 
   Widget _shareActionIcon(IconData icon, String label) {
@@ -1054,7 +1074,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                             setState(() {
                               _isLoading = false;
                             });
-                            _animController.forward();
+                            _resumeIfAllowed();
                           }
                         });
                       }
@@ -1066,7 +1086,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                           setState(() {
                             _isLoading = false;
                           });
-                          _animController.forward();
+                          _resumeIfAllowed();
                         }
                       });
                       return Container(
@@ -1164,38 +1184,37 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                 ],
               ),
             ),
-            const SizedBox(width: 16),
-            InkWell(
-              onTap: () {
-                _animController.stop();
-                _showCommentSheet(context, story.id);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Icon(Icons.comment, color: Colors.white, size: 24),
-                  SizedBox(height: 4),
-                  Text(
-                    "Comments",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+            if (story.allowComments) ...[
+              const SizedBox(width: 16),
+              InkWell(
+                onTap: () => _showCommentSheet(context, story.id),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.comment, color: Colors.white, size: 24),
+                    const SizedBox(height: 4),
+                    Text(
+                      story.totalComments > 0
+                          ? "Comments (${story.totalComments})"
+                          : "Comments",
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
             const SizedBox(width: 16),
             InkWell(
               onTap: () {
-                _animController.stop();
+                _pauseForModal();
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const CreateStoryPage()),
-                ).then((_) {
-                  _animController.forward();
-                });
+                ).then((_) => _resumeFromModal());
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1217,14 +1236,13 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
             const SizedBox(width: 16),
             InkWell(
               onTap: () {
-                _animController.stop();
                 context.read<StoryBloc>().add(FetchFriendsData());
                 _showShareSheet(context, state);
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: const [
-                  Icon(Icons.chat_bubble_outline, color: Colors.white, size: 24),
+                  Icon(Icons.send_outlined, color: Colors.white, size: 24),
                   SizedBox(height: 4),
                   Text(
                     "Share",
@@ -1241,7 +1259,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
             const SizedBox(width: 16),
             InkWell(
               onTap: () {
-                _animController.stop();
+                _pauseForModal();
                 final bool isWide = MediaQuery.of(context).size.width > 600;
                 if (isWide) {
                   showDialog(
@@ -1255,9 +1273,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                         userName: widget.group.user.username,
                       ),
                     ),
-                  ).then((_) {
-                    _animController.forward();
-                  });
+                  ).then((_) => _resumeFromModal());
                 } else {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -1265,9 +1281,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                         userName: widget.group.user.username,
                       ),
                     ),
-                  ).then((_) {
-                    _animController.forward();
-                  });
+                  ).then((_) => _resumeFromModal());
                 }
               },
               child: Column(
@@ -1313,32 +1327,6 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                 ),
               ),
             ),
-            if (story.allowComments) ...[
-              const SizedBox(width: 16),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _showCommentSheet(context, story.id),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.chat_bubble_outline, color: Colors.white, size: 22),
-                      const SizedBox(height: 4),
-                      Text(
-                        story.totalComments > 0 ? "Comments (${story.totalComments})" : "Comments",
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -1500,7 +1488,6 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                   child: IconButton(
                     icon: const Icon(Icons.repeat, color: Colors.white, size: 20),
                     onPressed: () {
-                      _animController.stop();
                       context.read<StoryBloc>().add(FetchFriendsData());
                       _showShareSheet(context, state);
                     },
@@ -1566,10 +1553,10 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
   }
 
   void _showAddToHighlightSheet(BuildContext context, StoryModel story) async {
-    _animController.stop();
+    _pauseForModal();
     List<HighlightData> userHighlights = [];
     bool isLoading = true;
-    // Track which highlights the user tapped (selected) — shown in red
+    bool hasFetched = false;
     final Set<String> selectedHighlightIds = {};
 
     showModalBottomSheet(
@@ -1579,7 +1566,8 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
       builder: (modalCtx) {
         return StatefulBuilder(
           builder: (modalCtx, setModalState) {
-            if (isLoading) {
+            if (!hasFetched) {
+              hasFetched = true;
               _fetchOwnHighlights().then((list) {
                 if (modalCtx.mounted) {
                   setModalState(() {
@@ -1590,203 +1578,271 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
               });
             }
 
-            return Container(
-              height: MediaQuery.of(modalCtx).size.height * 0.5,
-              decoration: BoxDecoration(
-                color: Colors.grey[900]?.withValues(alpha: 0.95),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                border: Border.all(color: Colors.white12, width: 0.5),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    margin: const EdgeInsets.symmetric(vertical: 12),
-                    height: 4,
-                    width: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
+            return Material(
+              color: Colors.grey[900]?.withValues(alpha: 0.96),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              clipBehavior: Clip.antiAlias,
+              child: Container(
+                height: MediaQuery.of(modalCtx).size.height * 0.52,
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  border: Border.all(color: Colors.white12, width: 0.5),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      margin: const EdgeInsets.symmetric(vertical: 12),
+                      height: 4,
+                      width: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          "Highlights",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            "Highlights",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close, color: Colors.white70),
-                          onPressed: () => Navigator.pop(modalCtx),
-                        )
-                      ],
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white70),
+                            onPressed: () => Navigator.pop(modalCtx),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const Divider(color: Colors.white12),
-                  Expanded(
-                    child: isLoading
-                        ? const Center(child: CircularProgressIndicator(color: Color(0xfff50083)))
-                        : ListView(
-                            children: [
-                              ListTile(
-                                leading: Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white54, width: 1.5),
-                                  ),
-                                  child: const Icon(Icons.add, color: Colors.white, size: 24),
-                                ),
-                                title: const Text(
-                                  "New Highlight",
-                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                ),
-                                onTap: () {
-                                  Navigator.pop(modalCtx);
-                                  _showNewHighlightDialog(context, story);
-                                },
+                    const Divider(color: Colors.white12, height: 1),
+                    Expanded(
+                      child: isLoading
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                color: Color(0xfff50083),
                               ),
-                              const Divider(color: Colors.white10),
-                              ...userHighlights.map((highlight) {
-                                final h = highlight;
-                                final isSelected = selectedHighlightIds.contains(h.id);
-                                return ListTile(
+                            )
+                          : ListView(
+                              children: [
+                                ListTile(
                                   leading: Container(
                                     width: 48,
                                     height: 48,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isSelected ? Colors.red : Colors.transparent,
-                                        width: isSelected ? 2.5 : 0,
+                                      border: Border.all(color: Colors.white54, width: 1.5),
+                                    ),
+                                    child: const Icon(Icons.add, color: Colors.white, size: 24),
+                                  ),
+                                  title: const Text(
+                                    "New Highlight",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    // Hold an extra pause token BEFORE popping the sheet so the story timer never resumes while transitioning to the dialog.
+                                    _pauseForModal();
+                                    Navigator.pop(modalCtx);
+                                    _showNewHighlightDialog(
+                                      context,
+                                      story,
+                                      alreadyPaused: true,
+                                    );
+                                  },
+                                ),
+                                const Divider(color: Colors.white10),
+                                ...userHighlights.map((highlight) {
+                                  final h = highlight;
+                                  final isSelected = selectedHighlightIds.contains(h.id);
+                                  return ListTile(
+                                    leading: Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? const Color(0xfff50083)
+                                              : Colors.transparent,
+                                          width: isSelected ? 2.5 : 0,
+                                        ),
+                                      ),
+                                      child: CircleAvatar(
+                                        radius: 24,
+                                        backgroundColor: isSelected
+                                            ? const Color(0xfff50083).withValues(alpha: 0.18)
+                                            : Colors.grey[800],
+                                        backgroundImage:
+                                            (h.coverMedia != null && h.coverMedia!.isNotEmpty)
+                                                ? NetworkImage(h.coverMedia!)
+                                                : null,
+                                        child: (h.coverMedia == null || h.coverMedia!.isEmpty)
+                                            ? Icon(
+                                                Icons.star,
+                                                color: isSelected
+                                                    ? const Color(0xfff50083)
+                                                    : Colors.white70,
+                                              )
+                                            : null,
                                       ),
                                     ),
-                                    child: CircleAvatar(
-                                      radius: 24,
-                                      backgroundColor:
-                                          isSelected ? Colors.red.withValues(alpha: 0.15) : Colors.grey[800],
-                                      backgroundImage:
-                                          (h.coverMedia != null && h.coverMedia!.isNotEmpty)
-                                              ? NetworkImage(h.coverMedia!)
-                                              : null,
-                                      child: (h.coverMedia == null || h.coverMedia!.isEmpty)
-                                          ? Icon(
-                                              Icons.star,
-                                              color: isSelected ? Colors.red : Colors.white70,
-                                            )
-                                          : null,
+                                    title: Text(
+                                      h.title,
+                                      style: TextStyle(
+                                        color: isSelected
+                                            ? const Color(0xfff50083)
+                                            : Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  ),
-                                  title: Text(
-                                    h.title,
-                                    style: TextStyle(
-                                      color: isSelected ? Colors.red : Colors.white,
-                                      fontWeight: FontWeight.w600,
+                                    subtitle: Text(
+                                      "${h.storyCount} stories",
+                                      style: TextStyle(
+                                        color: isSelected
+                                            ? const Color(0xfff50083).withValues(alpha: 0.8)
+                                            : Colors.white54,
+                                        fontSize: 12,
+                                      ),
                                     ),
-                                  ),
-                                  subtitle: Text(
-                                    "${h.storyCount} stories",
-                                    style: TextStyle(
-                                      color: isSelected ? Colors.red.withValues(alpha: 0.7) : Colors.white54,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  trailing: isSelected
-                                      ? const Icon(Icons.check_circle, color: Colors.red, size: 22)
-                                      : null,
-                                  onTap: () {
-                                    setModalState(() {
-                                      if (isSelected) {
-                                        selectedHighlightIds.remove(h.id);
-                                      } else {
+                                    trailing: isSelected
+                                        ? const Icon(
+                                            Icons.check_circle,
+                                            color: Color(0xfff50083),
+                                            size: 22,
+                                          )
+                                        : null,
+                                    onTap: () async {
+                                      setModalState(() {
                                         selectedHighlightIds.add(h.id);
+                                      });
+                                      final removed = await _addStoryToExistingHighlight(
+                                        context,
+                                        h,
+                                        story,
+                                      );
+                                      if (removed && modalCtx.mounted) {
+                                        setModalState(() {
+                                          selectedHighlightIds.remove(h.id);
+                                          userHighlights = userHighlights
+                                              .where((item) => item.id != h.id)
+                                              .toList();
+                                        });
                                       }
-                                    });
-                                    // Add to highlight immediately
-                                    _addStoryToExistingHighlight(context, h, story);
-                                  },
-                                );
-                              }),
-                            ],
-                          ),
-                  ),
-                ],
+                                    },
+                                  );
+                                }),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
         );
       },
-    ).then((_) {
-      _animController.forward();
-    });
+    ).then((_) => _resumeFromModal());
   }
 
-  void _showNewHighlightDialog(BuildContext context, StoryModel story) {
-    final titleController = TextEditingController();
-    showDialog(
+  void _showNewHighlightDialog(
+    BuildContext context,
+    StoryModel story, {
+    bool alreadyPaused = false,
+  }) {
+    if (!alreadyPaused) {
+      _pauseForModal();
+    }
+    showCreateHighlightPopup(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text("New Highlight"),
-        content: TextField(
-          controller: titleController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: "Enter highlight name",
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text("Cancel"),
-          ),
-          TextButton(
-            onPressed: () async {
-              final title = titleController.text.trim();
-              if (title.isNotEmpty) {
-                Navigator.pop(dialogCtx);
-                try {
-                  await getIt<HighlightRepository>().createHighlight(title, [story.id]);
-                  Fluttertoast.showToast(msg: "Highlight '$title' created!");
-                } catch (e) {
-                  Fluttertoast.showToast(msg: "Failed to create highlight: $e");
-                }
-              }
-            },
-            child: const Text("Create", style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
+      selectedStories: [story],
+      onCreate: ({
+        required String title,
+        required String coverStoryId,
+        required bool isPublic,
+      }) async {
+        await getIt<HighlightRepository>().createHighlight(
+          title,
+          [story.id],
+          coverStoryId: coverStoryId.isNotEmpty ? coverStoryId : story.id,
+          isPublic: isPublic,
+        );
+        ProfileBloc.clearCache();
+        if (context.mounted) {
+          try {
+            context.read<ProfileBloc>().add(
+              FetchProfileData(forceRefresh: true),
+            );
+          } catch (_) {}
+        }
+        Fluttertoast.showToast(msg: "Highlight '$title' created!");
+      },
+    ).then((_) => _resumeFromModal());
   }
 
-  void _addStoryToExistingHighlight(BuildContext context, HighlightData highlight, StoryModel story) async {
+  /// Returns `true` if the highlight no longer exists (404) and should be removed locally.
+  Future<bool> _addStoryToExistingHighlight(
+    BuildContext context,
+    HighlightData highlight,
+    StoryModel story,
+  ) async {
     try {
       final details = await getIt<HighlightRepository>().fetchHighlightDetails(highlight.id);
       final storyIds = details.stories.map((s) => s.id).toList();
 
       if (storyIds.contains(story.id)) {
         Fluttertoast.showToast(msg: "Story is already in this highlight!");
-        return;
+        return false;
       }
 
       storyIds.add(story.id);
 
-      await getIt<HighlightRepository>().updateHighlight(highlight.id, highlight.title, storyIds);
+      await getIt<HighlightRepository>().updateHighlight(
+        highlight.id,
+        highlight.title,
+        storyIds,
+      );
+      ProfileBloc.clearCache();
+      if (context.mounted) {
+        try {
+          context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+        } catch (_) {}
+      }
       Fluttertoast.showToast(msg: "Added to highlight '${highlight.title}'!");
+      return false;
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        ProfileBloc.clearCache();
+        if (context.mounted) {
+          try {
+            context.read<ProfileBloc>().add(RemoveProfileHighlight(highlight.id));
+            context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+          } catch (_) {}
+        }
+        Fluttertoast.showToast(msg: "Highlight was already deleted");
+        return true;
+      } else if (e.statusCode == 403) {
+        Fluttertoast.showToast(
+          msg: "You do not have permission to edit this highlight",
+        );
+        return false;
+      }
+      Fluttertoast.showToast(msg: e.message);
+      return false;
     } catch (e) {
-      Fluttertoast.showToast(msg: "Failed to update highlight: $e");
+      Fluttertoast.showToast(msg: "Failed to update highlight");
+      return false;
     }
   }
 
   void _showCommentSheet(BuildContext context, String storyId) {
-    _animController.stop();
+    _pauseForModal();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1807,10 +1863,6 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
           },
         ),
       ),
-    ).then((_) {
-      if (mounted && !_isLoading && !_commentFocusNode.hasFocus) {
-        _animController.forward();
-      }
-    });
+    ).then((_) => _resumeFromModal());
   }
 }

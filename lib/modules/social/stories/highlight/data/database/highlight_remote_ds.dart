@@ -11,12 +11,13 @@ class HighlightRemoteDataSource {
     required String highlightId,
   }) async {
     try {
-      // Calls the getHighlightDetails method in your ApiClient
       final response = await apiClient.getHighlightDetails(
         accessToken,
         highlightId,
       );
       return response;
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception(
         "RemoteDataSource: Failed to fetch highlight details: $e",
@@ -33,7 +34,6 @@ class HighlightRemoteDataSource {
     required List<String> storyIds,
   }) async {
     try {
-      // Calls the createStoryHighlight method in your ApiClient
       final response = await apiClient.createStoryHighlight(
         accessToken: accessToken,
         title: title,
@@ -42,6 +42,8 @@ class HighlightRemoteDataSource {
         storyIds: storyIds,
       );
       return response;
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("RemoteDataSource: Failed to create highlight: $e");
     }
@@ -66,6 +68,8 @@ class HighlightRemoteDataSource {
         storyIds: storyIds,
       );
       return response;
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("RemoteDataSource: Failed to update highlight: $e");
     }
@@ -78,6 +82,8 @@ class HighlightRemoteDataSource {
   }) async {
     try {
       return await apiClient.deleteStoryHighlight(accessToken, highlightId);
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("RemoteDataSource: Failed to delete highlight: $e");
     }

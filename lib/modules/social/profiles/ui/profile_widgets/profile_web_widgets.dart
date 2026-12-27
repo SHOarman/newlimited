@@ -15,6 +15,7 @@ import 'package:limlit_new/modules/social/stories/highlight/ui/create_highlight_
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_tabs_widgets.dart';
@@ -973,7 +974,7 @@ class ProfileWebHighlights extends StatelessWidget {
                     title: "New Highlight",
                     isAdd: true,
                     onTap: () async {
-                      await Navigator.of(context).push(
+                      final created = await Navigator.of(context).push<bool>(
                         MaterialPageRoute(
                           builder: (_) => BlocProvider(
                             create: (context) => HighlightBloc(getIt()),
@@ -986,14 +987,15 @@ class ProfileWebHighlights extends StatelessWidget {
                         ),
                       );
 
-                      if (context.mounted) {
+                      if (created == true && context.mounted) {
+                        ProfileBloc.clearCache();
                         final currentUserIdLocal = await getIt<AuthLocalDataSource>().getUserId();
                         if (context.mounted) {
                           final isOwn = userId.isEmpty || userId == currentUserIdLocal;
                           if (isOwn) {
-                            context.read<ProfileBloc>().add(FetchProfileData());
+                            context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
                           } else {
-                            context.read<ProfileBloc>().add(FetchProfileDataById(userId));
+                            context.read<ProfileBloc>().add(FetchProfileDataById(userId, forceRefresh: true));
                           }
                         }
                       }
@@ -1059,8 +1061,24 @@ class ProfileWebHighlights extends StatelessWidget {
                             ),
                           );
                         }
+                      } on ApiException catch (e) {
+                        if (!context.mounted) return;
+                        if (e.statusCode == 404) {
+                          ProfileBloc.clearCache();
+                          context.read<ProfileBloc>().add(RemoveProfileHighlight(highlight.id));
+                          context.read<ProfileBloc>().add(
+                            isOwnProfile
+                                ? FetchProfileData(forceRefresh: true)
+                                : FetchProfileDataById(userId, forceRefresh: true),
+                          );
+                          Fluttertoast.showToast(msg: "Highlight was already deleted");
+                        } else if (e.statusCode == 403) {
+                          Fluttertoast.showToast(msg: "You do not have permission to view this highlight");
+                        } else {
+                          Fluttertoast.showToast(msg: e.message);
+                        }
                       } catch (e) {
-                        Fluttertoast.showToast(msg: "Error opening highlight: $e");
+                        Fluttertoast.showToast(msg: "Error opening highlight");
                       }
                     },
                   );

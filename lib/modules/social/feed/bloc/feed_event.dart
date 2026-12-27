@@ -113,7 +113,14 @@ class FetchFriendsData extends FeedEvent {}
 
 class SavePostById extends FeedEvent {
   final String postId;
-  SavePostById(this.postId);
+  final bool? isCurrentlySaved;
+  final void Function(bool isSaved)? onCompleted;
+
+  SavePostById(
+    this.postId, {
+    this.isCurrentlySaved,
+    this.onCompleted,
+  });
 }
 
 class DeleteStoryRequested extends FeedEvent {

@@ -94,6 +94,7 @@ class PostModel {
   final String id;
   final String userId;
   final String type; // video, text_post, image, etc.
+  final String title;
   final String caption;
   final String audienceType;
   final String groupId;
@@ -121,6 +122,7 @@ class PostModel {
     this.id = '',
     this.userId = '',
     this.type = '',
+    this.title = '',
     this.caption = '',
     this.audienceType = 'public',
     this.groupId = '',
@@ -157,6 +159,7 @@ class PostModel {
     String? id,
     String? userId,
     String? type,
+    String? title,
     String? caption,
     String? audienceType,
     String? groupId,
@@ -184,6 +187,7 @@ class PostModel {
       id: id ?? this.id,
       userId: userId ?? this.userId,
       type: type ?? this.type,
+      title: title ?? this.title,
       caption: caption ?? this.caption,
       audienceType: audienceType ?? this.audienceType,
       groupId: groupId ?? this.groupId,
@@ -215,10 +219,17 @@ class PostModel {
       parsedSharedPost = PostModel.fromJson(json['shared_post']);
     }
 
+    String cleanText(dynamic value) {
+      if (value == null) return '';
+      final s = value.toString().trim();
+      if (s.isEmpty || s.toLowerCase() == 'null') return '';
+      return s;
+    }
+
     // 1. Extract Top Level Values
     final String postId = json['id']?.toString() ?? '';
-    final String postType = json['type']?.toString() ?? '';
-    final String mediaUrl = json['media_url']?.toString() ?? '';
+    final String postType = cleanText(json['type']).toLowerCase();
+    final String mediaUrl = cleanText(json['media_url']);
 
     // 2. Handle Nested Objects
     final stats = json['stats'] ?? {};
@@ -308,18 +319,24 @@ class PostModel {
       mediaList = [];
     }
 
+    // Parse caption and title cleanly (never treat "null" string as real text)
+    final String title = cleanText(json['title']);
+    final String rawCaption = cleanText(json['caption']);
+    String caption = rawCaption.isNotEmpty ? rawCaption : title;
+
     // Hide placeholder / duplicate captions on poll posts
-    String caption = json['caption']?.toString() ?? '';
     final pollJson = json['poll'];
     if (pollJson is Map) {
-      final question = pollJson['question']?.toString().trim() ?? '';
+      final question = cleanText(pollJson['question']);
       final trimmed = caption.trim();
       if (trimmed == 'Post' || (question.isNotEmpty && trimmed == question)) {
         caption = '';
       }
     }
 
-    final lowerUrl = isTextOrPoll ? '' : mediaUrl.toLowerCase();
+    final lowerUrl = isTextOrPoll
+        ? ''
+        : (Uri.tryParse(mediaUrl)?.path ?? mediaUrl).toLowerCase();
     final bool isMultiOrMixed = postType == 'mixed' || mediaList.length > 1;
     final bool hasVideo = !isMultiOrMixed &&
         (postType == 'video' ||
@@ -328,6 +345,17 @@ class PostModel {
             lowerUrl.endsWith('.mov') ||
             lowerUrl.endsWith('.webm') ||
             lowerUrl.endsWith('.mkv'));
+    final bool hasImage = !isMultiOrMixed &&
+        !hasVideo &&
+        (postType == 'image' || mediaList.any((m) => m.mediaType == 'image'));
+
+    final String resolvedType = isMultiOrMixed
+        ? (postType.isNotEmpty ? postType : 'mixed')
+        : (hasVideo
+            ? 'video'
+            : (hasImage
+                ? 'image'
+                : (postType.isNotEmpty ? postType : 'text')));
 
     final PostGroupInfo? parsedGroup = (json['group'] is Map<String, dynamic>)
         ? PostGroupInfo.fromJson(json['group'] as Map<String, dynamic>)
@@ -338,9 +366,8 @@ class PostModel {
     return PostModel(
       id: postId,
       userId: json['user']?['id']?.toString() ?? json['user_id']?.toString() ?? '',
-      type: isMultiOrMixed
-          ? (postType.isNotEmpty ? postType : 'mixed')
-          : (hasVideo ? 'video' : postType),
+      type: resolvedType,
+      title: title,
       caption: caption,
       audienceType: parsedGroupId.isNotEmpty
           ? 'group'

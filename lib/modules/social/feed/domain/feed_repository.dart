@@ -41,6 +41,8 @@ abstract class FeedRepository {
 
   Future<dynamic> savePostById(String postId);
 
+  Future<dynamic> unsavePostById(String postId);
+
   Future<dynamic> setVotOnPoll(String pollId, String optionId);
 
   Future<dynamic> deleteStory(String storyId);

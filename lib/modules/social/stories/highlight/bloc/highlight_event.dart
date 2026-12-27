@@ -9,7 +9,25 @@ class FetchHighlightDetails extends HighlightEvent {
 class CreateHighlightRequested extends HighlightEvent {
   final String title;
   final List<String> storyIds;
-  CreateHighlightRequested(this.title, this.storyIds);
+  final String? coverStoryId;
+  final bool isPublic;
+  CreateHighlightRequested(
+    this.title,
+    this.storyIds, {
+    this.coverStoryId,
+    this.isPublic = true,
+  });
+}
+
+class UpdateHighlightRequested extends HighlightEvent {
+  final String highlightId;
+  final String title;
+  final List<String> storyIds;
+  UpdateHighlightRequested({
+    required this.highlightId,
+    required this.title,
+    required this.storyIds,
+  });
 }
 
 class DeleteHighlightRequested extends HighlightEvent {

@@ -199,6 +199,17 @@ class FeedRepositoryImpl implements FeedRepository {
   }
 
   @override
+  Future<dynamic> unsavePostById(String postId) async {
+    final token = await localDataSource.getToken();
+    if (token != null) {
+      return remoteDatasource.unsavePostById(token, postId);
+    } else {
+      localDataSource.clearAll();
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
   Future<dynamic> setVotOnPoll(String pollId, String optionId) async {
     // TODO: implement setVotOnPoll
     final token = await localDataSource.getToken();

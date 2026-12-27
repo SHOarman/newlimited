@@ -109,7 +109,14 @@ class ResetProfileRequested extends ProfileEvent {}
 
 class ToggleProfilePostSaved extends ProfileEvent {
   final String postId;
-  ToggleProfilePostSaved(this.postId);
+  final void Function(bool isSaved)? onCompleted;
+  ToggleProfilePostSaved(this.postId, {this.onCompleted});
+}
+
+class SyncProfilePostSaved extends ProfileEvent {
+  final String postId;
+  final bool isSaved;
+  SyncProfilePostSaved({required this.postId, required this.isSaved});
 }
 
 class ToggleProfilePostReaction extends ProfileEvent {
@@ -122,4 +129,15 @@ class ToggleProfilePostReaction extends ProfileEvent {
     required this.reaction,
     this.isRemoving = false,
   });
+}
+
+class RemoveProfileHighlight extends ProfileEvent {
+  final String highlightId;
+  RemoveProfileHighlight(this.highlightId);
+}
+
+class UpdateProfileHighlightTitle extends ProfileEvent {
+  final String highlightId;
+  final String title;
+  UpdateProfileHighlightTitle({required this.highlightId, required this.title});
 }

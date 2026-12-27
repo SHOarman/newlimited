@@ -14,9 +14,25 @@ class HighlightLoaded extends HighlightState {
 
 class HighlightCreatedSuccess extends HighlightState {}
 
-class HighlightDeletedSuccess extends HighlightState {}
+class HighlightUpdatedSuccess extends HighlightState {
+  final String highlightId;
+  final String title;
+  HighlightUpdatedSuccess(this.highlightId, this.title);
+}
+
+class HighlightDeletedSuccess extends HighlightState {
+  final String highlightId;
+  HighlightDeletedSuccess([this.highlightId = '']);
+}
+
+class HighlightNotFound extends HighlightState {
+  final String highlightId;
+  final String message;
+  HighlightNotFound(this.highlightId, [this.message = 'Highlight was already deleted']);
+}
 
 class HighlightError extends HighlightState {
   final String message;
-  HighlightError(this.message);
+  final int? statusCode;
+  HighlightError(this.message, {this.statusCode});
 }

@@ -1029,49 +1029,61 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     }
   }
 
+  bool? _extractIsSavedFromResponse(dynamic response) {
+    if (response is Map) {
+      final data = response['data'];
+      if (data is Map) {
+        if (data['is_saved'] is bool) return data['is_saved'] as bool;
+        final action = data['action']?.toString().toLowerCase();
+        if (action == 'unsaved') return false;
+        if (action == 'saved') return true;
+      }
+      if (response['is_saved'] is bool) return response['is_saved'] as bool;
+      final action = response['action']?.toString().toLowerCase();
+      if (action == 'unsaved') return false;
+      if (action == 'saved') return true;
+    }
+    return null;
+  }
+
   Future<void> _onSavePosById(SavePostById event, Emitter<FeedState> emit) async {
     PostModel? oldPost;
-    bool nextIsSaved = true;
-
     if (state is FeedLoaded) {
-      final currentState = state as FeedLoaded;
-      oldPost = _findPostInState(currentState, event.postId);
-      if (oldPost != null) {
-        nextIsSaved = !oldPost.isSaved;
-        emit(_mapPostsInState(
-          currentState,
-          (p) => p.id == event.postId ? p.copyWith(isSaved: nextIsSaved) : p,
-        ));
-      }
+      oldPost = _findPostInState(state as FeedLoaded, event.postId);
+    }
+
+    final bool wasSaved = event.isCurrentlySaved ?? oldPost?.isSaved ?? false;
+    final bool nextIsSaved = !wasSaved;
+
+    if (oldPost != null && state is FeedLoaded) {
+      emit(_mapPostsInState(
+        state as FeedLoaded,
+        (p) => p.id == event.postId ? p.copyWith(isSaved: nextIsSaved) : p,
+      ));
     }
 
     try {
-      final response = await repository.savePostById(event.postId);
-      bool? serverIsSaved;
-      if (response is Map) {
-        final data = response['data'];
-        if (data is Map && data['is_saved'] is bool) {
-          serverIsSaved = data['is_saved'] as bool;
-        } else if (response['is_saved'] is bool) {
-          serverIsSaved = response['is_saved'] as bool;
-        }
-      }
-      final finalSaved = serverIsSaved ?? nextIsSaved;
+      final response = wasSaved
+          ? await repository.unsavePostById(event.postId)
+          : await repository.savePostById(event.postId);
+      final bool finalSaved =
+          _extractIsSavedFromResponse(response) ?? nextIsSaved;
+
       if (state is FeedLoaded) {
         emit(_mapPostsInState(
           state as FeedLoaded,
           (p) => p.id == event.postId ? p.copyWith(isSaved: finalSaved) : p,
         ));
       }
+      event.onCompleted?.call(finalSaved);
       Fluttertoast.showToast(
         msg: finalSaved ? "Post saved" : "Removed from saved posts",
       );
     } catch (e) {
       if (oldPost != null && state is FeedLoaded) {
-        final prevSaved = oldPost.isSaved;
         emit(_mapPostsInState(
           state as FeedLoaded,
-          (p) => p.id == event.postId ? p.copyWith(isSaved: prevSaved) : p,
+          (p) => p.id == event.postId ? p.copyWith(isSaved: wasSaved) : p,
         ));
       }
       Fluttertoast.showToast(msg: "Failed to update saved status");

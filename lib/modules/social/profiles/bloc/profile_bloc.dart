@@ -144,7 +144,10 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<AcceptFriendRequestOnProfile>(_onAcceptFriendRequestOnProfile);
     on<RejectFriendRequestOnProfile>(_onRejectFriendRequestOnProfile);
     on<ToggleProfilePostSaved>(_onToggleProfilePostSaved);
+    on<SyncProfilePostSaved>(_onSyncProfilePostSaved);
     on<ToggleProfilePostReaction>(_onToggleProfilePostReaction);
+    on<RemoveProfileHighlight>(_onRemoveProfileHighlight);
+    on<UpdateProfileHighlightTitle>(_onUpdateProfileHighlightTitle);
   }
 
   static final Map<String, ({ProfileLoaded state, DateTime fetchedAt})> _cache = {};
@@ -604,6 +607,17 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     return null;
   }
 
+  void _onSyncProfilePostSaved(
+    SyncProfilePostSaved event,
+    Emitter<ProfileState> emit,
+  ) {
+    if (state is! ProfileLoaded) return;
+    emit(_mapProfilePosts(
+      state as ProfileLoaded,
+      (p) => p.id == event.postId ? p.copyWith(isSaved: event.isSaved) : p,
+    ));
+  }
+
   Future<void> _onToggleProfilePostSaved(
     ToggleProfilePostSaved event,
     Emitter<ProfileState> emit,
@@ -622,12 +636,21 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ));
 
     try {
-      final response = await getIt<FeedRepository>().savePostById(event.postId);
+      final feedRepo = getIt<FeedRepository>();
+      final response = prevSaved
+          ? await feedRepo.unsavePostById(event.postId)
+          : await feedRepo.savePostById(event.postId);
       bool? serverIsSaved;
       if (response is Map) {
         final data = response['data'];
-        if (data is Map && data['is_saved'] is bool) {
-          serverIsSaved = data['is_saved'] as bool;
+        if (data is Map) {
+          if (data['is_saved'] is bool) {
+            serverIsSaved = data['is_saved'] as bool;
+          } else {
+            final action = data['action']?.toString().toLowerCase();
+            if (action == 'unsaved') serverIsSaved = false;
+            if (action == 'saved') serverIsSaved = true;
+          }
         } else if (response['is_saved'] is bool) {
           serverIsSaved = response['is_saved'] as bool;
         }
@@ -639,6 +662,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           (p) => p.id == event.postId ? p.copyWith(isSaved: finalSaved) : p,
         ));
       }
+      event.onCompleted?.call(finalSaved);
       Fluttertoast.showToast(
         msg: finalSaved ? "Post saved" : "Removed from saved posts",
       );
@@ -728,5 +752,46 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       }
       Fluttertoast.showToast(msg: "Failed to update reaction.");
     }
+  }
+
+  void _onRemoveProfileHighlight(
+    RemoveProfileHighlight event,
+    Emitter<ProfileState> emit,
+  ) {
+    if (state is! ProfileLoaded) return;
+    final currentState = state as ProfileLoaded;
+    final currentHighlights = currentState.highlights;
+    if (currentHighlights == null) return;
+    final updated = currentHighlights
+        .where((h) => h.id != event.highlightId)
+        .toList();
+    final nextState = currentState.copyWith(highlights: updated);
+    _updateCacheForUser(nextState);
+    emit(nextState);
+  }
+
+  void _onUpdateProfileHighlightTitle(
+    UpdateProfileHighlightTitle event,
+    Emitter<ProfileState> emit,
+  ) {
+    if (state is! ProfileLoaded) return;
+    final currentState = state as ProfileLoaded;
+    final currentHighlights = currentState.highlights;
+    if (currentHighlights == null) return;
+    final updated = currentHighlights
+        .map(
+          (h) => h.id == event.highlightId
+              ? HighlightData(
+                  id: h.id,
+                  title: event.title,
+                  coverMedia: h.coverMedia,
+                  storyCount: h.storyCount,
+                )
+              : h,
+        )
+        .toList();
+    final nextState = currentState.copyWith(highlights: updated);
+    _updateCacheForUser(nextState);
+    emit(nextState);
   }
 }

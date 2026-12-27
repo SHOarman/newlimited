@@ -14,6 +14,10 @@ import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart'
 import 'package:limlit_new/core/utils/base_bloc.dart';
 import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:get/get.dart';
 
@@ -254,9 +258,31 @@ class _ReelItemState extends State<ReelItem> {
           ),
           label: "Save",
           onTap: () {
-            context.read<FeedBloc>().add(SavePostById(post.id));
-            Fluttertoast.showToast(
-              msg: post.isSaved ? "Removed from saved posts" : "Saved post!",
+            ProfileBloc? profileBloc;
+            SavedPostsBloc? savedBloc;
+            try {
+              profileBloc = context.read<ProfileBloc>();
+            } catch (_) {}
+            try {
+              savedBloc = context.read<SavedPostsBloc>();
+            } catch (_) {}
+            context.read<FeedBloc>().add(
+              SavePostById(
+                post.id,
+                isCurrentlySaved: post.isSaved,
+                onCompleted: (isSaved) {
+                  profileBloc?.add(
+                    SyncProfilePostSaved(postId: post.id, isSaved: isSaved),
+                  );
+                  savedBloc?.add(
+                    SyncSavedPostStatus(
+                      postId: post.id,
+                      isSaved: isSaved,
+                      post: post.copyWith(isSaved: isSaved),
+                    ),
+                  );
+                },
+              ),
             );
           },
         ),
@@ -770,9 +796,31 @@ class _ReelItemState extends State<ReelItem> {
           ),
           label: "Save",
           onTap: () {
-            context.read<FeedBloc>().add(SavePostById(post.id));
-            Fluttertoast.showToast(
-              msg: post.isSaved ? "Removed from saved posts" : "Saved post!",
+            ProfileBloc? profileBloc;
+            SavedPostsBloc? savedBloc;
+            try {
+              profileBloc = context.read<ProfileBloc>();
+            } catch (_) {}
+            try {
+              savedBloc = context.read<SavedPostsBloc>();
+            } catch (_) {}
+            context.read<FeedBloc>().add(
+              SavePostById(
+                post.id,
+                isCurrentlySaved: post.isSaved,
+                onCompleted: (isSaved) {
+                  profileBloc?.add(
+                    SyncProfilePostSaved(postId: post.id, isSaved: isSaved),
+                  );
+                  savedBloc?.add(
+                    SyncSavedPostStatus(
+                      postId: post.id,
+                      isSaved: isSaved,
+                      post: post.copyWith(isSaved: isSaved),
+                    ),
+                  );
+                },
+              ),
             );
           },
         ),

@@ -22,6 +22,10 @@ import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 
 import '../../../profiles/ui/profile_page.dart';
 
@@ -303,7 +307,35 @@ class PostCard extends StatelessWidget {
                       ),
                     GestureDetector(
                       onTap: () {
-                        context.read<FeedBloc>().add(SavePostById(post.id));
+                        ProfileBloc? profileBloc;
+                        SavedPostsBloc? savedBloc;
+                        try {
+                          profileBloc = context.read<ProfileBloc>();
+                        } catch (_) {}
+                        try {
+                          savedBloc = context.read<SavedPostsBloc>();
+                        } catch (_) {}
+                        context.read<FeedBloc>().add(
+                          SavePostById(
+                            post.id,
+                            isCurrentlySaved: post.isSaved,
+                            onCompleted: (isSaved) {
+                              profileBloc?.add(
+                                SyncProfilePostSaved(
+                                  postId: post.id,
+                                  isSaved: isSaved,
+                                ),
+                              );
+                              savedBloc?.add(
+                                SyncSavedPostStatus(
+                                  postId: post.id,
+                                  isSaved: isSaved,
+                                  post: post.copyWith(isSaved: isSaved),
+                                ),
+                              );
+                            },
+                          ),
+                        );
                       },
                       behavior: HitTestBehavior.opaque,
                       child: Padding(

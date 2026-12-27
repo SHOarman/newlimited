@@ -19,12 +19,13 @@ class PostContentSelector extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    String type = post.type;
+    String type = post.type.trim().toLowerCase();
     if (hasMedia) {
+      final firstMediaType = post.media[0].mediaType.trim().toLowerCase();
       if (type == 'mixed' || post.media.length > 1) {
         type = 'image';
-      } else if (post.media[0].mediaType != type) {
-        type = post.media[0].mediaType;
+      } else if (firstMediaType == 'video' || firstMediaType == 'image' || firstMediaType == 'text') {
+        type = firstMediaType;
       }
     }
 

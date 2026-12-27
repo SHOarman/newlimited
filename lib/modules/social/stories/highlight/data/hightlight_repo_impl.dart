@@ -26,15 +26,22 @@ class HighlightRepositoryImpl implements HighlightRepository {
   }
 
   @override
-  Future<dynamic> createHighlight(String title, List<String> storyIds) async {
-    // Implementation for creating a new highlight
+  Future<dynamic> createHighlight(
+    String title,
+    List<String> storyIds, {
+    String? coverStoryId,
+    bool isPublic = true,
+  }) async {
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
+      final resolvedCoverId = (coverStoryId != null && coverStoryId.trim().isNotEmpty)
+          ? coverStoryId.trim()
+          : (storyIds.isNotEmpty ? storyIds.first : '');
       return remoteDataSource.createHighlight(
         accessToken: accessToken,
         title: title,
-        coverStoryId: storyIds.first,
-        isPublic: false,
+        coverStoryId: resolvedCoverId,
+        isPublic: isPublic,
         storyIds: storyIds,
       );
     } else {
@@ -50,7 +57,7 @@ class HighlightRepositoryImpl implements HighlightRepository {
         accessToken: accessToken,
         highlightId: highlightId,
         title: title,
-        coverStoryId: storyIds.first,
+        coverStoryId: storyIds.isNotEmpty ? storyIds.first : '',
         isPublic: false,
         storyIds: storyIds,
       );

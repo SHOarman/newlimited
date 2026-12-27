@@ -31,6 +31,9 @@ import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dar
 import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_album_tab.dart';
 import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
 
 import '../../../../shared/widgets/app_shell_view.dart';
 
@@ -741,138 +744,9 @@ class ProfilePage extends StatelessWidget {
   }
 
   Widget _buildSavedTab(ProfileModel user) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _loadSavedStories(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Padding(
-            padding: EdgeInsets.all(50.0),
-            child: Center(
-              child: CircularProgressIndicator(color: Color(0xfff50083)),
-            ),
-          );
-        }
-        
-        final savedStories = snapshot.data ?? [];
-        if (savedStories.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-            child: Center(
-              child: Text(
-                "No saved stories.\nYou can save stories from the three-dots menu when viewing a story.",
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey, fontSize: 14),
-              ),
-            ),
-          );
-        }
-        
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(2),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 3,
-            mainAxisSpacing: 3,
-          ),
-          itemCount: savedStories.length,
-          itemBuilder: (context, index) {
-            final Map<String, dynamic> item = savedStories[index];
-            final mediaUrl = item['media_url'] as String? ?? '';
-            final type = item['type'] as String? ?? 'text';
-            final textMetadata = item['text_metadata'] as String? ?? '';
-            
-            return GestureDetector(
-              onTap: () {
-                final story = StoryModel(
-                  id: item['id'] ?? '',
-                  type: type,
-                  mediaUrl: mediaUrl,
-                  textMetadata: textMetadata,
-                  thumbnailUrl: item['thumbnail_url'] ?? '',
-                  isViewed: item['is_viewed'] ?? true,
-                  allowComments: item['allow_comments'] ?? true,
-                  allowReactions: item['allow_reactions'] ?? true,
-                  hasReacted: item['has_reacted'] ?? false,
-                  reactionType: item['reaction_type'],
-                  totalComments: item['total_comments'] ?? 0,
-                  totalReactions: item['total_reactions'] ?? 0,
-                  totalViews: item['total_views'] ?? 0,
-                  videoDuration: item['video_duration'] ?? 0,
-                  createdAt: DateTime.parse(item['created_at']),
-                  expiredAt: DateTime.parse(item['expired_at']),
-                );
-                
-                final group = UserStoryGroup(
-                  user: StoryUser(
-                    id: user.id,
-                    username: item['username'] ?? user.username,
-                    fullName: item['full_name'] ?? user.fullName,
-                    avatarUrl: item['avatar_url'] ?? user.profilePicture,
-                  ),
-                  latestStory: Story(
-                    id: story.id,
-                    isViewed: story.isViewed,
-                    thumbnailUrl: story.thumbnailUrl,
-                    type: story.type,
-                  ),
-                );
-                
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => StoryPlayerPage(
-                      stories: [story],
-                      group: group,
-                      isHighlight: true,
-                    ),
-                  ),
-                );
-              },
-              child: Container(
-                color: Colors.grey[200],
-                child: type == 'text'
-                    ? Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFF833ab4), Color(0xFFfd1d1d), Color(0xFFfcb045)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.all(8),
-                        child: Text(
-                          textMetadata,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    : mediaUrl.isNotEmpty
-                        ? CachedNetworkImage(
-                            imageUrl: mediaUrl,
-                            memCacheWidth: 400,
-                            fadeInDuration: const Duration(milliseconds: 100),
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(color: Colors.grey[200]),
-                            errorWidget: (_, __, ___) => const Center(
-                              child: Icon(Icons.broken_image, color: Colors.grey),
-                            ),
-                          )
-                        : const Center(
-                            child: Icon(Icons.image, color: Colors.grey),
-                          ),
-              ),
-            );
-          },
-        );
-      },
+    return _ProfileSavedTab(
+      user: user,
+      loadSavedStories: _loadSavedStories,
     );
   }
 
@@ -1523,14 +1397,34 @@ class ProfilePage extends StatelessWidget {
                       ),
                       GestureDetector(
                         onTap: () {
-                          final nextSaved = !effectivePost.isSaved;
+                          FeedBloc? feedBloc;
+                          SavedPostsBloc? savedBloc;
+                          try {
+                            feedBloc = context.read<FeedBloc>();
+                          } catch (_) {}
+                          try {
+                            savedBloc = context.read<SavedPostsBloc>();
+                          } catch (_) {}
                           context.read<ProfileBloc>().add(
-                            ToggleProfilePostSaved(effectivePost.id),
-                          );
-                          context.read<FeedBloc>().add(
-                            SyncPostStatsInFeed(
+                            ToggleProfilePostSaved(
                               effectivePost.id,
-                              isSaved: nextSaved,
+                              onCompleted: (isSaved) {
+                                feedBloc?.add(
+                                  SyncPostStatsInFeed(
+                                    effectivePost.id,
+                                    isSaved: isSaved,
+                                  ),
+                                );
+                                savedBloc?.add(
+                                  SyncSavedPostStatus(
+                                    postId: effectivePost.id,
+                                    isSaved: isSaved,
+                                    post: effectivePost.copyWith(
+                                      isSaved: isSaved,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           );
                         },
@@ -1930,6 +1824,476 @@ class _WebShellWithLoggedInUserState extends State<_WebShellWithLoggedInUser> {
           ),
         ]);
       }
+    );
+  }
+}
+
+class _ProfileSavedTab extends StatefulWidget {
+  final ProfileModel user;
+  final Future<List<Map<String, dynamic>>> Function() loadSavedStories;
+
+  const _ProfileSavedTab({
+    required this.user,
+    required this.loadSavedStories,
+  });
+
+  @override
+  State<_ProfileSavedTab> createState() => _ProfileSavedTabState();
+}
+
+class _ProfileSavedTabState extends State<_ProfileSavedTab> {
+  static const Color _primaryColor = Color(0xfff50083);
+  int _selectedSubTab = 0; // 0 = Saved Posts, 1 = Saved Stories
+  late Future<List<Map<String, dynamic>>> _storiesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _storiesFuture = widget.loadSavedStories();
+    _fetchSavedPosts();
+  }
+
+  void _fetchSavedPosts() {
+    final targetUserId = widget.user.id.isNotEmpty
+        ? widget.user.id
+        : (getIt<AuthLocalDataSource>().getUserIdSync() ?? '');
+    if (targetUserId.isNotEmpty) {
+      context.read<SavedPostsBloc>().add(FetchSavedPostsRequested(targetUserId));
+    }
+  }
+
+  void _unsavePost(PostModel post) {
+    FeedBloc? feedBloc;
+    ProfileBloc? profileBloc;
+    try {
+      feedBloc = context.read<FeedBloc>();
+    } catch (_) {}
+    try {
+      profileBloc = context.read<ProfileBloc>();
+    } catch (_) {}
+
+    context.read<SavedPostsBloc>().add(
+      UnsaveSavedPostRequested(
+        post.id,
+        onCompleted: (isSaved) {
+          feedBloc?.add(SyncPostStatsInFeed(post.id, isSaved: isSaved));
+          profileBloc?.add(SyncProfilePostSaved(postId: post.id, isSaved: isSaved));
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3F4F6),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                _buildSegmentPill(0, 'Saved Posts', Icons.bookmark_rounded),
+                const SizedBox(width: 4),
+                _buildSegmentPill(1, 'Saved Stories', Icons.auto_stories_outlined),
+              ],
+            ),
+          ),
+        ),
+        if (_selectedSubTab == 0)
+          _buildSavedPostsSection()
+        else
+          _buildSavedStoriesSection(),
+      ],
+    );
+  }
+
+  Widget _buildSegmentPill(int index, String label, IconData icon) {
+    final isSelected = _selectedSubTab == index;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          if (_selectedSubTab != index) {
+            setState(() => _selectedSubTab = index);
+            if (index == 0) _fetchSavedPosts();
+          }
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: isSelected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: isSelected ? _primaryColor : Colors.grey[600],
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: isSelected ? _primaryColor : Colors.grey[700],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSavedPostsSection() {
+    return BlocBuilder<SavedPostsBloc, SavedPostsState>(
+      builder: (context, state) {
+        if (state is SavedPostsLoading) {
+          return const Padding(
+            padding: EdgeInsets.all(44),
+            child: Center(
+              child: CircularProgressIndicator(color: _primaryColor),
+            ),
+          );
+        }
+        if (state is SavedPostsFailure) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, color: Colors.grey, size: 36),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Failed to load saved posts',
+                    style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 10),
+                  TextButton(
+                    onPressed: _fetchSavedPosts,
+                    child: const Text('Retry', style: TextStyle(color: _primaryColor)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        if (state is SavedPostsLoaded) {
+          if (state.posts.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 42),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFFF0F6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.bookmark_border_rounded,
+                        color: _primaryColor,
+                        size: 28,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'No saved posts yet',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1F2937),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Tap the bookmark icon on any post to save it here.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: Colors.grey[600]),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 20),
+            itemCount: state.posts.length,
+            itemBuilder: (context, index) {
+              final post = state.posts[index];
+              final avatarUrl = post.user?.profilePicture ?? '';
+              final username = post.user?.username ?? '';
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFF0F1F5)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 6, 6),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundColor: Colors.grey[200],
+                            backgroundImage: avatarUrl.isNotEmpty
+                                ? CachedNetworkImageProvider(
+                                    avatarUrl,
+                                    maxWidth: 160,
+                                  )
+                                : null,
+                            child: avatarUrl.isEmpty
+                                ? const Icon(Icons.person, size: 18, color: Colors.grey)
+                                : null,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  post.user?.fullName.isNotEmpty == true
+                                      ? post.user!.fullName
+                                      : 'User',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                Text(
+                                  username.isNotEmpty
+                                      ? '@$username • ${timeAgo(post.createdAt ?? DateTime.now())}'
+                                      : timeAgo(post.createdAt ?? DateTime.now()),
+                                  style: TextStyle(
+                                    color: Colors.grey[600],
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Unsave post',
+                            icon: const Icon(
+                              Icons.bookmark_rounded,
+                              color: _primaryColor,
+                              size: 22,
+                            ),
+                            onPressed: () => _unsavePost(post),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (post.caption.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: Text(
+                          post.caption,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF1F2937),
+                          ),
+                        ),
+                      ),
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PostDetailsPage(post: post),
+                          ),
+                        );
+                      },
+                      child: PostContentSelector(post: post),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                ),
+              );
+            },
+          );
+        }
+        return const SizedBox.shrink();
+      },
+    );
+  }
+
+  Widget _buildSavedStoriesSection() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _storiesFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.all(50.0),
+            child: Center(
+              child: CircularProgressIndicator(color: _primaryColor),
+            ),
+          );
+        }
+
+        final savedStories = snapshot.data ?? [];
+        if (savedStories.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+            child: Center(
+              child: Text(
+                "No saved stories.\nYou can save stories from the three-dots menu when viewing a story.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey, fontSize: 14),
+              ),
+            ),
+          );
+        }
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(2),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 3,
+            mainAxisSpacing: 3,
+          ),
+          itemCount: savedStories.length,
+          itemBuilder: (context, index) {
+            final Map<String, dynamic> item = savedStories[index];
+            final mediaUrl = item['media_url'] as String? ?? '';
+            final type = item['type'] as String? ?? 'text';
+            final textMetadata = item['text_metadata'] as String? ?? '';
+
+            return GestureDetector(
+              onTap: () {
+                final story = StoryModel(
+                  id: item['id'] ?? '',
+                  type: type,
+                  mediaUrl: mediaUrl,
+                  textMetadata: textMetadata,
+                  thumbnailUrl: item['thumbnail_url'] ?? '',
+                  isViewed: item['is_viewed'] ?? true,
+                  allowComments: item['allow_comments'] ?? true,
+                  allowReactions: item['allow_reactions'] ?? true,
+                  hasReacted: item['has_reacted'] ?? false,
+                  reactionType: item['reaction_type'],
+                  totalComments: item['total_comments'] ?? 0,
+                  totalReactions: item['total_reactions'] ?? 0,
+                  totalViews: item['total_views'] ?? 0,
+                  videoDuration: item['video_duration'] ?? 0,
+                  createdAt: DateTime.parse(item['created_at']),
+                  expiredAt: DateTime.parse(item['expired_at']),
+                );
+
+                final group = UserStoryGroup(
+                  user: StoryUser(
+                    id: widget.user.id,
+                    username: item['username'] ?? widget.user.username,
+                    fullName: item['full_name'] ?? widget.user.fullName,
+                    avatarUrl: item['avatar_url'] ?? widget.user.profilePicture,
+                  ),
+                  latestStory: Story(
+                    id: story.id,
+                    isViewed: story.isViewed,
+                    thumbnailUrl: story.thumbnailUrl,
+                    type: story.type,
+                  ),
+                );
+
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => StoryPlayerPage(
+                      stories: [story],
+                      group: group,
+                      isHighlight: true,
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                color: Colors.grey[200],
+                child: type == 'text'
+                    ? Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Color(0xFF833ab4),
+                              Color(0xFFfd1d1d),
+                              Color(0xFFfcb045),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          textMetadata,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : mediaUrl.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: mediaUrl,
+                            memCacheWidth: 400,
+                            fadeInDuration: const Duration(milliseconds: 100),
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) =>
+                                Container(color: Colors.grey[200]),
+                            errorWidget: (_, __, ___) => const Center(
+                              child: Icon(Icons.broken_image, color: Colors.grey),
+                            ),
+                          )
+                        : const Center(
+                            child: Icon(Icons.image, color: Colors.grey),
+                          ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

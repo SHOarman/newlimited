@@ -22,15 +22,52 @@ class MediaModel {
   });
 
   factory MediaModel.fromJson(Map<String, dynamic> json) {
-    final urlStr = json['url']?.toString() ?? '';
-    String derivedType = json['media_type']?.toString() ?? '';
+    final rawUrl = json['url'] ?? json['full_url'];
+    final urlStr = (rawUrl == null ||
+            rawUrl.toString().trim().toLowerCase() == 'null')
+        ? ''
+        : rawUrl.toString().trim();
+
+    final rawThumb = json['thumbnail_url'];
+    final thumbStr = (rawThumb == null ||
+            rawThumb.toString().trim().isEmpty ||
+            rawThumb.toString().trim().toLowerCase() == 'null')
+        ? null
+        : rawThumb.toString().trim();
+
+    final rawType = (json['type'] ?? json['media_type'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    String derivedType = rawType;
     final lowerUrl = urlStr.toLowerCase();
+    final pathOnly = (Uri.tryParse(urlStr)?.path ?? urlStr).toLowerCase();
+
+    final bool isVideoExt = pathOnly.endsWith('.mp4') ||
+        pathOnly.endsWith('.mov') ||
+        pathOnly.endsWith('.webm') ||
+        pathOnly.endsWith('.mkv') ||
+        pathOnly.endsWith('.m4v') ||
+        pathOnly.endsWith('.3gp') ||
+        pathOnly.endsWith('.avi');
+    final bool isImageExt = pathOnly.endsWith('.jpg') ||
+        pathOnly.endsWith('.jpeg') ||
+        pathOnly.endsWith('.png') ||
+        pathOnly.endsWith('.webp') ||
+        pathOnly.endsWith('.gif') ||
+        pathOnly.endsWith('.heic');
 
     if (lowerUrl.contains('text_dummy_holder')) {
       derivedType = 'text';
-    } else if (lowerUrl.endsWith('.mp4') || lowerUrl.endsWith('.mov') || lowerUrl.endsWith('.mkv') || lowerUrl.endsWith('.avi')) {
+    } else if (derivedType == 'video') {
       derivedType = 'video';
-    } else if (lowerUrl.endsWith('.jpg') || lowerUrl.endsWith('.jpeg') || lowerUrl.endsWith('.png') || lowerUrl.endsWith('.webp') || lowerUrl.endsWith('.gif')) {
+    } else if (derivedType == 'image') {
+      derivedType = isVideoExt ? 'video' : 'image';
+    } else if (derivedType == 'text') {
+      derivedType = 'text';
+    } else if (isVideoExt) {
+      derivedType = 'video';
+    } else if (isImageExt || urlStr.isNotEmpty) {
       derivedType = 'image';
     }
 
@@ -39,7 +76,7 @@ class MediaModel {
       postId: json['post_id']?.toString() ?? '',
       mediaType: derivedType,
       url: urlStr,
-      thumbnailUrl: json['thumbnail_url']?.toString(),
+      thumbnailUrl: thumbStr,
       provider: json['provider']?.toString() ?? '',
       providerId: json['provider_id']?.toString() ?? '',
       createdAt: json['created_at'] != null

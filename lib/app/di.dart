@@ -35,6 +35,7 @@ import 'package:limlit_new/modules/social/reports/data/report_remote_ds.dart';
 import 'package:limlit_new/modules/social/reports/data/report_repo_impl.dart';
 import 'package:limlit_new/modules/social/reports/domain/report_repository.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
+import 'package:limlit_new/modules/social/saved/data/saved_posts_remote_ds.dart';
 import 'package:limlit_new/modules/social/saved/data/saved_posts_repo_impl.dart';
 import 'package:limlit_new/modules/social/saved/domain/saved_repository.dart';
 import 'package:limlit_new/modules/social/sound/bloc/sound_bloc.dart';
@@ -216,6 +217,9 @@ Future<void> setupDI() async {
     () => SoundRemoteDatasource(apiClient: getIt()),
   );
 
+  getIt.registerLazySingleton<SavedPostsRemoteDs>(
+    () => SavedPostsRemoteDs(getIt()),
+  );
   getIt.registerFactory<SavedPostsBloc>(() => SavedPostsBloc(getIt()));
   getIt.registerLazySingleton<SavedPostsRepository>(
     () => SavedPostsRepoImpl(getIt(), getIt()),
