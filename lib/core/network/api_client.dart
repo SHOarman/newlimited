@@ -5819,6 +5819,27 @@ class ApiClient {
     required String reportId,
     Map<String, dynamic>? data,
   }) async {
+    const validActions = {
+      'REMOVE_REVIEW',
+      'REJECT_REPORT',
+      'WARN_AUTHOR',
+      'NO_ACTION',
+    };
+    final actionTaken = (data?['action_taken'] ?? '').toString().trim();
+    final notes = (data?['notes'] ?? '').toString().trim();
+    if (!validActions.contains(actionTaken)) {
+      throw ApiException(
+        message: 'Invalid action_taken value',
+        statusCode: 400,
+      );
+    }
+    if (notes.isEmpty) {
+      throw ApiException(
+        message: 'Notes are required',
+        statusCode: 400,
+      );
+    }
+
     final uri = Uri.parse("$baseUrl/admin/support/review-reports/$reportId");
     final response = await http.put(
       uri,
@@ -5827,23 +5848,49 @@ class ApiClient {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
-      body: data != null ? jsonEncode(data) : null,
+      body: jsonEncode({
+        'action_taken': actionTaken,
+        'notes': notes,
+      }),
     );
-    if (response.statusCode >= 200 && response.statusCode < 300) {
+
+    Map<String, dynamic> decoded = {};
+    if (response.body.isNotEmpty) {
       try {
-        return jsonDecode(response.body);
-      } catch (_) {
-        return {"status": "success"};
-      }
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) decoded = parsed;
+      } catch (_) {}
     }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded.isNotEmpty ? decoded : {"status": "success"};
+    }
+    final serverMsg = decoded['message']?.toString() ?? decoded['error']?.toString();
     throw ApiException(
-      message: response.body,
+      message: response.statusCode == 404
+          ? 'Review report not found'
+          : ((serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Failed to submit action'),
       statusCode: response.statusCode,
     );
   }
 
-  Future<dynamic> adminGetAllReviewReports(String accessToken) async {
-    final uri = Uri.parse("$baseUrl/admin/support/review-reports");
+  Future<dynamic> adminGetAllReviewReports(
+    String accessToken, {
+    int page = 1,
+    int limit = 50,
+    String? search,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final safeLimit = limit.clamp(1, 100);
+    final queryParams = <String, String>{
+      'page': '$safePage',
+      'limit': '$safeLimit',
+      if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+    };
+    final uri = Uri.parse("$baseUrl/admin/support/review-reports")
+        .replace(queryParameters: queryParams);
     final response = await http.get(
       uri,
       headers: {
@@ -5854,13 +5901,18 @@ class ApiClient {
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
-        return jsonDecode(response.body);
+        return response.body.isNotEmpty ? jsonDecode(response.body) : [];
       } catch (_) {
         return [];
       }
     }
+    Map<String, dynamic> decoded = {};
+    try {
+      final parsed = jsonDecode(response.body);
+      if (parsed is Map<String, dynamic>) decoded = parsed;
+    } catch (_) {}
     throw ApiException(
-      message: response.body,
+      message: decoded['message']?.toString() ?? response.body,
       statusCode: response.statusCode,
     );
   }
@@ -5878,15 +5930,23 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
       },
     );
-    if (response.statusCode >= 200 && response.statusCode < 300) {
+    Map<String, dynamic> decoded = {};
+    if (response.body.isNotEmpty) {
       try {
-        return jsonDecode(response.body);
-      } catch (_) {
-        return {};
-      }
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) decoded = parsed;
+      } catch (_) {}
     }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded;
+    }
+    final serverMsg = decoded['message']?.toString() ?? decoded['error']?.toString();
     throw ApiException(
-      message: response.body,
+      message: response.statusCode == 404
+          ? 'Review report not found'
+          : ((serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Failed to fetch report details'),
       statusCode: response.statusCode,
     );
   }

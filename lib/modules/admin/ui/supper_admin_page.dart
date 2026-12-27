@@ -5,6 +5,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class SuperAdminState {
   static final ValueNotifier<String> activeSection = ValueNotifier<String>('Review Reports');
@@ -25,6 +26,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
 
   // Selected report for side panel
   Map<String, dynamic>? _selectedReviewReport;
+  bool _isLoadingReportDetails = false;
 
   // Search & filter
   String _searchQuery = "";
@@ -395,15 +397,116 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   // =========================================================================
   // 1. REVIEW REPORTS SECTION (NO OVERFLOW, REAL DATA ONLY)
   // =========================================================================
+  String _extractReportUserName(dynamic rawUser, {String fallback = 'User'}) {
+    if (rawUser is Map) {
+      final fullName = (rawUser['full_name'] ?? rawUser['name'] ?? '').toString().trim();
+      final username = (rawUser['username'] ?? '').toString().trim();
+      if (fullName.isNotEmpty && username.isNotEmpty) {
+        return '$fullName (@$username)';
+      }
+      if (fullName.isNotEmpty) return fullName;
+      if (username.isNotEmpty) return '@$username';
+    } else if (rawUser != null) {
+      final s = rawUser.toString().trim();
+      if (s.isNotEmpty && s.toLowerCase() != 'null') return s;
+    }
+    return fallback;
+  }
+
+  String _formatActionTakenLabel(dynamic rawAction) {
+    final s = (rawAction ?? '').toString().trim().toUpperCase();
+    switch (s) {
+      case 'REMOVE_REVIEW':
+        return 'Review Removed';
+      case 'REJECT_REPORT':
+        return 'Report Rejected';
+      case 'WARN_AUTHOR':
+        return 'Author Warned';
+      case 'NO_ACTION':
+        return 'No Action Needed';
+      default:
+        return s;
+    }
+  }
+
+  String _formatShortTimestamp(dynamic raw) {
+    if (raw == null) return '';
+    final str = raw.toString().trim();
+    if (str.isEmpty ||
+        str.toLowerCase() == 'null' ||
+        str.startsWith('0001-01-01')) {
+      return '';
+    }
+    final parsed = DateTime.tryParse(str.replaceFirst(' ', 'T'))?.toLocal();
+    if (parsed == null) return str;
+    final y = parsed.year.toString().padLeft(4, '0');
+    final m = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final mm = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  Future<void> _selectReviewReport(Map<String, dynamic> item) async {
+    final id = (item['id'] ?? item['ID'] ?? item['_id'] ?? '').toString();
+    setState(() {
+      _selectedReviewReport = Map<String, dynamic>.from(item);
+      _isLoadingReportDetails = id.isNotEmpty;
+    });
+    if (id.isEmpty) return;
+
+    final token = await _getToken();
+    if (token == null || token.isEmpty) {
+      if (mounted) setState(() => _isLoadingReportDetails = false);
+      return;
+    }
+    try {
+      final res = await getIt<ApiClient>().adminGetReviewReportDetails(
+        accessToken: token,
+        reportId: id,
+      );
+      if (!mounted) return;
+      final detailMap = (res is Map && res['data'] is Map)
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : (res is Map ? Map<String, dynamic>.from(res) : null);
+      if (detailMap != null && detailMap.isNotEmpty) {
+        setState(() {
+          _selectedReviewReport = {
+            ...item,
+            ...detailMap,
+          };
+          _isLoadingReportDetails = false;
+        });
+      } else {
+        setState(() => _isLoadingReportDetails = false);
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoadingReportDetails = false);
+      if (e.statusCode == 404) {
+        Fluttertoast.showToast(msg: 'Review report not found');
+        setState(() => _selectedReviewReport = null);
+        _loadSectionData();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingReportDetails = false);
+    }
+  }
+
   Widget _buildReviewReportsSection() {
     final filtered = _reviewReports.where((item) {
       if (item is! Map) return false;
       final id = (item['id'] ?? item['ID'] ?? item['_id'] ?? '').toString();
-      final profile = (item['reported_profile'] ?? item['reported_user'] ?? item['username'] ?? item['user_id'] ?? '').toString();
+      final reporter = _extractReportUserName(
+        item['reported_by'] ?? item['reported_profile'] ?? item['reported_user'] ?? item['username'],
+        fallback: '',
+      );
       final reason = (item['reason'] ?? item['Reason'] ?? item['description'] ?? '').toString();
-      final text = "$id $profile $reason".toLowerCase();
+      final actionTaken = (item['action_taken'] ?? '').toString();
+      final notes = (item['notes'] ?? '').toString();
+      final text = "$id $reporter $reason $actionTaken $notes".toLowerCase();
       final matchQuery = _searchQuery.isEmpty || text.contains(_searchQuery.toLowerCase());
-      final status = (item['status'] ?? item['Status'] ?? 'Pending').toString();
+      final status = (item['status'] ?? item['Status'] ?? 'PENDING').toString();
       final matchStatus = _selectedStatusFilter == "All Status" ||
           status.toLowerCase() == _selectedStatusFilter.toLowerCase();
       return matchQuery && matchStatus;
@@ -437,7 +540,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                             onChanged: (val) => setState(() => _searchQuery = val),
                             decoration: const InputDecoration(
                               prefixIcon: Icon(Icons.search, size: 18, color: Colors.grey),
-                              hintText: "Search reports by ID, profile or reason...",
+                              hintText: "Search reports by ID, reporter, reason or notes...",
                               hintStyle: TextStyle(fontSize: 12, color: Colors.grey),
                               border: InputBorder.none,
                               contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -460,8 +563,8 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                             items: const [
                               DropdownMenuItem(value: "All Status", child: Text("All Status", style: TextStyle(fontSize: 12))),
                               DropdownMenuItem(value: "Pending", child: Text("Pending", style: TextStyle(fontSize: 12))),
-                              DropdownMenuItem(value: "In Review", child: Text("In Review", style: TextStyle(fontSize: 12))),
                               DropdownMenuItem(value: "Resolved", child: Text("Resolved", style: TextStyle(fontSize: 12))),
+                              DropdownMenuItem(value: "Rejected", child: Text("Rejected", style: TextStyle(fontSize: 12))),
                             ],
                             onChanged: (val) {
                               if (val != null) setState(() => _selectedStatusFilter = val);
@@ -502,7 +605,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: SizedBox(
-                              width: 780,
+                              width: 820,
                               child: Column(
                                 children: [
                                   // Header Row
@@ -515,8 +618,8 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                     child: const Row(
                                       children: [
                                         SizedBox(width: 90, child: Text("Report ID", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
-                                        SizedBox(width: 140, child: Text("Reported Profile", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
-                                        SizedBox(width: 220, child: Text("Reason", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
+                                        SizedBox(width: 170, child: Text("Reported By", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
+                                        SizedBox(width: 210, child: Text("Reason", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
                                         SizedBox(width: 130, child: Text("Submitted", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
                                         SizedBox(width: 100, child: Text("Status", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
                                         SizedBox(width: 100, child: Text("Action", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54))),
@@ -532,57 +635,59 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                     itemCount: filtered.length,
                                     separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE5E7EB)),
                                     itemBuilder: (context, index) {
-                                      final item = filtered[index] as Map<String, dynamic>;
+                                      final item = Map<String, dynamic>.from(filtered[index] as Map);
                                       final id = (item['id'] ?? item['ID'] ?? item['_id'] ?? 'RPT-$index').toString();
-                                      final profile = (item['reported_profile'] ?? item['reported_user'] ?? item['user_id'] ?? item['username'] ?? 'User').toString();
+                                      final shortId = id.length > 8 ? '#${id.substring(0, 8)}' : id;
+                                      final reporter = _extractReportUserName(
+                                        item['reported_by'] ?? item['reported_profile'] ?? item['reported_user'] ?? item['username'],
+                                      );
                                       final reason = (item['reason'] ?? item['Reason'] ?? item['description'] ?? 'N/A').toString();
-                                      final submitted = (item['submitted'] ?? item['created_at'] ?? item['CreatedAt'] ?? 'Recent').toString();
-                                      final status = (item['status'] ?? item['Status'] ?? 'Pending').toString();
-                                      final isSelected = _selectedReviewReport?['id'] == id;
+                                      final submitted = _formatShortTimestamp(item['created_at'] ?? item['CreatedAt'] ?? item['submitted']);
+                                      final status = (item['status'] ?? item['Status'] ?? 'PENDING').toString();
+                                      final isSelected = (_selectedReviewReport?['id'] ?? _selectedReviewReport?['ID'])?.toString() == id;
 
-                                      return InkWell(
-                                        onTap: () => setState(() => _selectedReviewReport = item),
-                                        child: Container(
-                                          color: isSelected ? const Color(0xFFFAF5FF) : Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-                                          child: Row(
-                                            children: [
-                                              SizedBox(
-                                                width: 90,
-                                                child: Text(id, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12), overflow: TextOverflow.ellipsis),
-                                              ),
-                                              SizedBox(
-                                                width: 140,
-                                                child: Row(
-                                                  children: [
-                                                    CircleAvatar(
-                                                      radius: 10,
-                                                      backgroundColor: purpleColor.withValues(alpha: 0.15),
-                                                      child: Icon(Icons.person, size: 12, color: purpleColor),
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Expanded(
-                                                      child: Text(profile, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                                                    ),
-                                                  ],
+                                      return Material(
+                                        color: isSelected ? const Color(0xFFFAF5FF) : Colors.white,
+                                        child: InkWell(
+                                          onTap: () => _selectReviewReport(item),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                                            child: Row(
+                                              children: [
+                                                SizedBox(
+                                                  width: 90,
+                                                  child: Text(shortId, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12), overflow: TextOverflow.ellipsis),
                                                 ),
-                                              ),
-                                              SizedBox(
-                                                width: 220,
-                                                child: Text(reason, style: TextStyle(fontSize: 12, color: Colors.grey[800]), overflow: TextOverflow.ellipsis),
-                                              ),
-                                              SizedBox(
-                                                width: 130,
-                                                child: Text(submitted, style: TextStyle(fontSize: 11, color: Colors.grey[600]), overflow: TextOverflow.ellipsis),
-                                              ),
-                                              SizedBox(
-                                                width: 100,
-                                                child: _buildStatusPill(status),
-                                              ),
-                                              SizedBox(
-                                                width: 100,
-                                                child: InkWell(
-                                                  onTap: () => setState(() => _selectedReviewReport = item),
+                                                SizedBox(
+                                                  width: 170,
+                                                  child: Row(
+                                                    children: [
+                                                      CircleAvatar(
+                                                        radius: 11,
+                                                        backgroundColor: purpleColor.withValues(alpha: 0.14),
+                                                        child: Icon(Icons.person, size: 12, color: purpleColor),
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                      Expanded(
+                                                        child: Text(reporter, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                  width: 210,
+                                                  child: Text(reason, style: TextStyle(fontSize: 12, color: Colors.grey[800]), overflow: TextOverflow.ellipsis),
+                                                ),
+                                                SizedBox(
+                                                  width: 130,
+                                                  child: Text(submitted.isNotEmpty ? submitted : 'Recent', style: TextStyle(fontSize: 11, color: Colors.grey[600]), overflow: TextOverflow.ellipsis),
+                                                ),
+                                                SizedBox(
+                                                  width: 100,
+                                                  child: _buildStatusPill(status),
+                                                ),
+                                                SizedBox(
+                                                  width: 100,
                                                   child: Row(
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
@@ -591,8 +696,8 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                                     ],
                                                   ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       );
@@ -671,15 +776,33 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     if (report == null) return const SizedBox.shrink();
 
     final id = (report['id'] ?? report['ID'] ?? report['_id'] ?? '').toString();
-    final profile = (report['reported_profile'] ?? report['reported_user'] ?? report['user_id'] ?? report['username'] ?? 'User').toString();
+    final shortId = id.length > 10 ? '#${id.substring(0, 10)}' : id;
+    final status = (report['status'] ?? report['Status'] ?? 'PENDING').toString();
+    final isClosed = status.toUpperCase() == 'RESOLVED' || status.toUpperCase() == 'REJECTED';
+    final reporter = _extractReportUserName(
+      report['reported_by'] ?? report['reported_profile'] ?? report['reported_user'] ?? report['username'],
+    );
     final reason = (report['reason'] ?? report['Reason'] ?? 'N/A').toString();
-    final description = (report['description'] ?? report['notes'] ?? report['Notes'] ?? 'No description provided.').toString();
+    final actionTaken = (report['action_taken'] ?? '').toString().trim();
+    final notes = (report['notes'] ?? report['Notes'] ?? '').toString().trim();
+    final resolvedBy = report['resolved_by'] != null
+        ? _extractReportUserName(report['resolved_by'], fallback: '')
+        : '';
+    final resolvedAt = _formatShortTimestamp(report['resolved_at']);
+    final reviewMap = report['review'] is Map
+        ? Map<String, dynamic>.from(report['review'] as Map)
+        : null;
+    final reviewText = (reviewMap?['comment'] ?? reviewMap?['review_text'] ?? reviewMap?['text'] ?? '').toString().trim();
+    final reviewRating = reviewMap?['rating'];
+    final reviewAuthor = reviewMap != null
+        ? _extractReportUserName(reviewMap['author'] ?? reviewMap['user'], fallback: '')
+        : '';
 
     return Container(
       padding: const EdgeInsets.all(20.0),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Column(
@@ -688,84 +811,147 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                "Report Details",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+              Row(
+                children: [
+                  const Text(
+                    "Report Details",
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+                  ),
+                  if (_isLoadingReportDetails) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: purpleColor),
+                    ),
+                  ],
+                ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: purpleColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  id,
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: purpleColor),
-                ),
-              ),
+              _buildStatusPill(status),
             ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Report ID: $shortId',
+            style: TextStyle(fontSize: 11.5, color: Colors.grey[500], fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 16),
 
-          // Reported Profile
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.person_outline, size: 18, color: purpleColor),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("Reported Profile", style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-                    const SizedBox(height: 2),
-                    Text(profile, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87)),
-                  ],
-                ),
-              ),
-            ],
+          // Reported By
+          _buildDetailInfoRow(
+            icon: Icons.person_outline,
+            iconColor: purpleColor,
+            label: "Reported By",
+            value: reporter,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
           // Reason
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.warning_amber_rounded, size: 18, color: Colors.redAccent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("Reason", style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-                    const SizedBox(height: 2),
-                    Text(reason, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.black87)),
-                  ],
-                ),
-              ),
-            ],
+          _buildDetailInfoRow(
+            icon: Icons.warning_amber_rounded,
+            iconColor: Colors.redAccent,
+            label: "Reason",
+            value: reason,
           ),
-          const SizedBox(height: 14),
 
-          // Description
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.article_outlined, size: 18, color: Colors.indigo),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("Description", style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-                    const SizedBox(height: 2),
-                    Text(description, style: TextStyle(fontSize: 12, color: Colors.grey[800], height: 1.4)),
+          if (reviewText.isNotEmpty || reviewAuthor.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        reviewAuthor.isNotEmpty ? 'Review by $reviewAuthor' : 'Reported Review',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.grey[700]),
+                      ),
+                      if (reviewRating != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star_rounded, size: 14, color: Colors.amber),
+                            const SizedBox(width: 2),
+                            Text('$reviewRating', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                    ],
+                  ),
+                  if (reviewText.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(reviewText, style: TextStyle(fontSize: 12.5, color: Colors.grey[800], height: 1.4)),
                   ],
+                ],
+              ),
+            ),
+          ],
+
+          if (isClosed || actionTaken.isNotEmpty || notes.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: status.toUpperCase() == 'REJECTED'
+                    ? const Color(0xFFFEF2F2)
+                    : const Color(0xFFF0FDF4),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: (status.toUpperCase() == 'REJECTED'
+                          ? Colors.red
+                          : const Color(0xFF16A34A))
+                      .withValues(alpha: 0.25),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Resolution Details',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
+                  ),
+                  if (actionTaken.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Action: ${_formatActionTakenLabel(actionTaken)} ($actionTaken)',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                  if (notes.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Notes: $notes',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[800]),
+                    ),
+                  ],
+                  if (resolvedBy.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Resolved by: $resolvedBy',
+                      style: TextStyle(fontSize: 11.5, color: Colors.grey[700]),
+                    ),
+                  ],
+                  if (resolvedAt.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Resolved at: $resolvedAt',
+                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 20),
 
           // Action Buttons
           Row(
@@ -776,10 +962,14 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: purpleColor,
                     foregroundColor: Colors.white,
+                    elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  child: const Text("Take Action", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  child: Text(
+                    isClosed ? "Update Action" : "Take Action",
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -788,7 +978,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                 style: OutlinedButton.styleFrom(
                   side: const BorderSide(color: Color(0xFFE5E7EB)),
                   padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 child: const Text("Close", style: TextStyle(color: Colors.black87, fontSize: 13)),
               ),
@@ -799,99 +989,291 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     );
   }
 
+  Widget _buildDetailInfoRow({
+    required IconData icon,
+    required Color iconColor,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: iconColor),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+              const SizedBox(height: 2),
+              Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.black87)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   void _showConfirmActionDialog(Map<String, dynamic> report) {
     final id = (report['id'] ?? report['ID'] ?? report['_id'] ?? '').toString();
+    final notesController = TextEditingController(
+      text: (report['notes'] ?? '').toString().trim(),
+    );
+    String selectedAction = 'REMOVE_REVIEW';
+    final existingAction = (report['action_taken'] ?? '').toString().trim().toUpperCase();
+    const actionOptions = <({String value, String title, String subtitle, IconData icon, Color color})>[
+      (
+        value: 'REMOVE_REVIEW',
+        title: 'Remove Review',
+        subtitle: 'Deletes the reported review and marks report Resolved',
+        icon: Icons.delete_outline_rounded,
+        color: Color(0xFFDC2626),
+      ),
+      (
+        value: 'WARN_AUTHOR',
+        title: 'Warn Author',
+        subtitle: 'Keeps review, logs warning and marks report Resolved',
+        icon: Icons.warning_amber_rounded,
+        color: Color(0xFFD97706),
+      ),
+      (
+        value: 'NO_ACTION',
+        title: 'No Action',
+        subtitle: 'Closes report with no penalty (status: Resolved)',
+        icon: Icons.check_circle_outline_rounded,
+        color: Color(0xFF2563EB),
+      ),
+      (
+        value: 'REJECT_REPORT',
+        title: 'Reject Report',
+        subtitle: 'Dismisses invalid report (status: Rejected)',
+        icon: Icons.cancel_outlined,
+        color: Color(0xFF7C3AED),
+      ),
+    ];
+    if (actionOptions.any((a) => a.value == existingAction)) {
+      selectedAction = existingAction;
+    }
+    bool isSubmitting = false;
+
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) {
-        return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: Container(
-            width: 420,
-            padding: const EdgeInsets.all(22.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text("Confirm Action", style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 18, color: Colors.grey),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  "Are you sure you want to submit this action for report $id?",
-                  style: const TextStyle(fontSize: 13, color: Colors.black87),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(8)),
-                  child: Row(
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return Dialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(22.0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text("Action ", style: TextStyle(fontSize: 11, color: Colors.grey)),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(color: purpleColor.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(4)),
-                        child: Text("PUT", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: purpleColor)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            "Take Action on Review Report",
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      const Expanded(
-                        child: Text(
-                          "Update review report",
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis,
+                      const SizedBox(height: 6),
+                      Text(
+                        "Choose an action and provide admin notes (required).",
+                        style: TextStyle(fontSize: 12.5, color: Colors.grey[600]),
+                      ),
+                      const SizedBox(height: 14),
+                      ...actionOptions.map((opt) {
+                        final isSelected = selectedAction == opt.value;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Material(
+                            color: isSelected
+                                ? opt.color.withValues(alpha: 0.08)
+                                : const Color(0xFFF9FAFB),
+                            borderRadius: BorderRadius.circular(12),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: isSubmitting
+                                  ? null
+                                  : () => setDialogState(() => selectedAction = opt.value),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: isSelected ? opt.color : const Color(0xFFE5E7EB),
+                                    width: isSelected ? 1.5 : 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(opt.icon, size: 20, color: opt.color),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            opt.title,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: isSelected ? opt.color : const Color(0xFF111827),
+                                            ),
+                                          ),
+                                          Text(
+                                            opt.subtitle,
+                                            style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_off,
+                                      size: 18,
+                                      color: isSelected ? opt.color : Colors.grey[400],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Admin Notes *',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: notesController,
+                        enabled: !isSubmitting,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          hintText: 'Explain why this action was taken...',
+                          filled: true,
+                          fillColor: const Color(0xFFF6F7FB),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: purpleColor, width: 1.5),
+                          ),
                         ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          OutlinedButton(
+                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                            child: const Text("Cancel", style: TextStyle(color: Colors.black87)),
+                          ),
+                          const SizedBox(width: 10),
+                          ElevatedButton(
+                            onPressed: isSubmitting
+                                ? null
+                                : () async {
+                                    final trimmedNotes = notesController.text.trim();
+                                    if (trimmedNotes.isEmpty) {
+                                      Fluttertoast.showToast(msg: 'Admin notes are required');
+                                      return;
+                                    }
+                                    final token = await _getToken();
+                                    if (token == null) return;
+                                    setDialogState(() => isSubmitting = true);
+                                    try {
+                                      final res = await getIt<ApiClient>()
+                                          .adminTakeActionOnReviewReport(
+                                            accessToken: token,
+                                            reportId: id,
+                                            data: {
+                                              'action_taken': selectedAction,
+                                              'notes': trimmedNotes,
+                                            },
+                                          );
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                      Fluttertoast.showToast(
+                                        msg: 'Action saved (${_formatActionTakenLabel(selectedAction)})',
+                                      );
+                                      final updatedMap = (res is Map && res['data'] is Map)
+                                          ? Map<String, dynamic>.from(res['data'] as Map)
+                                          : null;
+                                      if (mounted && updatedMap != null) {
+                                        setState(() {
+                                          _selectedReviewReport = {
+                                            ...report,
+                                            ...updatedMap,
+                                          };
+                                        });
+                                      }
+                                      await _loadSectionData();
+                                    } on ApiException catch (e) {
+                                      if (ctx.mounted) {
+                                        setDialogState(() => isSubmitting = false);
+                                      }
+                                      if (e.statusCode == 404) {
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                        Fluttertoast.showToast(msg: 'Review report not found');
+                                        if (mounted) {
+                                          setState(() => _selectedReviewReport = null);
+                                        }
+                                        _loadSectionData();
+                                      } else {
+                                        Fluttertoast.showToast(msg: e.message);
+                                      }
+                                    } catch (e) {
+                                      if (ctx.mounted) {
+                                        setDialogState(() => isSubmitting = false);
+                                      }
+                                      Fluttertoast.showToast(msg: 'Failed: $e');
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: purpleColor,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: isSubmitting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text("Submit Action"),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text("Cancel", style: TextStyle(color: Colors.black87)),
-                    ),
-                    const SizedBox(width: 10),
-                    ElevatedButton(
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        final token = await _getToken();
-                        if (token == null) return;
-                        try {
-                          await getIt<ApiClient>().adminTakeActionOnReviewReport(
-                            accessToken: token,
-                            reportId: id,
-                            data: {
-                              "status": "resolved",
-                              "action_taken": "yes",
-                              "notes": "Action taken by admin",
-                            },
-                          );
-                          Fluttertoast.showToast(msg: "Action submitted successfully!");
-                          _loadSectionData();
-                        } catch (e) {
-                          Fluttertoast.showToast(msg: "Failed: $e");
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(backgroundColor: purpleColor, foregroundColor: Colors.white),
-                      child: const Text("Confirm Action"),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
-    );
+    ).then((_) => notesController.dispose());
   }
 
   // =========================================================================
@@ -1311,11 +1693,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                 ),
                                 if (isApproved) ...[
                                   const SizedBox(width: 5),
-                                  const Icon(
-                                    Icons.verified_rounded,
-                                    color: Color(0xFF1D9BF0),
-                                    size: 17,
-                                  ),
+                                  const VerifiedBadge(size: 17),
                                 ],
                               ],
                             ),
@@ -2325,12 +2703,13 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   // 5. PRODUCTS SECTION (REAL DATA)
   // =========================================================================
   Widget _buildProductsSection() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+        side: const BorderSide(color: Color(0xFFE5E7EB)),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2371,7 +2750,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   ),
                   title: Text(prod['title']?.toString() ?? prod['name']?.toString() ?? 'Product $index',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text("Category: ${prod['category'] ?? 'Marketplace'} â€¢ Status: ${prod['status'] ?? 'rejected'}",
+                  subtitle: Text("Category: ${prod['category'] ?? 'Marketplace'} • Status: ${prod['status'] ?? 'rejected'}",
                       style: const TextStyle(fontSize: 11)),
                 );
               },
@@ -2390,72 +2769,77 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
 
     return StatefulBuilder(
       builder: (context, setRoleState) {
-        return Container(
-          width: 480,
-          padding: const EdgeInsets.all(20.0),
-          decoration: BoxDecoration(
-            color: Colors.white,
+        return Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFFE5E7EB)),
+            side: const BorderSide(color: Color(0xFFE5E7EB)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: 480,
+            child: Padding(
+              padding: const EdgeInsets.all(20.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.security, color: Colors.purple, size: 20),
-                  SizedBox(width: 8),
-                  Text("Create System Role", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Row(
+                    children: [
+                      Icon(Icons.security, color: Colors.purple, size: 20),
+                      SizedBox(width: 8),
+                      Text("Create System Role", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: roleNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: "Role Name",
+                      hintText: "e.g. content_moderator",
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text("Is Active", style: TextStyle(fontSize: 13)),
+                    subtitle: const Text("Enable this role immediately", style: TextStyle(fontSize: 11)),
+                    value: isActiveRole,
+                    activeTrackColor: purpleColor,
+                    onChanged: (val) => setRoleState(() => isActiveRole = val),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: purpleColor,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: () async {
+                      if (roleNameCtrl.text.isEmpty) {
+                        Fluttertoast.showToast(msg: "Please enter role name");
+                        return;
+                      }
+                      final token = await _getToken();
+                      if (token == null) return;
+                      try {
+                        await getIt<ApiClient>().adminCreateRole(
+                          accessToken: token,
+                          name: roleNameCtrl.text,
+                          isActive: isActiveRole,
+                        );
+                        Fluttertoast.showToast(msg: "Role '${roleNameCtrl.text}' created!");
+                        roleNameCtrl.clear();
+                      } catch (e) {
+                        Fluttertoast.showToast(msg: "Failed: $e");
+                      }
+                    },
+                    child: const Text("Create Role"),
+                  ),
                 ],
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: roleNameCtrl,
-                decoration: const InputDecoration(
-                  labelText: "Role Name",
-                  hintText: "e.g. content_moderator",
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text("Is Active", style: TextStyle(fontSize: 13)),
-                subtitle: const Text("Enable this role immediately", style: TextStyle(fontSize: 11)),
-                value: isActiveRole,
-                activeTrackColor: purpleColor,
-                onChanged: (val) => setRoleState(() => isActiveRole = val),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: purpleColor,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: () async {
-                  if (roleNameCtrl.text.isEmpty) {
-                    Fluttertoast.showToast(msg: "Please enter role name");
-                    return;
-                  }
-                  final token = await _getToken();
-                  if (token == null) return;
-                  try {
-                    await getIt<ApiClient>().adminCreateRole(
-                      accessToken: token,
-                      name: roleNameCtrl.text,
-                      isActive: isActiveRole,
-                    );
-                    Fluttertoast.showToast(msg: "Role '${roleNameCtrl.text}' created!");
-                    roleNameCtrl.clear();
-                  } catch (e) {
-                    Fluttertoast.showToast(msg: "Failed: $e");
-                  }
-                },
-                child: const Text("Create Role"),
-              ),
-            ],
+            ),
           ),
         );
       },

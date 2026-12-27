@@ -909,7 +909,7 @@ class PostCard extends StatelessWidget {
                     ),
                     if (innerPost.user?.isVerified == true) ...[
                       const SizedBox(width: 4),
-                      const Icon(Icons.verified, color: Colors.blue, size: 14),
+                      const VerifiedBadge(size: 14),
                     ],
                   ],
                 ),

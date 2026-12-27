@@ -6,6 +6,7 @@ import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_views_model.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class ProfileViewersPage extends StatefulWidget {
   final String profileId;
@@ -532,11 +533,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
                         ),
                         if (viewer.isVerified) ...[
                           const SizedBox(width: 4),
-                          const Icon(
-                            Icons.verified_rounded,
-                            color: Color(0xFF1D9BF0),
-                            size: 16,
-                          ),
+                          const VerifiedBadge(size: 16),
                         ],
                         if (viewer.isGuest) ...[
                           const SizedBox(width: 6),

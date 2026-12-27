@@ -8,6 +8,7 @@ import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
@@ -593,11 +594,7 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
                                       ),
                                       if (widget.owner.isVerified) ...[
                                         const SizedBox(width: 4),
-                                        const Icon(
-                                          Icons.verified_rounded,
-                                          color: Color(0xFF1D9BF0),
-                                          size: 15,
-                                        ),
+                                        const VerifiedBadge(size: 15),
                                       ],
                                     ],
                                   ),

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_member_posts_controller.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_post_card.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class GroupMemberPostsPage extends StatelessWidget {
   final String groupId;
@@ -220,7 +221,7 @@ class GroupMemberPostsPage extends StatelessWidget {
                       ),
                       if (isVerified) ...[
                         const SizedBox(width: 4),
-                        const Icon(Icons.verified, color: Colors.blue, size: 16),
+                        const VerifiedBadge(size: 16),
                       ],
                       const SizedBox(width: 8),
                       Container(

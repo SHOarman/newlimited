@@ -8,6 +8,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/base_bloc.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_detail_controller.dart';
@@ -293,7 +294,7 @@ class GroupPostCard extends StatelessWidget {
                   ),
                   if (post.user?.isVerified == true) ...[
                     const SizedBox(width: 4),
-                    const Icon(Icons.verified, color: Colors.blue, size: 16),
+                    const VerifiedBadge(size: 16),
                   ],
                 ],
               ),

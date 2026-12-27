@@ -8,6 +8,7 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/review_model.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class ProfileReviewsPage extends StatefulWidget {
   final ProfileModel user;
@@ -821,7 +822,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                     ),
                     if (widget.user.isVerified) ...[
                       const SizedBox(width: 4),
-                      const Icon(Icons.verified, color: Colors.blue, size: 20),
+                      const VerifiedBadge(size: 20),
                     ],
                   ],
                 ),
@@ -985,7 +986,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                         ),
                         if (isVerified) ...[
                           const SizedBox(width: 4),
-                          const Icon(Icons.verified, color: Colors.blue, size: 15),
+                          const VerifiedBadge(size: 15),
                         ],
                         if (isOwnReview) ...[
                           const SizedBox(width: 6),

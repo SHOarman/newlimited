@@ -8,6 +8,7 @@ import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart' deferred as comments;
@@ -588,7 +589,7 @@ class _ReelItemState extends State<ReelItem> {
                         ),
                         if (user.isVerified) const SizedBox(width: 4),
                         if (user.isVerified)
-                          const Icon(Icons.verified, color: Colors.blue, size: 14),
+                          const VerifiedBadge(size: 14),
                       ],
                     ),
                   ),

@@ -669,8 +669,8 @@ class _ProfileVerificationPageState extends State<ProfileVerificationPage> {
         ] else if (_verificationStatus == 'approved') ...[
           _buildStatusBadgeCard(
             icon: Icons.verified_rounded,
-            accentColor: const Color(0xFF1D9BF0),
-            bgColor: const Color(0xFFF0F9FF),
+            accentColor: primaryColor,
+            bgColor: const Color(0xFFFFF0F6),
             badgeLabel: 'VERIFIED',
             title: 'Your Profile is Verified',
             subtitle:

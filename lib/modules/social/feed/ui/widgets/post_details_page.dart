@@ -8,6 +8,7 @@ import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
@@ -142,7 +143,7 @@ class PostDetailsPage extends StatelessWidget {
           ),
           if (post.user?.isVerified ?? false) ...[
             const SizedBox(width: 4),
-            const Icon(Icons.verified, color: Colors.blue, size: 16),
+            const VerifiedBadge(size: 16),
           ],
         ],
       ),

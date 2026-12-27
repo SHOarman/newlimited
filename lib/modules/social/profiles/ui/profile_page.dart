@@ -57,7 +57,7 @@ class ProfilePage extends StatelessWidget {
   static const Color primaryTextColor = Colors.black87;
   static const Color secondaryTextColor = Colors.black54;
   static const Color iconColor = Colors.black54;
-  static const Color verifiedBadgeColor = Colors.blue;
+  static const Color verifiedBadgeColor = Color(0xFFF50083);
 
   String? get _currentUserId => getIt<AuthLocalDataSource>().getUserIdSync();
 
@@ -1517,7 +1517,7 @@ class ProfilePage extends StatelessWidget {
                             ),
                             if (post.sharedPost!.user?.isVerified == true) ...[
                               const SizedBox(width: 4),
-                              const Icon(Icons.verified, color: Colors.blue, size: 14),
+                              const VerifiedBadge(size: 14),
                             ],
                           ],
                         ),
@@ -2413,11 +2413,7 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
                                                 if (post.user?.isVerified ==
                                                     true) ...[
                                                   const SizedBox(width: 4),
-                                                  const Icon(
-                                                    Icons.verified,
-                                                    color: Colors.blue,
-                                                    size: 14,
-                                                  ),
+                                                  const VerifiedBadge(size: 14),
                                                 ],
                                               ],
                                             ),

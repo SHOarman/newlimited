@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 
-/// Shared Twitter/Facebook-style blue verified checkmark badge used consistently
+/// Shared brand-pink verified checkmark badge used consistently
 /// next to verified user names across Feed, Profile, Stories, Comments,
-/// Reviews, Saved Posts, and Profile Viewers.
+/// Reviews, Saved Posts, Groups, Reels, and Profile Viewers.
 class VerifiedBadge extends StatelessWidget {
   final double size;
   final Color color;
 
+  static const Color brandColor = Color(0xFFF50083);
+
   const VerifiedBadge({
     super.key,
     this.size = 16,
-    this.color = const Color(0xFF1DA1F2),
+    this.color = brandColor,
   });
 
   @override

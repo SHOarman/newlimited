@@ -32,7 +32,7 @@ class ProfileHeader extends StatelessWidget {
   static const Color primaryTextColor = Colors.black87;
   static const Color secondaryTextColor = Colors.black54;
   static const Color iconColor = Colors.black54;
-  static const Color verifiedBadgeColor = Colors.blue;
+  static const Color verifiedBadgeColor = Color(0xFFF50083);
 
   @override
   Widget build(BuildContext context) {

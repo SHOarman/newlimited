@@ -7,6 +7,7 @@ import 'package:limlit_new/modules/social/comments/bloc/comment_bloc.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class CommentBottomSheet extends StatelessWidget {
   final String postId;
@@ -281,7 +282,7 @@ class CommentBottomSheet extends StatelessWidget {
                       ),
                       if (comment.isVerified) ...[
                         const SizedBox(width: 4),
-                        const Icon(Icons.verified, color: Colors.blue, size: 14),
+                        const VerifiedBadge(size: 14),
                       ],
                       const SizedBox(width: 8),
                       if (comment.isSending) ...[
