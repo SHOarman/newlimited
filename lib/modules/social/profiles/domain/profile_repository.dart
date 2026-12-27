@@ -46,6 +46,7 @@ abstract class ProfileRepository {
   Future<dynamic> remAccount();
   Future<dynamic> recordProfileView(String profileId, {required bool isGuest});
   Future<ProfileViewsResponse> getProfileViews(String profileId);
+  Future<ProfileViewStats> getProfileViewStats(String profileId);
 
   Future<dynamic> getReviews({
     required String entityId,

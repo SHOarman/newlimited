@@ -206,6 +206,16 @@ class ProfileRemoteDs {
     );
   }
 
+  Future<dynamic> getProfileViewStats(
+    String accessToken,
+    String profileId,
+  ) {
+    return apiClient.getProfileViewStats(
+      accessToken: accessToken,
+      profileId: profileId,
+    );
+  }
+
   Future<dynamic> likeReview({
     required String accessToken,
     required String reviewId,

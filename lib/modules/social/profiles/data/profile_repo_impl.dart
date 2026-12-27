@@ -29,13 +29,13 @@ class ProfileRepoImpl implements ProfileRepository {
 
   @override
   Future<ProfileModel?> getProfileDataById(String userId) async {
-    // TODO: implement getProfileDataById
     final token = await localDataSource.getToken();
     if (token != null) {
       final currentUserId = await localDataSource.getUserId();
-      if (userId != currentUserId) {
+      final targetId = userId.trim();
+      if (targetId.isNotEmpty && targetId != (currentUserId?.trim() ?? '')) {
         try {
-          await remoteDs.recordProfileView(token, userId, isGuest: false);
+          await remoteDs.recordProfileView(token, targetId, isGuest: false);
         } catch (e) {
           print("Failed to record profile view: $e");
         }
@@ -225,9 +225,15 @@ class ProfileRepoImpl implements ProfileRepository {
 
   @override
   Future<dynamic> recordProfileView(String profileId, {required bool isGuest}) async {
+    final targetId = profileId.trim();
+    if (targetId.isEmpty) return null;
+    final currentUserId = await localDataSource.getUserId();
+    if (targetId == (currentUserId?.trim() ?? '')) {
+      return null;
+    }
     final token = await localDataSource.getToken();
     if (token != null) {
-      return remoteDs.recordProfileView(token, profileId, isGuest: isGuest);
+      return remoteDs.recordProfileView(token, targetId, isGuest: isGuest);
     } else {
       throw Exception('No access token found');
     }
@@ -246,6 +252,26 @@ class ProfileRepoImpl implements ProfileRepository {
         totalViewCount: 0,
         uniqueViewers: 0,
         viewers: [],
+      );
+    } else {
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
+  Future<ProfileViewStats> getProfileViewStats(String profileId) async {
+    final token = await localDataSource.getToken();
+    if (token != null) {
+      final res = await remoteDs.getProfileViewStats(token, profileId);
+      if (res is Map<String, dynamic>) {
+        return ProfileViewStats.fromJson(res);
+      }
+      return ProfileViewStats(
+        profileId: profileId,
+        totalViews: 0,
+        uniqueUsers: 0,
+        guestViews: 0,
+        manualViews: 0,
       );
     } else {
       throw Exception('No access token found');

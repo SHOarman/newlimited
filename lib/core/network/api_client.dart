@@ -1741,10 +1741,60 @@ class ApiClient {
       } else {
         Map<String, dynamic> body = {};
         try {
-          body = jsonDecode(response.body);
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map<String, dynamic>) body = parsed;
         } catch (_) {}
+        final msg = body['message']?.toString();
         throw ApiException(
-          message: body['message'] ?? 'Failed to fetch profile views',
+          message: response.statusCode == 404
+              ? 'Profile not found'
+              : ((msg != null && msg.isNotEmpty)
+                  ? msg
+                  : 'Failed to fetch profile views'),
+          statusCode: response.statusCode,
+        );
+      }
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  // Endpoint: /user/profiles/:profileId/stats | Method: GET
+  Future<dynamic> getProfileViewStats({
+    required String accessToken,
+    required String profileId,
+  }) async {
+    final uri = Uri.parse("$baseUrl/user/profiles/$profileId/stats");
+    try {
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response.body.isNotEmpty ? jsonDecode(response.body) : {};
+      } else {
+        Map<String, dynamic> body = {};
+        try {
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map<String, dynamic>) body = parsed;
+        } catch (_) {}
+        final msg = body['message']?.toString();
+        if (response.statusCode == 404) {
+          throw ApiException(
+            message: (msg != null && msg.isNotEmpty)
+                ? msg
+                : 'Profile not found',
+            statusCode: 404,
+          );
+        }
+        throw ApiException(
+          message: (msg != null && msg.isNotEmpty)
+              ? msg
+              : 'Failed to fetch profile stats',
           statusCode: response.statusCode,
         );
       }

@@ -154,19 +154,81 @@ class ProfileHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          GestureDetector(
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProfileViewersPage(
-                    profileId: user.id,
-                    userName: user.fullName,
+          FutureBuilder<String?>(
+            initialData: getIt<AuthLocalDataSource>().getUserIdSync(),
+            future: getIt<AuthLocalDataSource>().getUserId(),
+            builder: (context, snapshot) {
+              final currentId = snapshot.data?.trim() ?? '';
+              final isOwnProfile =
+                  currentId.isNotEmpty && currentId == user.id.trim();
+
+              if (!isOwnProfile) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.visibility_outlined,
+                      size: 15,
+                      color: secondaryTextColor,
+                    ),
+                    const SizedBox(width: 6),
+                    _buildStatRow('Profile Views', user.profileViews.toString()),
+                  ],
+                );
+              }
+
+              return Material(
+                color: const Color(0xFFFFF0F6),
+                borderRadius: BorderRadius.circular(999),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ProfileViewersPage(
+                          profileId: user.id,
+                          userName: user.fullName,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0xFFF50083).withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.visibility_outlined,
+                          size: 15,
+                          color: Color(0xFFF50083),
+                        ),
+                        const SizedBox(width: 6),
+                        _buildStatRow(
+                          'Profile Views',
+                          user.profileViews.toString(),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: Color(0xFFF50083),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
             },
-            child: _buildStatRow('Profile Views', user.profileViews.toString()),
           ),
           const SizedBox(height: 8),
           Row(
@@ -319,6 +381,32 @@ class ProfileHeader extends StatelessWidget {
                 color: Colors.grey[300],
                 borderRadius: BorderRadius.circular(2),
               ),
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.visibility_outlined,
+                color: Color(0xFFF50083),
+              ),
+              title: Text(
+                "Profile Viewers (${user.profileViews})",
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.black38,
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ProfileViewersPage(
+                      profileId: user.id,
+                      userName: user.fullName,
+                    ),
+                  ),
+                );
+              },
             ),
             ListTile(
               leading: const Icon(Icons.info_outline, color: Colors.black87),

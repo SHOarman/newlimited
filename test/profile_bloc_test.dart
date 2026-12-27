@@ -84,6 +84,16 @@ class MockProfileRepository implements ProfileRepository {
       ProfileViewsResponse(profileId: profileId, totalViewCount: 0, uniqueViewers: 0, viewers: []);
 
   @override
+  Future<ProfileViewStats> getProfileViewStats(String profileId) async =>
+      ProfileViewStats(
+        profileId: profileId,
+        totalViews: 0,
+        uniqueUsers: 0,
+        guestViews: 0,
+        manualViews: 0,
+      );
+
+  @override
   Future<dynamic> getReviews({
     required String entityId,
     int page = 1,

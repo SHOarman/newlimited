@@ -739,31 +739,51 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                         spacing: 16.0,
                         runSpacing: 4.0,
                         children: [
-                          InkWell(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ProfileViewersPage(
-                                    profileId: user.id,
-                                    userName: user.fullName,
+                          Builder(
+                            builder: (context) {
+                              final isOwnProfile = userId.isEmpty ||
+                                  (currentUserId != null &&
+                                      currentUserId!.isNotEmpty &&
+                                      (userId == currentUserId ||
+                                          user.id == currentUserId));
+                              final content = Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    "Profile Views: ",
+                                    style: TextStyle(
+                                      color: Colors.grey[600],
+                                      fontSize: 13,
+                                    ),
                                   ),
-                                ),
+                                  Text(
+                                    "${user.profileViews}",
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: isOwnProfile
+                                          ? Colors.pinkAccent
+                                          : Colors.black87,
+                                    ),
+                                  ),
+                                ],
+                              );
+                              if (!isOwnProfile) return content;
+                              return InkWell(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ProfileViewersPage(
+                                        profileId: user.id,
+                                        userName: user.fullName,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: content,
                               );
                             },
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  "Profile Views: ",
-                                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                                ),
-                                Text(
-                                  "${user.profileViews}",
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
-                                ),
-                              ],
-                            ),
                           ),
                           Row(
                             mainAxisSize: MainAxisSize.min,
