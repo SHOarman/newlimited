@@ -357,6 +357,58 @@ class PostModel {
                 ? 'image'
                 : (postType.isNotEmpty ? postType : 'text')));
 
+    String cleanId(dynamic value) {
+      final s = cleanText(value);
+      if (s == '00000000-0000-0000-0000-000000000000') return '';
+      return s;
+    }
+
+    final Map<String, dynamic>? rawUserMap =
+        json['user'] is Map<String, dynamic>
+            ? json['user'] as Map<String, dynamic>
+            : (json['author'] is Map<String, dynamic>
+                ? json['author'] as Map<String, dynamic>
+                : null);
+
+    UserModel? parsedUser;
+    if (rawUserMap != null) {
+      parsedUser = UserModel.fromJson(rawUserMap);
+    } else {
+      final fallbackUserId = cleanId(json['user_id'] ?? json['author_id']);
+      final fallbackUsername = cleanText(
+        json['username'] ?? json['author_username'],
+      );
+      final fallbackFullName = cleanText(
+        json['full_name'] ?? json['author_full_name'] ?? json['author_name'],
+      );
+      final fallbackAvatar = cleanText(
+        json['profile_picture'] ??
+            json['author_profile_picture'] ??
+            json['author_avatar'] ??
+            json['avatar_url'],
+      );
+      if (fallbackUserId.isNotEmpty ||
+          fallbackUsername.isNotEmpty ||
+          fallbackFullName.isNotEmpty) {
+        parsedUser = UserModel(
+          id: fallbackUserId,
+          username: fallbackUsername,
+          fullName:
+              fallbackFullName.isNotEmpty ? fallbackFullName : fallbackUsername,
+          profilePicture: fallbackAvatar,
+        );
+      }
+    }
+
+    final String resolvedUserId = cleanId(parsedUser?.id).isNotEmpty
+        ? cleanId(parsedUser?.id)
+        : cleanId(json['user_id'] ?? json['author_id']);
+    if (parsedUser != null &&
+        cleanId(parsedUser.id).isEmpty &&
+        resolvedUserId.isNotEmpty) {
+      parsedUser = parsedUser.copyWith(id: resolvedUserId);
+    }
+
     final PostGroupInfo? parsedGroup = (json['group'] is Map<String, dynamic>)
         ? PostGroupInfo.fromJson(json['group'] as Map<String, dynamic>)
         : null;
@@ -365,7 +417,7 @@ class PostModel {
 
     return PostModel(
       id: postId,
-      userId: json['user']?['id']?.toString() ?? json['user_id']?.toString() ?? '',
+      userId: resolvedUserId,
       type: resolvedType,
       title: title,
       caption: caption,
@@ -406,7 +458,7 @@ class PostModel {
           stats['shares'] ??
           0,
 
-      user: json['user'] != null ? UserModel.fromJson(json['user']) : null,
+      user: parsedUser,
       media: mediaList,
 
       // Interaction from nested objects
@@ -509,11 +561,26 @@ class UserModel {
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    String clean(dynamic value) {
+      if (value == null) return '';
+      final s = value.toString().trim();
+      if (s.isEmpty || s.toLowerCase() == 'null') return '';
+      return s;
+    }
+
+    final rawId = clean(json['id'] ?? json['user_id']);
+    final id = rawId == '00000000-0000-0000-0000-000000000000' ? '' : rawId;
+    final username = clean(json['username'] ?? json['handle']);
+    final fullName = clean(json['full_name'] ?? json['name']);
+    final profilePicture = clean(
+      json['profile_picture'] ?? json['avatar_url'] ?? json['avatar'],
+    );
+
     return UserModel(
-      id: json['id']?.toString() ?? '',
-      username: json['username']?.toString() ?? '', // Matches JSON
-      fullName: json['full_name']?.toString() ?? json['username']?.toString() ?? '',
-      profilePicture: json['profile_picture']?.toString() ?? '', // Matches JSON
+      id: id,
+      username: username,
+      fullName: fullName.isNotEmpty ? fullName : username,
+      profilePicture: profilePicture,
       isVerified: json['is_verified'] ?? false,
       isFollowing: json['is_following'] ?? false,
       isFollowedBy: json['is_followed_by'] ?? false,

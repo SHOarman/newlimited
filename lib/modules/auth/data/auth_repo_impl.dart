@@ -36,7 +36,7 @@ class AuthRepositoryImpl implements AuthRepository {
             response['refreshToken'] ??
             '')
         .toString();
-    
+
     final userMap = data['user'] as Map<String, dynamic>? ?? {};
     final userId = userMap['id'] ?? '';
     final username = userMap['username'] ?? '';
@@ -49,7 +49,8 @@ class AuthRepositoryImpl implements AuthRepository {
 
     print('🔑 Extracted Token: $token');
     print('🔄 Extracted Refresh Token: $refreshToken');
-    print('👤 User ID: $userId, Username: $username, Role: $role, IsAdmin: $isAdmin');
+    print(
+        '👤 User ID: $userId, Username: $username, Role: $role, IsAdmin: $isAdmin');
     if (token.isEmpty) {
       throw Exception('Invalid credentials');
     }
@@ -166,8 +167,6 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<void> forgotPassword({required String email}) async {
-    // TODO: implement forgotPassword
-
     try {
       final resposne = await remote.forgotPassword(
         email: email,

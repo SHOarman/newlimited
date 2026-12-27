@@ -8,6 +8,7 @@ import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
@@ -168,6 +169,31 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
                   final post = state.posts[index];
                   final avatarUrl = post.user?.profilePicture ?? '';
                   final username = post.user?.username ?? '';
+                  final authorId = (post.user?.id.isNotEmpty == true)
+                      ? post.user!.id
+                      : post.userId;
+                  final hasAuthor = authorId.isNotEmpty &&
+                      authorId != '00000000-0000-0000-0000-000000000000';
+
+                  void openAuthorProfile({bool focusOnPost = false}) {
+                    if (hasAuthor) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ProfilePage(
+                            userId: authorId,
+                            focusPostId: focusOnPost ? post.id : null,
+                            focusPost: focusOnPost ? post : null,
+                          ),
+                        ),
+                      );
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PostDetailsPage(post: post),
+                        ),
+                      );
+                    }
+                  }
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -191,45 +217,91 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
                           padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                radius: 20,
-                                backgroundColor: Colors.grey[200],
-                                backgroundImage: avatarUrl.isNotEmpty
-                                    ? CachedNetworkImageProvider(
-                                        avatarUrl,
-                                        maxWidth: 160,
-                                      )
-                                    : null,
-                                child: avatarUrl.isEmpty
-                                    ? const Icon(Icons.person, color: Colors.grey)
-                                    : null,
-                              ),
-                              const SizedBox(width: 10),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      post.user?.fullName.isNotEmpty == true
-                                          ? post.user!.fullName
-                                          : 'User',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 14.5,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () =>
+                                        openAuthorProfile(focusOnPost: false),
+                                    child: Padding(
+                                      padding:
+                                          const EdgeInsets.symmetric(vertical: 2),
+                                      child: Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 20,
+                                            backgroundColor: Colors.grey[200],
+                                            backgroundImage: avatarUrl.isNotEmpty
+                                                ? CachedNetworkImageProvider(
+                                                    avatarUrl,
+                                                    maxWidth: 160,
+                                                  )
+                                                : null,
+                                            child: avatarUrl.isEmpty
+                                                ? const Icon(
+                                                    Icons.person,
+                                                    color: Colors.grey,
+                                                  )
+                                                : null,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        post.user?.fullName
+                                                                    .isNotEmpty ==
+                                                                true
+                                                            ? post.user!.fullName
+                                                            : (username.isNotEmpty
+                                                                ? username
+                                                                : 'User'),
+                                                        maxLines: 1,
+                                                        overflow:
+                                                            TextOverflow.ellipsis,
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          fontSize: 14.5,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (post.user?.isVerified ==
+                                                        true) ...[
+                                                      const SizedBox(width: 4),
+                                                      const Icon(
+                                                        Icons.verified,
+                                                        color: Colors.blue,
+                                                        size: 14,
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                                Text(
+                                                  username.isNotEmpty
+                                                      ? "@$username • ${timeAgo(post.createdAt ?? DateTime.now())}"
+                                                      : timeAgo(
+                                                          post.createdAt ??
+                                                              DateTime.now(),
+                                                        ),
+                                                  style: TextStyle(
+                                                    color: Colors.grey[600],
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    Text(
-                                      username.isNotEmpty
-                                          ? "@$username • ${timeAgo(post.createdAt ?? DateTime.now())}"
-                                          : timeAgo(post.createdAt ?? DateTime.now()),
-                                      style: TextStyle(
-                                        color: Colors.grey[600],
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                               IconButton(
@@ -245,24 +317,22 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
                           ),
                         ),
                         if (post.caption.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                            child: Text(
-                              post.caption,
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                color: Color(0xFF1F2937),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => openAuthorProfile(focusOnPost: true),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                              child: Text(
+                                post.caption,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  color: Color(0xFF1F2937),
+                                ),
                               ),
                             ),
                           ),
                         GestureDetector(
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => PostDetailsPage(post: post),
-                              ),
-                            );
-                          },
+                          onTap: () => openAuthorProfile(focusOnPost: true),
                           child: PostContentSelector(post: post),
                         ),
                         const SizedBox(height: 8),

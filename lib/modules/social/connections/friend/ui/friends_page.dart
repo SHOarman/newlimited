@@ -91,7 +91,8 @@ class FriendsPage extends StatelessWidget {
       backgroundColor: pageBackgroundColor,
       elevation: 0.5,
       leading: IconButton(
-        icon: const Icon(Icons.arrow_back_ios_new, color: primaryColor, size: 28),
+        icon:
+            const Icon(Icons.arrow_back_ios_new, color: primaryColor, size: 28),
         onPressed: () => Navigator.maybePop(context),
       ),
       title: const Text(
@@ -226,8 +227,8 @@ class FriendsPage extends StatelessWidget {
       action1Text: "Accept",
       action1OnTap: () {
         context.read<FriendsBloc>().add(
-          AcceptFriendRequest(item.id, item.userId),
-        );
+              AcceptFriendRequest(item.id, item.userId),
+            );
       },
       action2Text: "Reject",
       action2OnTap: () {
@@ -238,20 +239,19 @@ class FriendsPage extends StatelessWidget {
   }
 
   Widget _buildSuggestionItem(BuildContext context, FriendSuggestion itemData) {
-    final bool isRequested = itemData.friendshipStatus?.toUpperCase() == "PENDING"
+    final bool isRequested = itemData.friendshipStatus?.toUpperCase() ==
+            "PENDING"
         ? true
         : false; // Example condition, adjust based on your actual data model
 
     final bool isFollowing = itemData.isFollowing;
 
     final String name = itemData.fullName;
-    final String? avatarUrl = itemData.profilePicture.isNotEmpty
-        ? itemData.profilePicture
-        : null;
+    final String? avatarUrl =
+        itemData.profilePicture.isNotEmpty ? itemData.profilePicture : null;
     final int mutualFriends = itemData.totalScore;
-    final String detailsText = mutualFriends > 0
-        ? '👥 $mutualFriends mutual friends'
-        : '';
+    final String detailsText =
+        mutualFriends > 0 ? '👥 $mutualFriends mutual friends' : '';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
@@ -300,14 +300,13 @@ class FriendsPage extends StatelessWidget {
                       child: ElevatedButton(
                         onPressed: () {
                           if (isRequested) {
-                            // TODO: Add CancelFriendRequest event to your Bloc
                             context.read<FriendsBloc>().add(
-                              CancelFriend(itemData.id),
-                            );
+                                  CancelFriend(itemData.id),
+                                );
                           } else {
                             context.read<FriendsBloc>().add(
-                              AddFriend(itemData.id),
-                            );
+                                  AddFriend(itemData.id),
+                                );
                           }
                         },
                         style: _buttonStyle(
@@ -325,12 +324,12 @@ class FriendsPage extends StatelessWidget {
                         onPressed: () {
                           if (isFollowing) {
                             context.read<FriendsBloc>().add(
-                              UnfollowUser(itemData.id),
-                            );
+                                  UnfollowUser(itemData.id),
+                                );
                           } else {
                             context.read<FriendsBloc>().add(
-                              FollowUser(itemData.id),
-                            );
+                                  FollowUser(itemData.id),
+                                );
                           }
                         },
                         style: _buttonStyle(

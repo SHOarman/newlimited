@@ -39,7 +39,14 @@ import '../../../../shared/widgets/app_shell_view.dart';
 
 class ProfilePage extends StatelessWidget {
   final String userId;
-  const ProfilePage({super.key, this.userId = ""});
+  final String? focusPostId;
+  final PostModel? focusPost;
+  const ProfilePage({
+    super.key,
+    this.userId = "",
+    this.focusPostId,
+    this.focusPost,
+  });
 
   static const Color primaryColor = Color(0xfff50083);
   static const Color pageBackgroundColor = Color(0xFFFAFAFA);
@@ -323,7 +330,7 @@ class ProfilePage extends StatelessWidget {
         child = _buildAlbumTab(user);
         break;
       case 5:
-        child = _buildSavedTab(user);
+        child = _buildSavedTab(user, shrinkWrap: true);
         break;
       case 6:
         child = ProfileFriendsTab(user: user, state: state, physics: const NeverScrollableScrollPhysics(), shrinkWrap: true);
@@ -743,10 +750,11 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildSavedTab(ProfileModel user) {
+  Widget _buildSavedTab(ProfileModel user, {bool shrinkWrap = false}) {
     return _ProfileSavedTab(
       user: user,
       loadSavedStories: _loadSavedStories,
+      shrinkWrap: shrinkWrap,
     );
   }
 
@@ -1077,14 +1085,7 @@ class ProfilePage extends StatelessWidget {
       );
     }
 
-    if (state.userPosts == null || state.userPosts!.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(40.0),
-        child: Center(child: Text("No posts yet")),
-      );
-    }
-
-    final List<PostModel> validPosts = state.userPosts!
+    final List<PostModel> validPosts = (state.userPosts ?? const <PostModel?>[])
         .whereType<PostModel>()
         .where((p) =>
             (p.user?.id == user.id || p.userId == user.id) &&
@@ -1092,10 +1093,40 @@ class ProfilePage extends StatelessWidget {
             !GroupPostsStorage.isGroupPostSync(p.id))
         .toList();
 
+    final targetFocusId = focusPostId?.trim() ?? '';
+    if (targetFocusId.isNotEmpty &&
+        focusPost != null &&
+        !validPosts.any((p) => p.id == targetFocusId)) {
+      final hydratedPost = (focusPost!.user == null ||
+              focusPost!.user!.id.isEmpty)
+          ? focusPost!.copyWith(
+              userId: user.id,
+              user: UserModel(
+                id: user.id,
+                username: user.username,
+                fullName: user.fullName,
+                profilePicture: user.profilePicture,
+                isVerified: user.isVerified,
+              ),
+            )
+          : focusPost!;
+      validPosts.insert(0, hydratedPost);
+    }
+
     if (validPosts.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(40.0),
         child: Center(child: Text("No posts yet")),
+      );
+    }
+
+    if (targetFocusId.isNotEmpty) {
+      return _FocusedProfilePostsList(
+        posts: validPosts,
+        focusPostId: targetFocusId,
+        shrinkWrap: shrinkWrap,
+        itemBuilder: (ctx, post) =>
+            _buildEnhancedFeedCard(ctx, post, primaryColor),
       );
     }
 
@@ -1831,10 +1862,12 @@ class _WebShellWithLoggedInUserState extends State<_WebShellWithLoggedInUser> {
 class _ProfileSavedTab extends StatefulWidget {
   final ProfileModel user;
   final Future<List<Map<String, dynamic>>> Function() loadSavedStories;
+  final bool shrinkWrap;
 
   const _ProfileSavedTab({
     required this.user,
     required this.loadSavedStories,
+    this.shrinkWrap = false,
   });
 
   @override
@@ -1885,7 +1918,7 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -1910,6 +1943,15 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
         else
           _buildSavedStoriesSection(),
       ],
+    );
+
+    if (widget.shrinkWrap) {
+      return content;
+    }
+
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      child: content,
     );
   }
 
@@ -2048,6 +2090,32 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
               final post = state.posts[index];
               final avatarUrl = post.user?.profilePicture ?? '';
               final username = post.user?.username ?? '';
+              final authorId = (post.user?.id.isNotEmpty == true)
+                  ? post.user!.id
+                  : post.userId;
+              final hasAuthor = authorId.isNotEmpty &&
+                  authorId != '00000000-0000-0000-0000-000000000000';
+
+              void openAuthorProfile({bool focusOnPost = false}) {
+                if (hasAuthor) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ProfilePage(
+                        userId: authorId,
+                        focusPostId: focusOnPost ? post.id : null,
+                        focusPost: focusOnPost ? post : null,
+                      ),
+                    ),
+                  );
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PostDetailsPage(post: post),
+                    ),
+                  );
+                }
+              }
+
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
@@ -2070,45 +2138,88 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
                       padding: const EdgeInsets.fromLTRB(12, 10, 6, 6),
                       child: Row(
                         children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: Colors.grey[200],
-                            backgroundImage: avatarUrl.isNotEmpty
-                                ? CachedNetworkImageProvider(
-                                    avatarUrl,
-                                    maxWidth: 160,
-                                  )
-                                : null,
-                            child: avatarUrl.isEmpty
-                                ? const Icon(Icons.person, size: 18, color: Colors.grey)
-                                : null,
-                          ),
-                          const SizedBox(width: 10),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  post.user?.fullName.isNotEmpty == true
-                                      ? post.user!.fullName
-                                      : 'User',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => openAuthorProfile(focusOnPost: false),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: Colors.grey[200],
+                                        backgroundImage: avatarUrl.isNotEmpty
+                                            ? CachedNetworkImageProvider(
+                                                avatarUrl,
+                                                maxWidth: 160,
+                                              )
+                                            : null,
+                                        child: avatarUrl.isEmpty
+                                            ? const Icon(
+                                                Icons.person,
+                                                size: 18,
+                                                color: Colors.grey,
+                                              )
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    post.user?.fullName.isNotEmpty ==
+                                                            true
+                                                        ? post.user!.fullName
+                                                        : (username.isNotEmpty
+                                                            ? username
+                                                            : 'User'),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontWeight: FontWeight.w700,
+                                                      fontSize: 14,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (post.user?.isVerified ==
+                                                    true) ...[
+                                                  const SizedBox(width: 4),
+                                                  const Icon(
+                                                    Icons.verified,
+                                                    color: Colors.blue,
+                                                    size: 14,
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            Text(
+                                              username.isNotEmpty
+                                                  ? '@$username • ${timeAgo(post.createdAt ?? DateTime.now())}'
+                                                  : timeAgo(
+                                                      post.createdAt ??
+                                                          DateTime.now(),
+                                                    ),
+                                              style: TextStyle(
+                                                color: Colors.grey[600],
+                                                fontSize: 11.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                Text(
-                                  username.isNotEmpty
-                                      ? '@$username • ${timeAgo(post.createdAt ?? DateTime.now())}'
-                                      : timeAgo(post.createdAt ?? DateTime.now()),
-                                  style: TextStyle(
-                                    color: Colors.grey[600],
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                           IconButton(
@@ -2124,27 +2235,25 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
                       ),
                     ),
                     if (post.caption.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                        child: Text(
-                          post.caption,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: Color(0xFF1F2937),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => openAuthorProfile(focusOnPost: true),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                          child: Text(
+                            post.caption,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF1F2937),
+                            ),
                           ),
                         ),
                       ),
                     GestureDetector(
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => PostDetailsPage(post: post),
-                          ),
-                        );
-                      },
+                      onTap: () => openAuthorProfile(focusOnPost: true),
                       child: PostContentSelector(post: post),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                   ],
                 ),
               );
@@ -2294,6 +2403,146 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
           },
         );
       },
+    );
+  }
+}
+
+class _FocusedProfilePostsList extends StatefulWidget {
+  final List<PostModel> posts;
+  final String focusPostId;
+  final bool shrinkWrap;
+  final Widget Function(BuildContext context, PostModel post) itemBuilder;
+
+  const _FocusedProfilePostsList({
+    required this.posts,
+    required this.focusPostId,
+    required this.shrinkWrap,
+    required this.itemBuilder,
+  });
+
+  @override
+  State<_FocusedProfilePostsList> createState() =>
+      _FocusedProfilePostsListState();
+}
+
+class _FocusedProfilePostsListState extends State<_FocusedProfilePostsList> {
+  static const Color _primaryColor = Color(0xFFF50083);
+  final GlobalKey _targetKey = GlobalKey();
+  bool _hasScrolled = false;
+  bool _isHighlighted = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleScrollToFocusedPost();
+  }
+
+  void _scheduleScrollToFocusedPost() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future.delayed(const Duration(milliseconds: 260));
+      if (!mounted || _hasScrolled) return;
+      final ctx = _targetKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        _hasScrolled = true;
+        await Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+          alignment: 0.06,
+        );
+      }
+      await Future.delayed(const Duration(milliseconds: 2400));
+      if (mounted) {
+        setState(() => _isHighlighted = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final children = widget.posts.map((post) {
+      final isTarget = post.id == widget.focusPostId;
+      if (!isTarget) {
+        return RepaintBoundary(child: widget.itemBuilder(context, post));
+      }
+      return RepaintBoundary(
+        key: _targetKey,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 500),
+          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _isHighlighted
+                  ? _primaryColor
+                  : _primaryColor.withValues(alpha: 0.2),
+              width: _isHighlighted ? 2.0 : 1.0,
+            ),
+            boxShadow: _isHighlighted
+                ? [
+                    BoxShadow(
+                      color: _primaryColor.withValues(alpha: 0.16),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_isHighlighted)
+                Container(
+                  width: double.infinity,
+                  color: const Color(0xFFFFF0F6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.bookmark_rounded,
+                        size: 14,
+                        color: _primaryColor,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Saved Post',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _primaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              widget.itemBuilder(context, post),
+            ],
+          ),
+        ),
+      );
+    }).toList();
+
+    if (widget.shrinkWrap) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 5, bottom: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 5, bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 }

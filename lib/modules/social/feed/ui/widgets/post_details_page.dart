@@ -13,6 +13,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 
 class PostDetailsPage extends StatelessWidget {
   final PostModel post;
@@ -60,7 +61,7 @@ class PostDetailsPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildUserHeader(),
+                      _buildUserHeader(context),
                       PostContentSelector(post: post),
                       _buildActionRow(context),
                       _buildLikesAndCaption(),
@@ -79,8 +80,27 @@ class PostDetailsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildUserHeader() {
+  Widget _buildUserHeader(BuildContext context) {
+    final authorId = (post.user?.id.isNotEmpty == true)
+        ? post.user!.id
+        : post.userId;
+    final hasAuthor = authorId.isNotEmpty &&
+        authorId != '00000000-0000-0000-0000-000000000000';
+
     return ListTile(
+      onTap: hasAuthor
+          ? () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ProfilePage(
+                    userId: authorId,
+                    focusPostId: post.id,
+                    focusPost: post,
+                  ),
+                ),
+              );
+            }
+          : null,
       leading: Container(
         width: 40,
         height: 40,
@@ -99,7 +119,11 @@ class PostDetailsPage extends StatelessWidget {
         children: [
           Flexible(
             child: Text(
-              post.user?.fullName ?? 'User',
+              (post.user?.fullName.isNotEmpty == true)
+                  ? post.user!.fullName
+                  : (post.user?.username.isNotEmpty == true
+                      ? post.user!.username
+                      : 'User'),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
               style: const TextStyle(fontWeight: FontWeight.bold),
@@ -157,7 +181,11 @@ class PostDetailsPage extends StatelessWidget {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.bookmark_border, color: Color(0xfff50083), size: 24),
+            icon: Icon(
+              post.isSaved ? Icons.bookmark_rounded : Icons.bookmark_border,
+              color: const Color(0xfff50083),
+              size: 24,
+            ),
             onPressed: () {},
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
@@ -168,22 +196,31 @@ class PostDetailsPage extends StatelessWidget {
   }
 
   Widget _buildLikesAndCaption() {
+    final displayName = (post.user?.fullName.isNotEmpty == true)
+        ? post.user!.fullName
+        : (post.user?.username ?? '');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text("${post.totalLikeCount} likes", style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          RichText(
-            text: TextSpan(
-              style: const TextStyle(color: Colors.black, fontSize: 14),
-              children: [
-                TextSpan(text: "${post.user?.fullName} ", style: const TextStyle(fontWeight: FontWeight.bold)),
-                TextSpan(text: post.caption),
-              ],
+          if (post.caption.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            RichText(
+              text: TextSpan(
+                style: const TextStyle(color: Colors.black, fontSize: 14),
+                children: [
+                  if (displayName.isNotEmpty)
+                    TextSpan(
+                      text: "$displayName ",
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  TextSpan(text: post.caption),
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
