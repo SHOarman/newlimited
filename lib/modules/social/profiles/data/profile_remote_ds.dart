@@ -226,6 +226,18 @@ class ProfileRemoteDs {
     );
   }
 
+  Future<dynamic> reportReview({
+    required String accessToken,
+    required String reviewId,
+    required String reason,
+  }) async {
+    return await apiClient.reportReview(
+      accessToken: accessToken,
+      reviewId: reviewId,
+      reason: reason,
+    );
+  }
+
   Future<dynamic> reportUser({
     required String accessToken,
     required String reportedProfileId,

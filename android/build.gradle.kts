@@ -22,7 +22,7 @@ subprojects {
             if (androidExt != null) {
                 try {
                     val setNdk = androidExt.javaClass.getMethod("setNdkVersion", String::class.java)
-                    setNdk.invoke(androidExt, "28.1.13356709")
+                    setNdk.invoke(androidExt, "28.2.13676358")
                 } catch (_: Exception) {
                 }
             }

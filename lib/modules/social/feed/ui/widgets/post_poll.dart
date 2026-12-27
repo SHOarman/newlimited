@@ -158,7 +158,7 @@ class PostPoll extends StatelessWidget {
               }),
               const SizedBox(height: 2),
               Text(
-                '${totalVotes} ${totalVotes == 1 ? 'vote' : 'votes'}${isExpired ? ' • Poll ended' : ''}',
+                '$totalVotes ${totalVotes == 1 ? 'vote' : 'votes'}${isExpired ? ' • Poll ended' : ''}',
                 style: TextStyle(fontSize: 12, color: Colors.grey[600]),
               ),
             ],

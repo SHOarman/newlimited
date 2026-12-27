@@ -69,6 +69,25 @@ class CreateGroupPage extends StatelessWidget {
     _customCategoryController.clear();
   }
 
+  String _buildCategoryString(List<String> categories, {int maxLength = 100}) {
+    final buffer = StringBuffer();
+    for (final raw in categories) {
+      final item = raw.trim();
+      if (item.isEmpty) continue;
+      if (buffer.isEmpty) {
+        buffer.write(
+          item.length > maxLength ? item.substring(0, maxLength) : item,
+        );
+      } else if (buffer.length + 2 + item.length <= maxLength) {
+        buffer.write(', ');
+        buffer.write(item);
+      } else {
+        break;
+      }
+    }
+    return buffer.isEmpty ? 'General' : buffer.toString();
+  }
+
   Future<void> _submitForm(BuildContext context) async {
     if (_formKey.currentState!.validate()) {
       // Include any typed custom category even if user didn't tap Add
@@ -78,7 +97,7 @@ class CreateGroupPage extends StatelessWidget {
       final selectedCategories = _selectedCategoriesNotifier.value.isNotEmpty
           ? _selectedCategoriesNotifier.value
           : ['General'];
-      final categoryString = selectedCategories.join(', ');
+      final categoryString = _buildCategoryString(selectedCategories);
       final tagsList = selectedCategories
           .map((c) => c.trim().toLowerCase())
           .where((c) => c.isNotEmpty)
@@ -494,8 +513,10 @@ class CreateGroupPage extends StatelessWidget {
                       const SizedBox(height: 8),
                       TextFormField(
                         controller: _locationController,
+                        maxLength: 100,
                         decoration: InputDecoration(
                           hintText: "Enter location...",
+                          counterText: '',
                           filled: true,
                           fillColor: Colors.white,
                           border: OutlineInputBorder(
@@ -516,18 +537,19 @@ class CreateGroupPage extends StatelessWidget {
                       ValueListenableBuilder<bool>(
                         valueListenable: _allowPostApprovalNotifier,
                         builder: (context, allowPostApproval, _) {
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
+                          return Material(
+                            color: Colors.white,
+                            shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey[300]!),
+                              side: BorderSide(color: Colors.grey[300]!),
                             ),
+                            clipBehavior: Clip.antiAlias,
                             child: SwitchListTile(
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 4,
                               ),
-                              activeColor: primaryColor,
+                              activeThumbColor: primaryColor,
                               title: const Text(
                                 "Require Post Approval",
                                 style: TextStyle(

@@ -5,7 +5,6 @@ import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
-import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';

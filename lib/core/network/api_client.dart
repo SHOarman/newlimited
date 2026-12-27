@@ -67,17 +67,6 @@ FeedPageResult _parseFeedPageIsolate(String responseBody) {
   return const FeedPageResult(posts: []);
 }
 
-List<PostModel> _parseFeedPostsIsolate(String responseBody) {
-  final decoded = jsonDecode(responseBody);
-  if (decoded is Map && decoded['status'] == 200 && decoded['data'] is List) {
-    return (decoded['data'] as List)
-        .whereType<Map<String, dynamic>>()
-        .map((postJson) => PostModel.fromJson(postJson))
-        .toList();
-  }
-  return const [];
-}
-
 List<PostModel> _parseUserPostsIsolate(Map<String, String> params) {
   final responseBody = params['body'] ?? '';
   final userId = params['userId'] ?? '';
@@ -1527,7 +1516,6 @@ class ApiClient {
       uri,
       headers: {
         'Accept': 'application/json',
-        'Content-Type': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
     );
@@ -1556,6 +1544,65 @@ class ApiClient {
       } catch (_) {}
       throw ApiException(
         message: body['message'] ?? 'Failed to delete review',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<dynamic> reportReview({
+    required String accessToken,
+    required String reviewId,
+    required String reason,
+  }) async {
+    final uri = Uri.parse("$baseUrl/reviews/$reviewId/report");
+    final payload = {'reason': reason};
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('ðŸš€ [API REQUEST] REPORT REVIEW CALL INITIATED');
+    print(
+        '----------------------------------------------------------------------');
+    print('URL        : $uri');
+    print('Payload    : ${jsonEncode(payload)}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    final response = await http.post(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode(payload),
+    );
+
+    print('\n\n');
+    print(
+        '======================================================================');
+    print('ðŸ“¥ [API RESPONSE] REPORT REVIEW RESPONSE RECEIVED');
+    print(
+        '----------------------------------------------------------------------');
+    print('Status Code: ${response.statusCode}');
+    print('Body       : ${response.body}');
+    print(
+        '======================================================================');
+    print('\n\n');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isNotEmpty) {
+        return jsonDecode(response.body);
+      }
+      return {};
+    } else {
+      Map<String, dynamic> body = {};
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      throw ApiException(
+        message: body['message'] ?? 'Failed to report review',
         statusCode: response.statusCode,
       );
     }

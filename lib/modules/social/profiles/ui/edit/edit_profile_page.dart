@@ -280,30 +280,33 @@ class EditProfilePage extends StatelessWidget {
                     ValueListenableBuilder<bool>(
                       valueListenable: _isProfileLockedNotifier,
                       builder: (context, isLocked, _) {
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 22),
-                          decoration: BoxDecoration(
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 22),
+                          child: Material(
                             color: const Color(0xFFF9FAFB),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                          ),
-                          child: SwitchListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                            activeColor: primaryColor,
-                            secondary: Icon(
-                              isLocked ? Icons.lock_outline : Icons.lock_open_outlined,
-                              color: primaryColor,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: const BorderSide(color: Color(0xFFE5E7EB)),
                             ),
-                            title: const Text(
-                              "Lock Profile",
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                            clipBehavior: Clip.antiAlias,
+                            child: SwitchListTile(
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              activeThumbColor: primaryColor,
+                              secondary: Icon(
+                                isLocked ? Icons.lock_outline : Icons.lock_open_outlined,
+                                color: primaryColor,
+                              ),
+                              title: const Text(
+                                "Lock Profile",
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                              ),
+                              subtitle: Text(
+                                "Only accepted friends can see your bio, about details, and posts",
+                                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                              ),
+                              value: isLocked,
+                              onChanged: (val) => _isProfileLockedNotifier.value = val,
                             ),
-                            subtitle: Text(
-                              "Only accepted friends can see your bio, about details, and posts",
-                              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                            ),
-                            value: isLocked,
-                            onChanged: (val) => _isProfileLockedNotifier.value = val,
                           ),
                         );
                       },

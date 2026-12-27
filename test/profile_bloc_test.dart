@@ -1,5 +1,8 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
@@ -56,6 +59,9 @@ class MockProfileRepository implements ProfileRepository {
     String? country,
     String? gender,
     String? relationshipStatus,
+    String? familyMembers,
+    List<WorkExperienceModel>? workExperience,
+    List<EducationDetailModel>? educationDetails,
     bool? isProfileLocked,
     DateTime? dob,
     dynamic profilePicture,
@@ -105,6 +111,14 @@ class MockProfileRepository implements ProfileRepository {
   }
 
   @override
+  Future<dynamic> reportReview({
+    required String reviewId,
+    required String reason,
+  }) async {
+    return {"data": {}};
+  }
+
+  @override
   Future<dynamic> reportUser({
     required String reportedProfileId,
     required String reason,
@@ -120,13 +134,20 @@ void main() {
     late ProfileBloc profileBloc;
     late MockProfileRepository mockRepository;
 
-    setUp(() {
+    setUp(() async {
+      await getIt.reset();
+      getIt.registerSingleton<AuthLocalDataSource>(
+        AuthLocalDataSource(const FlutterSecureStorage()),
+      );
+      ProfileBloc.clearCache();
       mockRepository = MockProfileRepository();
       profileBloc = ProfileBloc(mockRepository);
     });
 
-    tearDown(() {
-      profileBloc.close();
+    tearDown(() async {
+      await profileBloc.close();
+      ProfileBloc.clearCache();
+      await getIt.reset();
     });
 
     test('Initial state MUST be ProfileInitial before calling FetchProfileData', () {

@@ -194,6 +194,20 @@ class ProfileRepoImpl implements ProfileRepository {
   }
 
   @override
+  Future<dynamic> reportReview({
+    required String reviewId,
+    required String reason,
+  }) async {
+    final token = await localDataSource.getToken();
+    if (token == null) throw Exception("Token not found");
+    return await remoteDs.reportReview(
+      accessToken: token,
+      reviewId: reviewId,
+      reason: reason,
+    );
+  }
+
+  @override
   Future<dynamic> reportUser({
     required String reportedProfileId,
     required String reason,

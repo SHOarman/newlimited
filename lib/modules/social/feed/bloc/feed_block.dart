@@ -807,7 +807,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     final String? oldSelection = newSelections[event.pollId];
     if (oldSelection == event.optionId) return;
 
-    List<PostModel> _updatePollCounts(List<PostModel> posts, String? prevId, String? nextId) {
+    List<PostModel> updatePollCounts(List<PostModel> posts, String? prevId, String? nextId) {
       return posts.map((post) {
         if (post.poll == null || post.poll!.id != event.pollId) return post;
         final updatedOptions = post.poll!.options.map((opt) {
@@ -835,7 +835,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     newSelections[event.pollId] = event.optionId;
     emit(_mapPostsInState(currentState, (post) {
       if (post.poll == null || post.poll!.id != event.pollId) return post;
-      return _updatePollCounts([post], oldSelection, event.optionId).first;
+      return updatePollCounts([post], oldSelection, event.optionId).first;
     }).copyWith(selectedPollOptions: newSelections));
 
     // Log to verify - you will see they are now correct
@@ -866,7 +866,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       }
       emit(_mapPostsInState(latestState, (post) {
         if (post.poll == null || post.poll!.id != event.pollId) return post;
-        return _updatePollCounts([post], event.optionId, oldSelection).first;
+        return updatePollCounts([post], event.optionId, oldSelection).first;
       }).copyWith(selectedPollOptions: reverted));
 
       Fluttertoast.showToast(msg: "Vote failed. Please try again.");

@@ -62,6 +62,10 @@ abstract class ProfileRepository {
 
   Future<dynamic> likeReview(String reviewId);
   Future<dynamic> deleteReview(String reviewId);
+  Future<dynamic> reportReview({
+    required String reviewId,
+    required String reason,
+  });
   Future<dynamic> reportUser({
     required String reportedProfileId,
     required String reason,

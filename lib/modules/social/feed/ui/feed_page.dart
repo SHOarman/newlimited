@@ -9,7 +9,6 @@ import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/create_post_section.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_stories_section.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_card.dart';
-import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 
@@ -369,7 +368,7 @@ class _FeedTabContentState extends State<_FeedTabContent>
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: ListView.builder(
             padding: const EdgeInsets.only(top: 5, bottom: 20),
-            cacheExtent: 600,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),

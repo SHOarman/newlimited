@@ -373,8 +373,10 @@ class EditGroupPage extends StatelessWidget {
                       const SizedBox(height: 8),
                       TextFormField(
                         controller: _locationController,
+                        maxLength: 100,
                         decoration: InputDecoration(
                           hintText: "Enter location...",
+                          counterText: '',
                           filled: true,
                           fillColor: Colors.white,
                           border: OutlineInputBorder(
@@ -395,18 +397,19 @@ class EditGroupPage extends StatelessWidget {
                       ValueListenableBuilder<bool>(
                         valueListenable: _allowPostApprovalNotifier,
                         builder: (context, allowPostApproval, _) {
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
+                          return Material(
+                            color: Colors.white,
+                            shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey[300]!),
+                              side: BorderSide(color: Colors.grey[300]!),
                             ),
+                            clipBehavior: Clip.antiAlias,
                             child: SwitchListTile(
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 4,
                               ),
-                              activeColor: primaryColor,
+                              activeThumbColor: primaryColor,
                               title: const Text(
                                 "Require Post Approval",
                                 style: TextStyle(
