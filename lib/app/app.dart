@@ -44,6 +44,7 @@ class MyApp extends StatelessWidget {
         ),
       ],
       child: GetMaterialApp(
+        navigatorKey: appNavigatorKey,
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           fontFamily: 'Inter',

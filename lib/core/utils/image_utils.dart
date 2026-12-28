@@ -100,3 +100,104 @@ Future<File> compressImageForUpload(
 
   return currentFile;
 }
+
+String _toJpegFilename(String rawName) {
+  final trimmed = rawName.trim();
+  if (trimmed.isEmpty) {
+    return 'img_${DateTime.now().millisecondsSinceEpoch}.jpg';
+  }
+  final dotIdx = trimmed.lastIndexOf('.');
+  if (dotIdx <= 0) return '$trimmed.jpg';
+  final ext = trimmed.substring(dotIdx).toLowerCase();
+  if (ext == '.jpg' || ext == '.jpeg') return trimmed;
+  return '${trimmed.substring(0, dotIdx)}.jpg';
+}
+
+/// Silently compresses an [XFile] into a compact JPEG byte buffer
+/// (default target <= [maxBytes], 240 KB) for fast, low-load server uploads
+/// on both Mobile (native background thread) and Web, without showing any UI
+/// interruption or throwing if compression is unavailable.
+Future<({String filename, Uint8List bytes})> compressXFileForUpload(
+  XFile file, {
+  int maxDimension = 1280,
+  int initialQuality = 72,
+  int maxBytes = 240 * 1024,
+}) async {
+  final fallbackName = file.name.trim().isNotEmpty
+      ? file.name.trim()
+      : 'img_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+  if (!kIsWeb && file.path.isNotEmpty) {
+    try {
+      final compressedFile = await compressImageForUpload(
+        file.path,
+        maxDimension: maxDimension,
+        initialQuality: initialQuality,
+        maxBytes: maxBytes,
+      );
+      if (await compressedFile.exists()) {
+        final outBytes = await compressedFile.readAsBytes();
+        final wasTempFile = compressedFile.path != file.path;
+        if (wasTempFile) {
+          try {
+            await compressedFile.delete();
+          } catch (_) {}
+        }
+        if (outBytes.isNotEmpty) {
+          return (
+            filename: wasTempFile ? _toJpegFilename(fallbackName) : fallbackName,
+            bytes: outBytes,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Silent mobile image compression fallback: $e');
+    }
+  }
+
+  final originalBytes = await file.readAsBytes();
+  if (originalBytes.isEmpty) {
+    return (filename: fallbackName, bytes: originalBytes);
+  }
+
+  final lower = fallbackName.toLowerCase();
+  final isAlreadyJpg = lower.endsWith('.jpg') || lower.endsWith('.jpeg');
+  if (isAlreadyJpg && originalBytes.length <= maxBytes) {
+    return (filename: fallbackName, bytes: originalBytes);
+  }
+
+  Uint8List bestBytes = originalBytes;
+  bool convertedToJpeg = isAlreadyJpg;
+  final passes = <({int dim, int quality})>[
+    (dim: maxDimension, quality: initialQuality),
+    (dim: 960, quality: 58),
+    (dim: 800, quality: 46),
+  ];
+
+  for (final pass in passes) {
+    try {
+      final compressed = await FlutterImageCompress.compressWithList(
+        bestBytes,
+        minWidth: pass.dim,
+        minHeight: pass.dim,
+        quality: pass.quality,
+        format: CompressFormat.jpeg,
+        keepExif: false,
+      );
+      if (compressed.isNotEmpty &&
+          (compressed.length < bestBytes.length || !convertedToJpeg)) {
+        bestBytes = compressed;
+        convertedToJpeg = true;
+        if (bestBytes.length <= maxBytes) break;
+      }
+    } catch (e) {
+      debugPrint('Silent byte image compression pass skipped: $e');
+      break;
+    }
+  }
+
+  return (
+    filename: convertedToJpeg ? _toJpegFilename(fallbackName) : fallbackName,
+    bytes: bestBytes,
+  );
+}

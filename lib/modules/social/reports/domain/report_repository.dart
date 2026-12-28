@@ -1,7 +1,23 @@
+import 'package:image_picker/image_picker.dart';
+
 abstract class ReportRepository {
-  Future<dynamic> sendReport(String reportedProfileId,String reason,String description,String fileType,String fileUrl,);
+  Future<dynamic> sendReport(
+    String reportedProfileId,
+    String reason,
+    String description,
+    String fileType,
+    String fileUrl, {
+    List<XFile> evidenceFiles = const [],
+  });
   Future<dynamic> getReporLists();
-   /// Deletes a specific report using its ID and required form-data parameters.
+  Future<Map<String, dynamic>> getReportById(String reportId);
+  Future<Map<String, dynamic>> updateReport({
+    required String reportId,
+    required String reportedProfileId,
+    String? reason,
+    String? description,
+    List<XFile> evidenceFiles = const [],
+  });
   Future<Map<String, dynamic>> deleteReport({
     required String reportId,
     required String reportedProfileId,

@@ -161,12 +161,32 @@ class ProfileActions extends StatelessWidget {
     );
   }
 
+  Widget _buttonLabel(IconData icon, String label, {double iconSize = 17}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: iconSize),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFollowButton(BuildContext context, bool isFollowing) {
     final user = state.user;
     if (isFollowing) {
       return SizedBox(
         height: 40,
-        child: ElevatedButton.icon(
+        child: ElevatedButton(
           onPressed: () {
             context.read<ProfileBloc>().add(
                   ToggleFollowUser(
@@ -175,13 +195,6 @@ class ProfileActions extends StatelessWidget {
                   ),
                 );
           },
-          icon: const Icon(Icons.check_rounded, size: 17),
-          label: const Text(
-            'Following',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-          ),
           style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFFF0F2F5),
             foregroundColor: const Color(0xFF1F2937),
@@ -189,8 +202,9 @@ class ProfileActions extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
           ),
+          child: _buttonLabel(Icons.check_rounded, 'Following'),
         ),
       );
     }
@@ -198,7 +212,7 @@ class ProfileActions extends StatelessWidget {
     final followLabel = user.isFollowedBy ? 'Follow Back' : 'Follow';
     return SizedBox(
       height: 40,
-      child: OutlinedButton.icon(
+      child: OutlinedButton(
         onPressed: () {
           context.read<ProfileBloc>().add(
                 ToggleFollowUser(
@@ -207,13 +221,6 @@ class ProfileActions extends StatelessWidget {
                 ),
               );
         },
-        icon: const Icon(Icons.add_rounded, size: 18),
-        label: Text(
-          followLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-        ),
         style: OutlinedButton.styleFrom(
           foregroundColor: primaryColor,
           backgroundColor: const Color(0xFFFFF0F6),
@@ -221,8 +228,9 @@ class ProfileActions extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
+        child: _buttonLabel(Icons.add_rounded, followLabel, iconSize: 18),
       ),
     );
   }
@@ -234,15 +242,8 @@ class ProfileActions extends StatelessWidget {
   }) {
     return SizedBox(
       height: 40,
-      child: ElevatedButton.icon(
+      child: ElevatedButton(
         onPressed: onTap,
-        icon: Icon(icon, size: 17),
-        label: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-        ),
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryColor,
           foregroundColor: Colors.white,
@@ -250,8 +251,9 @@ class ProfileActions extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
+        child: _buttonLabel(icon, label),
       ),
     );
   }
@@ -263,15 +265,8 @@ class ProfileActions extends StatelessWidget {
   }) {
     return SizedBox(
       height: 40,
-      child: ElevatedButton.icon(
+      child: ElevatedButton(
         onPressed: onTap,
-        icon: Icon(icon, size: 17),
-        label: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-        ),
         style: ElevatedButton.styleFrom(
           backgroundColor: const Color(0xFFF0F2F5),
           foregroundColor: const Color(0xFF1F2937),
@@ -281,6 +276,7 @@ class ProfileActions extends StatelessWidget {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
+        child: _buttonLabel(icon, label),
       ),
     );
   }
@@ -288,15 +284,8 @@ class ProfileActions extends StatelessWidget {
   Widget _connectedButton(BuildContext context, {required VoidCallback onTap}) {
     return SizedBox(
       height: 40,
-      child: OutlinedButton.icon(
+      child: OutlinedButton(
         onPressed: onTap,
-        icon: const Icon(Icons.how_to_reg_rounded, size: 17),
-        label: const Text(
-          'Connected',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-        ),
         style: OutlinedButton.styleFrom(
           foregroundColor: primaryColor,
           backgroundColor: const Color(0xFFFFF0F6),
@@ -304,8 +293,9 @@ class ProfileActions extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
+        child: _buttonLabel(Icons.how_to_reg_rounded, 'Connected'),
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as pkg_http;
 import 'package:http_parser/http_parser.dart';
+import 'package:limlit_new/core/utils/image_utils.dart';
 import 'package:limlit_new/modules/social/moderation/block/data/model/blocked_user.dart';
 import 'package:limlit_new/modules/social/posts/create/data/models/create_post_request.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
@@ -82,6 +83,12 @@ List<PostModel> _parseUserPostsIsolate(Map<String, String> params) {
   return const [];
 }
 
+typedef AccountSuspendedHandler = Future<void> Function({
+  required String reason,
+  String? suspendedUntil,
+  required bool isLoginAttempt,
+});
+
 class ApiClient {
   final String baseUrl;
   static const String refreshTokenEndpoint = "/auth/user/refresh-token";
@@ -89,11 +96,103 @@ class ApiClient {
   Future<String?> Function()? getRefreshToken;
   Future<void> Function(String accessToken, String? refreshToken)?
       onTokenRefreshed;
+  AccountSuspendedHandler? onAccountSuspended;
   Future<String?>? _ongoingRefresh;
+  bool _handlingSuspension = false;
 
   late final AuthenticatedHttpClient http = AuthenticatedHttpClient(this);
 
   ApiClient(this.baseUrl);
+
+  ({bool isSuspended, String reason, String? suspendedUntil})
+      _parseSuspendedResponse(pkg_http.Response response) {
+    if (response.statusCode != 403 || response.body.trim().isEmpty) {
+      return (isSuspended: false, reason: '', suspendedUntil: null);
+    }
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) {
+        return (isSuspended: false, reason: '', suspendedUntil: null);
+      }
+      final dataMap = decoded['data'] is Map ? decoded['data'] as Map : null;
+      final suspendedFlag =
+          decoded['suspended'] == true || dataMap?['suspended'] == true;
+      if (!suspendedFlag) {
+        return (isSuspended: false, reason: '', suspendedUntil: null);
+      }
+      final reason = (decoded['suspended_reason'] ??
+              dataMap?['suspended_reason'] ??
+              decoded['reason'] ??
+              dataMap?['reason'] ??
+              decoded['message'] ??
+              dataMap?['message'] ??
+              '')
+          .toString()
+          .trim();
+      final untilRaw = (decoded['suspended_until'] ??
+              dataMap?['suspended_until'] ??
+              decoded['suspend_until'] ??
+              dataMap?['suspend_until'])
+          ?.toString()
+          .trim();
+      return (
+        isSuspended: true,
+        reason: reason,
+        suspendedUntil: (untilRaw != null &&
+                untilRaw.isNotEmpty &&
+                !untilRaw.startsWith('0001-01-01'))
+            ? untilRaw
+            : null,
+      );
+    } catch (_) {
+      return (isSuspended: false, reason: '', suspendedUntil: null);
+    }
+  }
+
+  String _formatSuspendedMessage(String reason) {
+    final clean = reason.trim();
+    if (clean.isEmpty) return 'Account suspended';
+    if (clean.toLowerCase().startsWith('account suspended')) return clean;
+    return 'Account suspended: $clean';
+  }
+
+  Future<void> _notifyIfSuspended(
+    pkg_http.Response response, {
+    Uri? requestUrl,
+  }) async {
+    final info = _parseSuspendedResponse(response);
+    if (!info.isSuspended) return;
+
+    final path = requestUrl?.path.toLowerCase() ?? '';
+    final isLoginAttempt = path.endsWith('/auth/user/login');
+
+    if (isLoginAttempt) {
+      if (onAccountSuspended != null) {
+        await onAccountSuspended!(
+          reason: info.reason,
+          suspendedUntil: info.suspendedUntil,
+          isLoginAttempt: true,
+        );
+      }
+      return;
+    }
+
+    if (_handlingSuspension) return;
+    _handlingSuspension = true;
+    try {
+      if (onAccountSuspended != null) {
+        await onAccountSuspended!(
+          reason: info.reason,
+          suspendedUntil: info.suspendedUntil,
+          isLoginAttempt: false,
+        );
+      }
+    } finally {
+      Future.delayed(const Duration(seconds: 3), () {
+        _handlingSuspension = false;
+      });
+    }
+  }
 
   bool _isTokenExpired(pkg_http.Response response) {
     if (response.statusCode == 401) {
@@ -216,6 +315,7 @@ class ApiClient {
       }
     }
 
+    await _notifyIfSuspended(response, requestUrl: response.request?.url);
     return response;
   }
 
@@ -232,11 +332,19 @@ class ApiClient {
     );
 
     print("📥 Refresh token status: ${response.statusCode}");
+    await _notifyIfSuspended(response, requestUrl: uri);
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     } else {
       print("❌ Refresh token failed with status code: ${response.statusCode}");
       print("❌ Response body: ${response.body}");
+      final suspendedInfo = _parseSuspendedResponse(response);
+      if (suspendedInfo.isSuspended) {
+        throw ApiException(
+          message: _formatSuspendedMessage(suspendedInfo.reason),
+          statusCode: response.statusCode,
+        );
+      }
       Map<String, dynamic> error = {};
       try {
         error = jsonDecode(response.body);
@@ -265,9 +373,20 @@ class ApiClient {
     if (response.statusCode == 200) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     } else {
-      final error = jsonDecode(response.body);
+      final suspendedInfo = _parseSuspendedResponse(response);
+      if (suspendedInfo.isSuspended) {
+        throw ApiException(
+          message: _formatSuspendedMessage(suspendedInfo.reason),
+          statusCode: response.statusCode,
+        );
+      }
+      Map<String, dynamic> error = {};
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) error = decoded;
+      } catch (_) {}
       throw ApiException(
-        message: error['message'] ?? 'Login failed',
+        message: error['message']?.toString() ?? 'Login failed',
         statusCode: response.statusCode,
       );
     }
@@ -3796,44 +3915,94 @@ class ApiClient {
   }
 
   // Create Report
-  // Endpoint: /user/report | Method: POST
+  // Endpoint: /user/report | Method: POST (multipart/form-data)
   Future<Map<String, dynamic>> createReport({
     required String accessToken,
     required String reportedProfileId,
     required String reason,
     required String description,
-    required String fileType,
-    required String fileUrl,
+    String fileType = '',
+    String fileUrl = '',
+    List<XFile> evidenceFiles = const [],
   }) async {
     final uri = Uri.parse("$baseUrl/user/report");
 
     try {
-      final response = await _executeWithRetry((t) async {
-        // 1. Create a Multipart Request instead of a standard POST
-        var request = pkg_http.MultipartRequest("POST", uri);
+      final preparedFiles = <({String name, List<int> bytes})>[];
+      for (final file in evidenceFiles) {
+        final compressed = await compressXFileForUpload(
+          file,
+          maxDimension: 1280,
+          initialQuality: 72,
+          maxBytes: 240 * 1024,
+        );
+        if (compressed.bytes.isNotEmpty) {
+          preparedFiles.add((
+            name: compressed.filename,
+            bytes: compressed.bytes,
+          ));
+        }
+      }
 
-        // 2. Add Headers
+      final response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("POST", uri);
+
         request.headers.addAll({
           "Authorization": "Bearer $t",
           "Accept": "application/json",
         });
 
-        // 3. Add Fields (This is the "form-data" part)
         request.fields['reported_profile_id'] = reportedProfileId;
         request.fields['reason'] = reason;
-        request.fields['description'] = description;
-        request.fields['file_type'] = fileType;
-        request.fields['file_url'] = fileUrl;
+        if (description.trim().isNotEmpty) {
+          request.fields['description'] = description.trim();
+        }
+        if (preparedFiles.isNotEmpty) {
+          request.fields['file_type'] =
+              fileType.trim().isNotEmpty ? fileType.trim() : 'image';
+          for (final item in preparedFiles) {
+            request.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                'file_url',
+                item.bytes,
+                filename: item.name,
+                contentType: _getMediaType(item.name, 'image', 'jpeg'),
+              ),
+            );
+          }
+        } else if (fileUrl.trim().isNotEmpty &&
+            fileUrl.trim().toLowerCase() != 'image.jpg') {
+          if (fileType.trim().isNotEmpty) {
+            request.fields['file_type'] = fileType.trim();
+          }
+          request.fields['file_url'] = fileUrl.trim();
+        }
 
-        // 4. Send the request
         final streamedResponse = await request.send();
-
-        // 5. Convert streamed response to standard response to read the body
         return pkg_http.Response.fromStream(streamedResponse);
       }, accessToken);
 
       print("Response of the report: ${response.body}");
-      return jsonDecode(response.body);
+      Map<String, dynamic> decoded = {};
+      try {
+        final raw = jsonDecode(response.body);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {
+          'status': decoded['status'] ?? response.statusCode,
+          ...decoded,
+        };
+      }
+      throw ApiException(
+        message: decoded['message']?.toString() ??
+            decoded['error']?.toString() ??
+            'Failed to submit report',
+        statusCode: response.statusCode,
+      );
+    } on ApiException {
+      rethrow;
     } catch (e) {
       print("CreateReport Error: $e");
       throw Exception("CreateReport API call failed: $e");
@@ -4245,34 +4414,23 @@ class ApiClient {
   Future<Map<String, dynamic>> deleteReport({
     required String accessToken,
     required String reportId,
-    required String reportedProfileId,
-    required String reason,
-    required String description,
-    required String fileType,
-    required String fileUrl,
+    String reportedProfileId = '',
+    String reason = '',
+    String description = '',
+    String fileType = '',
+    String fileUrl = '',
   }) async {
     final uri = Uri.parse("$baseUrl/user/report/$reportId");
 
     try {
       final response = await _executeWithRetry((t) async {
-        // 1. Create a Multipart Request for form-data
-        var request = pkg_http.MultipartRequest("DELETE", uri);
-
-        // 2. Add Headers
-        request.headers.addAll({
-          "Authorization": "Bearer $t",
-          "Accept": "application/json",
-        });
-
-        // 3. Add Form Fields (As per the tooltip in your image)
-        request.fields['reported_profile_id'] = reportedProfileId;
-        request.fields['reason'] = reason;
-        request.fields['description'] = description;
-        request.fields['file_type'] = fileType;
-        request.fields['file_url'] = fileUrl;
-
-        final streamedResponse = await request.send();
-        return pkg_http.Response.fromStream(streamedResponse);
+        return http.delete(
+          uri,
+          headers: {
+            "Authorization": "Bearer $t",
+            "Accept": "application/json",
+          },
+        );
       }, accessToken);
 
       print("Delete Report Response: ${response.body}");
@@ -4281,7 +4439,11 @@ class ApiClient {
         return {"status": 204, "message": "Report deleted successfully"};
       }
 
-      return jsonDecode(response.body);
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return {'status': decoded['status'] ?? response.statusCode, ...decoded};
+      }
+      return {"status": response.statusCode, "message": "Report deleted"};
     } catch (e) {
       throw Exception("DeleteReport API call failed: $e");
     }
@@ -4303,39 +4465,90 @@ class ApiClient {
           "Content-Type": "application/json",
         },
       );
-      return jsonDecode(response.body);
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return {"status": response.statusCode, "data": decoded};
     } catch (e) {
       throw Exception("GetReportById error: $e");
     }
   }
 
   // Update Report By ID
-  // Endpoint: /user/report/:id | Method: PUT
+  // Endpoint: /user/report/:id | Method: PUT (multipart/form-data)
   Future<Map<String, dynamic>> updateReport({
     required String accessToken,
     required String reportId,
     required String reportedProfileId,
     String? reason,
     String? description,
+    List<XFile> evidenceFiles = const [],
   }) async {
     final uri = Uri.parse("$baseUrl/user/report/$reportId");
     try {
-      final request = pkg_http.MultipartRequest("PUT", uri);
-      request.headers.addAll({
-        "Authorization": "Bearer $accessToken",
-        "Accept": "application/json",
-      });
-      request.fields['reported_profile_id'] = reportedProfileId;
-      if (reason != null && reason.isNotEmpty) {
-        request.fields['reason'] = reason;
-      }
-      if (description != null && description.isNotEmpty) {
-        request.fields['description'] = description;
+      final preparedFiles = <({String name, List<int> bytes})>[];
+      for (final file in evidenceFiles) {
+        final compressed = await compressXFileForUpload(
+          file,
+          maxDimension: 1280,
+          initialQuality: 72,
+          maxBytes: 240 * 1024,
+        );
+        if (compressed.bytes.isNotEmpty) {
+          preparedFiles.add((
+            name: compressed.filename,
+            bytes: compressed.bytes,
+          ));
+        }
       }
 
-      final streamedResponse = await request.send();
-      final response = await pkg_http.Response.fromStream(streamedResponse);
-      return jsonDecode(response.body);
+      final response = await _executeWithRetry((t) async {
+        final request = pkg_http.MultipartRequest("PUT", uri);
+        request.headers.addAll({
+          "Authorization": "Bearer $t",
+          "Accept": "application/json",
+        });
+        if (reportedProfileId.trim().isNotEmpty) {
+          request.fields['reported_profile_id'] = reportedProfileId.trim();
+        }
+        if (reason != null && reason.trim().isNotEmpty) {
+          request.fields['reason'] = reason.trim();
+        }
+        if (description != null) {
+          request.fields['description'] = description.trim();
+        }
+        if (preparedFiles.isNotEmpty) {
+          request.fields['file_type'] = 'image';
+          for (final item in preparedFiles) {
+            request.files.add(
+              pkg_http.MultipartFile.fromBytes(
+                'file_url',
+                item.bytes,
+                filename: item.name,
+                contentType: _getMediaType(item.name, 'image', 'jpeg'),
+              ),
+            );
+          }
+        }
+
+        final streamedResponse = await request.send();
+        return pkg_http.Response.fromStream(streamedResponse);
+      }, accessToken);
+
+      Map<String, dynamic> decoded = {};
+      try {
+        final raw = jsonDecode(response.body);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {'status': decoded['status'] ?? response.statusCode, ...decoded};
+      }
+      throw ApiException(
+        message: decoded['message']?.toString() ?? 'Failed to update report',
+        statusCode: response.statusCode,
+      );
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception("UpdateReport error: $e");
     }
@@ -5667,14 +5880,14 @@ class ApiClient {
     required String accessToken,
     required String reportId,
     required String status,
-    required String actionTaken,
+    String actionTaken = '',
     String? notes,
   }) async {
     final uri = Uri.parse("$baseUrl/admin/reports/$reportId/status");
-    final payload = {
+    final payload = <String, dynamic>{
       "status": status,
-      "action_taken": actionTaken,
-      if (notes != null) "notes": notes,
+      if (actionTaken.trim().isNotEmpty) "action_taken": actionTaken.trim(),
+      if (notes != null && notes.trim().isNotEmpty) "notes": notes.trim(),
     };
     final response = await http.put(
       uri,
@@ -5698,6 +5911,40 @@ class ApiClient {
     );
   }
 
+  Future<dynamic> adminGetUsers({
+    required String accessToken,
+    int page = 1,
+    int limit = 50,
+    String search = '',
+  }) async {
+    final queryParams = <String, String>{
+      'page': page.toString(),
+      'limit': limit.toString(),
+      if (search.trim().isNotEmpty) 'search': search.trim(),
+    };
+    final uri = Uri.parse("$baseUrl/admin/users")
+        .replace(queryParameters: queryParams);
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        return jsonDecode(response.body);
+      } catch (_) {
+        return {'users': []};
+      }
+    }
+    throw ApiException(
+      message: response.body,
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<dynamic> adminSuspendUser({
     required String accessToken,
     required String userId,
@@ -5706,6 +5953,8 @@ class ApiClient {
   }) async {
     final uri = Uri.parse("$baseUrl/admin/users/$userId/suspend");
     final payload = {
+      "reason": suspendedReason,
+      "suspend_until": suspendedUntil,
       "suspended_reason": suspendedReason,
       "suspended_until": suspendedUntil,
     };
@@ -6119,8 +6368,16 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> adminGetReports(String accessToken) async {
-    final uri = Uri.parse("$baseUrl/admin/reports");
+  Future<dynamic> adminGetReports(
+    String accessToken, {
+    String? status,
+  }) async {
+    final trimmedStatus = status?.trim() ?? '';
+    final uri = Uri.parse("$baseUrl/admin/reports").replace(
+      queryParameters: trimmedStatus.isNotEmpty
+          ? {'status': trimmedStatus}
+          : null,
+    );
     final response = await http.get(
       uri,
       headers: {
@@ -6229,6 +6486,7 @@ class AuthenticatedHttpClient {
     _logRequest(method, url, headers, body);
     final response = await call(headers);
     _logResponse(method, url, response);
+    await _client._notifyIfSuspended(response, requestUrl: url);
     return response;
   }
 

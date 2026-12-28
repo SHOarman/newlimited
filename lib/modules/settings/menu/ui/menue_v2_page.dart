@@ -14,6 +14,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/ui/groups_list_page.dart';
+import 'package:limlit_new/modules/social/reports/ui/report_list_page.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 
 class MenuPageV2 extends StatelessWidget {
@@ -86,6 +87,12 @@ class MenuPageV2 extends StatelessWidget {
       'title': 'Saved post',
       'iconAsset': 'assets/images/Savepost.png',
       'route': '/saved-posts',
+    },
+    {
+      'title': 'My Reports',
+      'iconData': Icons.flag_outlined,
+      'iconColor': Color(0xFFF50083),
+      'route': '/my-reports',
     },
     {'title': 'Dark Mode', 'iconData': Icons.brightness_6, 'isToggle': true},
     {
@@ -267,7 +274,11 @@ class MenuPageV2 extends StatelessWidget {
             ] else ...[
               item['iconAsset'] != null
                   ? Image.asset(item['iconAsset'], width: 32, height: 32)
-                  : Icon(item['iconData'], size: 32, color: item['textColor']),
+                  : Icon(
+                      item['iconData'],
+                      size: 32,
+                      color: item['iconColor'] ?? item['textColor'],
+                    ),
               const SizedBox(height: 8),
               Text(
                 item['title'],
@@ -310,6 +321,11 @@ class MenuPageV2 extends StatelessWidget {
       if (context.mounted) {
         context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
       }
+    } else if (route == "/my-reports") {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ReportListPage()),
+      );
     } else if (route == "/groups") {
       Navigator.push(
         context,

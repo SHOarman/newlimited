@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
@@ -40,8 +42,14 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   int? _errorStatusCode;
   List<dynamic> _reviewReports = [];
   List<dynamic> _userReports = [];
+  String _userReportFilter = 'all'; // all | pending | reviewed | action_taken | rejected
   List<dynamic> _verificationRequests = [];
   final Map<String, ProfileModel> _verificationProfiles = {};
+  final Map<String, ProfileModel> _userReportProfiles = {};
+  List<dynamic> _adminUsers = [];
+  String _userStatusFilter = 'all'; // all | active | suspended | verified
+  String _userSearchQuery = '';
+  final TextEditingController _userSearchCtrl = TextEditingController();
   List<dynamic> _products = [];
   String? _adminAccessToken;
 
@@ -58,6 +66,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   @override
   void dispose() {
     SuperAdminState.activeSection.removeListener(_onSectionChanged);
+    _userSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -101,10 +110,14 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
       } else if (section == 'User Reports') {
         final res = await api.adminGetReports(token);
         _userReports = _extractList(res);
+        await _loadUserReportProfiles(token, _userReports);
       } else if (section == 'Profile Verification') {
         final res = await api.adminGetAllProfileVerificationRequests(token);
         _verificationRequests = _extractList(res);
         await _loadVerificationProfiles(token, _verificationRequests);
+      } else if (section == 'User Management') {
+        final res = await api.adminGetUsers(accessToken: token, limit: 100);
+        _adminUsers = _extractList(res);
       } else if (section == 'Products') {
         final res = await api.adminGetProductsByStatus(accessToken: token, status: 'rejected');
         _products = _extractList(res);
@@ -126,6 +139,10 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
         try {
           final r4 = await api.adminGetProductsByStatus(accessToken: token, status: 'rejected');
           _products = _extractList(r4);
+        } catch (_) {}
+        try {
+          final r5 = await api.adminGetUsers(accessToken: token, limit: 100);
+          _adminUsers = _extractList(r5);
         } catch (_) {}
       }
     } catch (e) {
@@ -158,8 +175,192 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     _reviewReports = [];
     _userReports = [];
     _verificationRequests = [];
+    _adminUsers = [];
     _products = [];
     _verificationProfiles.clear();
+    _userReportProfiles.clear();
+  }
+
+  Future<void> _loadUserReportProfiles(
+    String token,
+    List<dynamic> reports,
+  ) async {
+    final api = getIt<ApiClient>();
+    final idsToFetch = <String>{};
+    for (final raw in reports) {
+      if (raw is! Map) continue;
+      final reportedId = (raw['ReportedProfileID'] ??
+              raw['reported_profile_id'] ??
+              raw['reported_user'] ??
+              '')
+          .toString()
+          .trim();
+      final reporterId =
+          (raw['ReporterID'] ?? raw['reporter_id'] ?? raw['user_id'] ?? '')
+              .toString()
+              .trim();
+      if (reportedId.isNotEmpty &&
+          reportedId != '00000000-0000-0000-0000-000000000000' &&
+          !_userReportProfiles.containsKey(reportedId)) {
+        idsToFetch.add(reportedId);
+      }
+      if (reporterId.isNotEmpty &&
+          reporterId != '00000000-0000-0000-0000-000000000000' &&
+          !_userReportProfiles.containsKey(reporterId)) {
+        idsToFetch.add(reporterId);
+      }
+    }
+
+    if (idsToFetch.isEmpty) return;
+
+    await Future.wait(
+      idsToFetch.map((uid) async {
+        try {
+          final profile = await api.getProfileDataById(token, uid);
+          if (profile != null) {
+            _userReportProfiles[uid] = profile;
+          }
+        } catch (_) {}
+      }),
+    );
+  }
+
+  List<String> _extractEvidenceUrls(Map<String, dynamic> report) {
+    final raw = report['Evidence'] ?? report['evidence'];
+    if (raw is! List) return const [];
+    final urls = <String>[];
+    for (final item in raw) {
+      String url = '';
+      if (item is Map) {
+        url = (item['FileURL'] ??
+                item['file_url'] ??
+                item['url'] ??
+                item['URL'] ??
+                '')
+            .toString()
+            .trim();
+      } else if (item != null) {
+        url = item.toString().trim();
+      }
+      if (url.isNotEmpty && url.toLowerCase() != 'null') {
+        urls.add(url);
+      }
+    }
+    return urls;
+  }
+
+  ({
+    String id,
+    String fullName,
+    String username,
+    String avatarUrl,
+    bool isVerified,
+  }) _resolveAdminReportUser(
+    Map<String, dynamic> report, {
+    required bool isReporter,
+  }) {
+    final rawMap = isReporter
+        ? (report['Reporter'] ?? report['reporter'])
+        : (report['user'] ??
+            report['ReportedProfile'] ??
+            report['reported_profile']);
+    final userMap =
+        rawMap is Map ? Map<String, dynamic>.from(rawMap) : null;
+
+    final rawId = (userMap?['id'] ??
+            userMap?['ID'] ??
+            (isReporter
+                ? (report['ReporterID'] ??
+                    report['reporter_id'] ??
+                    report['user_id'])
+                : (report['ReportedProfileID'] ??
+                    report['reported_profile_id'] ??
+                    report['reported_user'])) ??
+            '')
+        .toString()
+        .trim();
+    final cleanId =
+        rawId == '00000000-0000-0000-0000-000000000000' ? '' : rawId;
+
+    final cachedProfile =
+        cleanId.isNotEmpty ? _userReportProfiles[cleanId] : null;
+
+    final name = (userMap?['full_name'] ??
+            userMap?['FullName'] ??
+            cachedProfile?.fullName ??
+            '')
+        .toString()
+        .trim();
+    final username = (userMap?['username'] ??
+            userMap?['Username'] ??
+            cachedProfile?.username ??
+            '')
+        .toString()
+        .trim();
+    final avatar = (userMap?['profile_picture'] ??
+            userMap?['ProfilePicture'] ??
+            cachedProfile?.profilePicture ??
+            '')
+        .toString()
+        .trim();
+    final isVerified = userMap?['is_verified'] == true ||
+        userMap?['IsVerified'] == true ||
+        (cachedProfile?.isVerified == true);
+
+    return (
+      id: cleanId,
+      fullName: name,
+      username: username,
+      avatarUrl: avatar,
+      isVerified: isVerified,
+    );
+  }
+
+  void _showFullScreenEvidenceImage(String imageUrl) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(24),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900, maxHeight: 700),
+                child: Image.network(
+                  imageUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox(
+                    width: 320,
+                    height: 240,
+                    child: Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white54,
+                        size: 48,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black54,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _loadVerificationProfiles(String token, List<dynamic> requests) async {
@@ -183,6 +384,10 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     if (res is List) return res;
     if (res is Map) {
       if (res['data'] is List) return res['data'];
+      if (res['users'] is List) return res['users'];
+      if (res['data'] is Map && res['data']['users'] is List) {
+        return res['data']['users'];
+      }
       if (res['reports'] is List) return res['reports'];
       if (res['requests'] is List) return res['requests'];
       if (res['products'] is List) return res['products'];
@@ -2419,32 +2624,123 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   // 3. USER REPORTS SECTION (REAL DATA)
   // =========================================================================
   Widget _buildUserReportsSection() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+    Color statusColorFor(String status) {
+      switch (status.toLowerCase()) {
+        case 'action_taken':
+        case 'resolved':
+        case 'done':
+          return const Color(0xFF16A34A);
+        case 'reviewed':
+          return const Color(0xFF2563EB);
+        case 'rejected':
+          return const Color(0xFFDC2626);
+        default:
+          return const Color(0xFFD97706);
+      }
+    }
+
+    final filteredReports = _userReports.where((raw) {
+      if (_userReportFilter == 'all') return true;
+      final map = raw is Map ? raw : const {};
+      final s = (map['Status'] ?? map['status'] ?? 'pending')
+          .toString()
+          .trim()
+          .toLowerCase();
+      return s == _userReportFilter;
+    }).toList();
+
+    final filterItems = <({String key, String label})>[
+      (key: 'all', label: 'All (${_userReports.length})'),
+      (
+        key: 'pending',
+        label:
+            'Pending (${_userReports.where((r) => ((r as Map)['Status'] ?? r['status'] ?? 'pending').toString().toLowerCase() == 'pending').length})'
       ),
+      (
+        key: 'reviewed',
+        label:
+            'Reviewed (${_userReports.where((r) => ((r as Map)['Status'] ?? r['status'] ?? '').toString().toLowerCase() == 'reviewed').length})'
+      ),
+      (
+        key: 'action_taken',
+        label:
+            'Action Taken (${_userReports.where((r) => ((r as Map)['Status'] ?? r['status'] ?? '').toString().toLowerCase() == 'action_taken').length})'
+      ),
+      (
+        key: 'rejected',
+        label:
+            'Rejected (${_userReports.where((r) => ((r as Map)['Status'] ?? r['status'] ?? '').toString().toLowerCase() == 'rejected').length})'
+      ),
+    ];
+
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE5E7EB)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text("User Reports & Moderation", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                Text("${_userReports.length} reports", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      "User Reports & Moderation",
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      "${filteredReports.length} of ${_userReports.length} reports",
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: filterItems.map((item) {
+                    final selected = _userReportFilter == item.key;
+                    return ChoiceChip(
+                      label: Text(
+                        item.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? primaryColor : const Color(0xFF374151),
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: const Color(0xFFFFF0F6),
+                      backgroundColor: const Color(0xFFF9FAFB),
+                      side: BorderSide(
+                        color: selected
+                            ? primaryColor.withValues(alpha: 0.45)
+                            : const Color(0xFFE5E7EB),
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _userReportFilter = item.key),
+                    );
+                  }).toList(),
+                ),
               ],
             ),
           ),
           const Divider(height: 1, color: Color(0xFFE5E7EB)),
-          if (_userReports.isEmpty)
+          if (filteredReports.isEmpty)
             Padding(
               padding: const EdgeInsets.all(36.0),
               child: Center(
                 child: Text(
-                  _errorMessage != null ? "Could not load user reports." : "No user reports in database.",
+                  _errorMessage != null
+                      ? "Could not load user reports."
+                      : "No user reports in this filter.",
                   style: TextStyle(color: Colors.grey[600], fontSize: 13),
                 ),
               ),
@@ -2453,68 +2749,366 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
             ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _userReports.length,
-              separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE5E7EB)),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              itemCount: filteredReports.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 4),
               itemBuilder: (context, index) {
-                final rep = Map<String, dynamic>.from(_userReports[index] as Map);
-                final id = (rep['ID'] ?? rep['id'] ?? rep['_id'] ?? 'REP-$index').toString();
-                final reportedId = (rep['ReportedProfileID'] ?? rep['reported_profile_id'] ?? rep['reported_user'] ?? '').toString();
-                final reporterId = (rep['ReporterID'] ?? rep['reporter_id'] ?? rep['user_id'] ?? '').toString();
-                final reason = (rep['Reason'] ?? rep['reason'] ?? 'Other').toString();
-                final status = (rep['Status'] ?? rep['status'] ?? 'pending').toString();
-                final description = (rep['Description'] ?? rep['description'] ?? '').toString().trim();
-                final shortId = id.length > 12 ? '${id.substring(0, 8)}...${id.substring(id.length - 4)}' : id;
-                final statusColor = status.toLowerCase() == 'done' || status.toLowerCase() == 'resolved'
-                    ? Colors.green : (status.toLowerCase() == 'rejected' ? Colors.red : Colors.orange);
+                final rep =
+                    Map<String, dynamic>.from(filteredReports[index] as Map);
+                final id = (rep['ID'] ?? rep['id'] ?? rep['_id'] ?? 'REP-$index')
+                    .toString();
+                final targetUser = _resolveAdminReportUser(rep, isReporter: false);
+                final reporterUser = _resolveAdminReportUser(rep, isReporter: true);
+                final reportedId = targetUser.id;
+                final reportedName = targetUser.fullName;
+                final reportedUsername = targetUser.username;
+                final reportedAvatar = targetUser.avatarUrl;
+                final reportedVerified = targetUser.isVerified;
+                final reporterId = reporterUser.id;
+                final evidenceUrls = _extractEvidenceUrls(rep);
+                final reason =
+                    (rep['Reason'] ?? rep['reason'] ?? 'Other').toString();
+                final status =
+                    (rep['Status'] ?? rep['status'] ?? 'pending').toString();
+                final description =
+                    (rep['Description'] ?? rep['description'] ?? '')
+                        .toString()
+                        .trim();
+                final statusColor = statusColorFor(status);
+                final statusLabel = status.replaceAll('_', ' ').toUpperCase();
 
                 return Card(
-                  elevation: 1,
-                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE7E9EF))),
-                  child: ListTile(
-                  isThreeLine: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  leading: CircleAvatar(
-                    backgroundColor: Colors.orange.withValues(alpha: 0.1),
-                    child: const Icon(Icons.flag_outlined, color: Colors.orange, size: 20),
+                  elevation: 0,
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: Color(0xFFE7E9EF)),
                   ),
-                  title: Row(children: [
-                    Expanded(child: Text("${_formatReportReason(reason)}  |  #$shortId", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), overflow: TextOverflow.ellipsis)),
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(color: statusColor.withValues(alpha: .10), borderRadius: BorderRadius.circular(20)),
-                      child: Text(status.toUpperCase(), style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold))),
-                  ]),
-                  subtitle: Text("${description.isNotEmpty ? "$description\n" : ""}Target: ${_shortReportId(reportedId)}  |  Reporter: ${_shortReportId(reporterId)}", maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, height: 1.4)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'View report details',
-                        icon: const Icon(Icons.open_in_new, size: 18, color: Colors.blueGrey),
-                        onPressed: () => _showReportDetails(rep),
-                      ),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: purpleColor, foregroundColor: Colors.white),
-                        onPressed: () => _showUpdateReportStatusDialog(id),
-                        child: const Text("Update Status", style: TextStyle(fontSize: 12)),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                        onPressed: () async {
-                          final token = await _getToken();
-                          if (token == null) return;
-                          try {
-                            await getIt<ApiClient>().adminDeleteReport(accessToken: token, reportId: id);
-                            Fluttertoast.showToast(msg: "Report deleted");
-                            _loadSectionData();
-                          } catch (e) {
-                            Fluttertoast.showToast(msg: "Delete failed: $e");
-                          }
-                        },
-                      ),
-                    ],
-                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor:
+                                  Colors.orange.withValues(alpha: 0.12),
+                              backgroundImage: reportedAvatar.isNotEmpty
+                                  ? NetworkImage(reportedAvatar)
+                                  : null,
+                              child: reportedAvatar.isEmpty
+                                  ? const Icon(
+                                      Icons.flag_outlined,
+                                      color: Colors.orange,
+                                      size: 20,
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          reportedName.isNotEmpty
+                                              ? reportedName
+                                              : 'Target: ${_shortReportId(reportedId)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14.5,
+                                            color: Color(0xFF111827),
+                                          ),
+                                        ),
+                                      ),
+                                      if (reportedVerified) ...[
+                                        const SizedBox(width: 4),
+                                        const VerifiedBadge(size: 15),
+                                      ],
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFF0F6),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          _formatReportReason(reason),
+                                          style: TextStyle(
+                                            color: primaryColor,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: statusColor.withValues(
+                                            alpha: 0.12,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          statusLabel,
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      if (reportedUsername.isNotEmpty)
+                                        Text(
+                                          '@$reportedUsername',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.grey[700],
+                                          ),
+                                        ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'Reported by: ',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: Colors.grey[600],
+                                            ),
+                                          ),
+                                          if (reporterUser
+                                              .avatarUrl.isNotEmpty) ...[
+                                            CircleAvatar(
+                                              radius: 9,
+                                              backgroundImage: NetworkImage(
+                                                reporterUser.avatarUrl,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                          ],
+                                          Text(
+                                            reporterUser.fullName.isNotEmpty
+                                                ? reporterUser.fullName
+                                                : _shortReportId(reporterId),
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF374151),
+                                            ),
+                                          ),
+                                          if (reporterUser.isVerified) ...[
+                                            const SizedBox(width: 3),
+                                            const VerifiedBadge(size: 12),
+                                          ],
+                                          if (reporterUser
+                                              .username.isNotEmpty) ...[
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '(@${reporterUser.username})',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.grey[600],
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                  if (description.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      description,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF374151),
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                  if (evidenceUrls.isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: evidenceUrls.map((url) {
+                                        return MouseRegion(
+                                          cursor: SystemMouseCursors.click,
+                                          child: GestureDetector(
+                                            onTap: () =>
+                                                _showFullScreenEvidenceImage(
+                                              url,
+                                            ),
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              child: Stack(
+                                                children: [
+                                                  Image.network(
+                                                    url,
+                                                    width: 84,
+                                                    height: 84,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (_, __, ___) =>
+                                                        Container(
+                                                      width: 84,
+                                                      height: 84,
+                                                      color: Colors.grey[200],
+                                                      child: const Icon(
+                                                        Icons
+                                                            .broken_image_outlined,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Positioned(
+                                                    right: 4,
+                                                    bottom: 4,
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                        3,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                          alpha: 0.55,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(6),
+                                                      ),
+                                                      child: const Icon(
+                                                        Icons.zoom_in_rounded,
+                                                        size: 13,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => _showReportDetails(rep),
+                              icon: const Icon(Icons.visibility_outlined, size: 15),
+                              label: const Text('Details', style: TextStyle(fontSize: 12)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF374151),
+                                side: const BorderSide(color: Color(0xFFD1D5DB)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: primaryColor,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              onPressed: () => _showUpdateReportStatusDialog(
+                                id,
+                                currentStatus: status,
+                              ),
+                              icon: const Icon(Icons.edit_outlined, size: 15),
+                              label: const Text(
+                                "Update Status",
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            if (reportedId.isNotEmpty)
+                              OutlinedButton.icon(
+                                onPressed: () => _showQuickSuspendUserDialog(
+                                  userId: reportedId,
+                                  userName: reportedName.isNotEmpty
+                                      ? reportedName
+                                      : _shortReportId(reportedId),
+                                  defaultReason: _formatReportReason(reason),
+                                ),
+                                icon: const Icon(Icons.block_rounded, size: 15),
+                                label: const Text('Suspend User', style: TextStyle(fontSize: 12)),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFFDC2626),
+                                  side: const BorderSide(color: Color(0xFFFCA5A5)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                            IconButton(
+                              tooltip: 'Delete report',
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                color: Colors.red,
+                                size: 20,
+                              ),
+                              onPressed: () async {
+                                final token = await _getToken();
+                                if (token == null) return;
+                                try {
+                                  await getIt<ApiClient>().adminDeleteReport(
+                                    accessToken: token,
+                                    reportId: id,
+                                  );
+                                  Fluttertoast.showToast(msg: "Report deleted");
+                                  _loadSectionData();
+                                } catch (e) {
+                                  Fluttertoast.showToast(msg: "Delete failed: $e");
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -2536,123 +3130,1141 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   }
 
   void _showReportDetails(Map<String, dynamic> report) {
-    final fields = <String, dynamic>{
-      'Report ID': report['ID'] ?? report['id'] ?? report['_id'],
-      'Reason': report['Reason'] ?? report['reason'],
-      'Description': report['Description'] ?? report['description'],
-      'Status': report['Status'] ?? report['status'],
-      'Reported profile ID': report['ReportedProfileID'] ?? report['reported_profile_id'],
-      'Reporter ID': report['ReporterID'] ?? report['reporter_id'],
-      'Created': report['CreatedAt'] ?? report['created_at'],
-      'Updated': report['UpdatedAt'] ?? report['updated_at'],
-      'Evidence': report['Evidence'] ?? report['evidence'],
-    };
+    final targetUser = _resolveAdminReportUser(report, isReporter: false);
+    final reporterUser = _resolveAdminReportUser(report, isReporter: true);
+    final evidenceUrls = _extractEvidenceUrls(report);
+    final reportId = (report['ID'] ?? report['id'] ?? report['_id'] ?? '').toString();
+    final reason = (report['Reason'] ?? report['reason'] ?? 'other').toString();
+    final description = (report['Description'] ?? report['description'] ?? '').toString().trim();
+    final status = (report['Status'] ?? report['status'] ?? 'pending').toString();
+    final created = (report['CreatedAt'] ?? report['created_at'] ?? '').toString();
+
+    Widget userTile(String label, ({String id, String fullName, String username, String avatarUrl, bool isVerified}) u) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF9FAFB),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: Colors.grey[200],
+              backgroundImage:
+                  u.avatarUrl.isNotEmpty ? NetworkImage(u.avatarUrl) : null,
+              child: u.avatarUrl.isEmpty
+                  ? const Icon(Icons.person, color: Colors.grey, size: 20)
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey[600],
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          u.fullName.isNotEmpty
+                              ? u.fullName
+                              : _shortReportId(u.id),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (u.isVerified) ...[
+                        const SizedBox(width: 4),
+                        const VerifiedBadge(size: 14),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    [
+                      if (u.username.isNotEmpty) '@${u.username}',
+                      if (u.id.isNotEmpty) u.id,
+                    ].join(' • '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Report details'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text(
+          'Report Details',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+        ),
         content: SizedBox(
-          width: 480,
+          width: 520,
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
-              children: fields.entries
-                  .where((entry) => entry.value != null && entry.value.toString().trim().isNotEmpty)
-                  .map((entry) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: SelectableText('${entry.key}: ${entry.value}', style: const TextStyle(fontSize: 13)),
-                      ))
-                  .toList(),
+              children: [
+                userTile('REPORTED USER (TARGET)', targetUser),
+                const SizedBox(height: 10),
+                userTile('REPORTED BY (REPORTER)', reporterUser),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Chip(
+                      label: Text(_formatReportReason(reason)),
+                      backgroundColor: const Color(0xFFFFF0F6),
+                      labelStyle: TextStyle(
+                        color: primaryColor,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                    Chip(
+                      label: Text(status.replaceAll('_', ' ').toUpperCase()),
+                      backgroundColor: const Color(0xFFF3F4F6),
+                      labelStyle: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+                if (reportId.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    'Report ID: $reportId',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                  ),
+                ],
+                if (created.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Submitted: $created',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Description',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  description.isNotEmpty
+                      ? description
+                      : 'No description provided.',
+                  style: const TextStyle(fontSize: 13, height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Evidence Screenshots (${evidenceUrls.length})',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (evidenceUrls.isEmpty)
+                  Text(
+                    'No evidence images returned for this report.',
+                    style: TextStyle(fontSize: 12.5, color: Colors.grey[600]),
+                  )
+                else
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: evidenceUrls.map((url) {
+                      return MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () => _showFullScreenEvidenceImage(url),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(
+                              url,
+                              width: 115,
+                              height: 115,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 115,
+                                height: 115,
+                                color: Colors.grey[200],
+                                child: const Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+              ],
             ),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
 
-  void _showUpdateReportStatusDialog(String reportId) {
-    final statusCtrl = TextEditingController(text: "done");
-    final actionCtrl = TextEditingController(text: "yes");
-    final notesCtrl = TextEditingController(text: "Moderation action taken");
+  void _showUpdateReportStatusDialog(
+    String reportId, {
+    String currentStatus = 'pending',
+  }) {
+    const validStatuses = [
+      (
+        value: 'reviewed',
+        label: 'Reviewed',
+        subtitle: 'Mark report as reviewed by admin',
+        color: Color(0xFF2563EB),
+      ),
+      (
+        value: 'action_taken',
+        label: 'Action Taken',
+        subtitle: 'Moderation action has been applied',
+        color: Color(0xFF16A34A),
+      ),
+      (
+        value: 'rejected',
+        label: 'Rejected',
+        subtitle: 'No violation found; dismiss report',
+        color: Color(0xFFDC2626),
+      ),
+    ];
+
+    String selectedStatus = validStatuses
+            .any((s) => s.value == currentStatus.trim().toLowerCase())
+        ? currentStatus.trim().toLowerCase()
+        : 'reviewed';
+    final notesCtrl = TextEditingController();
 
     showDialog(
       context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text("Update Report Status ($reportId)", style: const TextStyle(fontSize: 16)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: statusCtrl, decoration: const InputDecoration(labelText: "Status (e.g. done)", isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: actionCtrl, decoration: const InputDecoration(labelText: "Action Taken (e.g. yes)", isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: "Notes", isDense: true)),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: purpleColor, foregroundColor: Colors.white),
-              onPressed: () async {
-                Navigator.pop(ctx);
-                final token = await _getToken();
-                if (token == null) return;
-                try {
-                  await getIt<ApiClient>().adminUpdateReportStatus(
-                    accessToken: token,
-                    reportId: reportId,
-                    status: statusCtrl.text,
-                    actionTaken: actionCtrl.text,
-                    notes: notesCtrl.text,
-                  );
-                  Fluttertoast.showToast(msg: "Report status updated!");
-                  _loadSectionData();
-                } catch (e) {
-                  Fluttertoast.showToast(msg: "Update failed: $e");
-                }
-              },
-              child: const Text("Submit"),
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
             ),
-          ],
-        );
-      },
+            title: Text(
+              "Update Report Status",
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Report ID: ${_shortReportId(reportId)}",
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  ),
+                  const SizedBox(height: 12),
+                  RadioGroup<String>(
+                    groupValue: selectedStatus,
+                    onChanged: (val) {
+                      if (val != null) {
+                        setDialogState(() => selectedStatus = val);
+                      }
+                    },
+                    child: Column(
+                      children: validStatuses.map((item) {
+                        final isSelected = selectedStatus == item.value;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Material(
+                            color: isSelected
+                                ? item.color.withValues(alpha: 0.08)
+                                : const Color(0xFFF9FAFB),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: BorderSide(
+                                color: isSelected
+                                    ? item.color.withValues(alpha: 0.45)
+                                    : const Color(0xFFE5E7EB),
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: RadioListTile<String>(
+                              dense: true,
+                              activeColor: item.color,
+                              value: item.value,
+                              title: Text(
+                                item.label,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: item.color,
+                                ),
+                              ),
+                              subtitle: Text(
+                                item.subtitle,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: "Admin Notes (optional)",
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryColor,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  final token = await _getToken();
+                  if (token == null) return;
+                  try {
+                    await getIt<ApiClient>().adminUpdateReportStatus(
+                      accessToken: token,
+                      reportId: reportId,
+                      status: selectedStatus,
+                      notes: notesCtrl.text.trim().isEmpty
+                          ? null
+                          : notesCtrl.text.trim(),
+                    );
+                    Fluttertoast.showToast(
+                      msg:
+                          "Report marked as ${selectedStatus.replaceAll('_', ' ')}",
+                    );
+                    _loadSectionData();
+                  } catch (e) {
+                    Fluttertoast.showToast(msg: "Update failed: $e");
+                  }
+                },
+                child: const Text("Update Status"),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showQuickSuspendUserDialog({
+    required String userId,
+    required String userName,
+    required String defaultReason,
+  }) {
+    final reasonCtrl = TextEditingController(
+      text: "Violation of community guidelines ($defaultReason)",
+    );
+    int selectedDays = 7;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            title: Text(
+              "Suspend $userName?",
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "User ID: ${_shortReportId(userId)}",
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: "Suspension Reason",
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    "Duration",
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [1, 3, 7, 30].map((days) {
+                      final active = selectedDays == days;
+                      return ChoiceChip(
+                        label: Text('$days ${days == 1 ? "day" : "days"}'),
+                        selected: active,
+                        selectedColor: const Color(0xFFFEF2F2),
+                        onSelected: (_) =>
+                            setDialogState(() => selectedDays = days),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  final reason = reasonCtrl.text.trim();
+                  if (reason.isEmpty) {
+                    Fluttertoast.showToast(msg: "Please enter a reason");
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  final token = await _getToken();
+                  if (token == null) return;
+                  final until = DateTime.now()
+                      .toUtc()
+                      .add(Duration(days: selectedDays))
+                      .toIso8601String();
+                  try {
+                    await getIt<ApiClient>().adminSuspendUser(
+                      accessToken: token,
+                      userId: userId,
+                      suspendedReason: reason,
+                      suspendedUntil: until,
+                    );
+                    Fluttertoast.showToast(
+                      msg: "$userName suspended for $selectedDays days",
+                    );
+                    _loadSectionData();
+                  } catch (e) {
+                    Fluttertoast.showToast(msg: "Suspend failed: $e");
+                  }
+                },
+                child: const Text("Suspend User"),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
   // =========================================================================
-  // 4. USER MANAGEMENT SECTION (REAL API FORMS)
+  // 4. USER MANAGEMENT SECTION (LIVE USERS DIRECTORY + ADMIN TOOLS)
   // =========================================================================
+  ({
+    String id,
+    String fullName,
+    String username,
+    String email,
+    String role,
+    String profilePicture,
+    bool isVerified,
+    bool isActive,
+    bool isSuspended,
+    String suspendedReason,
+    String suspendedUntilFormatted,
+  }) _parseAdminUser(Map<String, dynamic> raw) {
+    final id = (raw['id'] ?? raw['ID'] ?? '').toString().trim();
+    final fullName = (raw['full_name'] ?? raw['FullName'] ?? '').toString().trim();
+    final username = (raw['username'] ?? raw['Username'] ?? '').toString().trim();
+    final email = (raw['email'] ?? raw['Email'] ?? '').toString().trim();
+    final role = (raw['role'] ?? raw['Role'] ?? 'USER').toString().trim();
+    final profilePicture =
+        (raw['profile_picture'] ?? raw['ProfilePicture'] ?? '').toString().trim();
+    final isVerified = raw['is_verified'] == true || raw['IsVerified'] == true;
+    final dynamic rawIsActive = raw.containsKey('is_active')
+        ? raw['is_active']
+        : raw['IsActive'];
+    final isActive = rawIsActive == null ? true : rawIsActive == true;
+
+    final suspendedReason = (raw['suspended_reason'] ??
+            raw['SuspendedReason'] ??
+            raw['reason'] ??
+            '')
+        .toString()
+        .trim();
+    final suspendedUntilRaw = (raw['suspended_until'] ??
+            raw['SuspendedUntil'] ??
+            raw['suspend_until'] ??
+            '')
+        .toString()
+        .trim();
+    final parsedUntil = DateTime.tryParse(suspendedUntilRaw);
+    final validUntil =
+        parsedUntil != null && parsedUntil.year > 1 ? parsedUntil : null;
+    final suspendedUntilFormatted = validUntil != null
+        ? DateFormat('MMM dd, yyyy • hh:mm a').format(validUntil.toLocal())
+        : '';
+
+    final bool explicitSuspended =
+        raw['suspended'] == true || raw['is_suspended'] == true;
+    final bool untilInFuture =
+        validUntil != null && validUntil.isAfter(DateTime.now());
+    final bool isSuspended = !isActive ||
+        explicitSuspended ||
+        suspendedReason.isNotEmpty ||
+        untilInFuture;
+
+    return (
+      id: id,
+      fullName: fullName.isNotEmpty
+          ? fullName
+          : (username.isNotEmpty ? username : 'Unknown User'),
+      username: username,
+      email: email,
+      role: role,
+      profilePicture: profilePicture,
+      isVerified: isVerified,
+      isActive: isActive,
+      isSuspended: isSuspended,
+      suspendedReason: suspendedReason,
+      suspendedUntilFormatted: suspendedUntilFormatted,
+    );
+  }
+
+  Future<void> _confirmUnsuspendUser({
+    required String userId,
+    required String userName,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          "Unsuspend $userName?",
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: const Text(
+          "This will immediately reactivate the account and allow the user to sign in again.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Unsuspend"),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final token = await _getToken();
+    if (token == null) return;
+    try {
+      await getIt<ApiClient>().adminUnsuspendUser(
+        accessToken: token,
+        userId: userId,
+      );
+      Fluttertoast.showToast(msg: "$userName unsuspended successfully");
+      _loadSectionData();
+    } catch (e) {
+      Fluttertoast.showToast(msg: "Unsuspend failed: $e");
+    }
+  }
+
   Widget _buildUserManagementSection() {
-    return Wrap(
-      spacing: 18,
-      runSpacing: 18,
+    final allUsers = _adminUsers
+        .whereType<Map>()
+        .map((e) => _parseAdminUser(Map<String, dynamic>.from(e)))
+        .toList();
+
+    final suspendedCount = allUsers.where((u) => u.isSuspended).length;
+    final activeCount = allUsers.where((u) => !u.isSuspended).length;
+    final verifiedCount = allUsers.where((u) => u.isVerified).length;
+
+    final query = _userSearchQuery.trim().toLowerCase();
+    final filteredUsers = allUsers.where((u) {
+      if (_userStatusFilter == 'suspended' && !u.isSuspended) return false;
+      if (_userStatusFilter == 'active' && u.isSuspended) return false;
+      if (_userStatusFilter == 'verified' && !u.isVerified) return false;
+      if (query.isNotEmpty) {
+        final haystack =
+            '${u.fullName} ${u.username} ${u.email} ${u.id}'.toLowerCase();
+        if (!haystack.contains(query)) return false;
+      }
+      return true;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildActionCard(
-          title: "Suspend / Unsuspend User",
-          icon: Icons.block,
-          color: Colors.redAccent,
-          content: _SuspendUserForm(onSuccess: _loadSectionData),
+        // Live Users Directory (GET /api/admin/users)
+        Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: Color(0xFFE5E7EB)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(18.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "Users Directory",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF111827),
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            "Live user accounts, verification status & suspension controls",
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF6B7280),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      "${filteredUsers.length} of ${allUsers.length} users",
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6B7280),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 280,
+                      child: TextField(
+                        controller: _userSearchCtrl,
+                        onChanged: (v) => setState(() => _userSearchQuery = v),
+                        decoration: InputDecoration(
+                          hintText: "Search name, @username, email...",
+                          hintStyle: const TextStyle(fontSize: 13),
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _userSearchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  onPressed: () {
+                                    _userSearchCtrl.clear();
+                                    setState(() => _userSearchQuery = '');
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE5E7EB)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: Text("All (${allUsers.length})"),
+                      selected: _userStatusFilter == 'all',
+                      selectedColor: const Color(0xFFFFF0F6),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _userStatusFilter == 'all'
+                            ? primaryColor
+                            : const Color(0xFF374151),
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _userStatusFilter = 'all'),
+                    ),
+                    ChoiceChip(
+                      label: Text("Active ($activeCount)"),
+                      selected: _userStatusFilter == 'active',
+                      selectedColor: const Color(0xFFDCFCE7),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _userStatusFilter == 'active'
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFF374151),
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _userStatusFilter = 'active'),
+                    ),
+                    ChoiceChip(
+                      label: Text("Suspended ($suspendedCount)"),
+                      selected: _userStatusFilter == 'suspended',
+                      selectedColor: const Color(0xFFFEE2E2),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _userStatusFilter == 'suspended'
+                            ? const Color(0xFFB91C1C)
+                            : const Color(0xFF374151),
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _userStatusFilter = 'suspended'),
+                    ),
+                    ChoiceChip(
+                      label: Text("Verified ($verifiedCount)"),
+                      selected: _userStatusFilter == 'verified',
+                      selectedColor: const Color(0xFFFFF0F6),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _userStatusFilter == 'verified'
+                            ? primaryColor
+                            : const Color(0xFF374151),
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _userStatusFilter = 'verified'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Divider(height: 1, color: Color(0xFFE5E7EB)),
+                if (filteredUsers.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: Text(
+                        allUsers.isEmpty
+                            ? "No users loaded yet."
+                            : "No users match the selected filter.",
+                        style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                      ),
+                    ),
+                  )
+                else
+                  ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(top: 12),
+                    itemCount: filteredUsers.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final u = filteredUsers[index];
+                      return Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: u.isSuspended
+                              ? const Color(0xFFFFFBFB)
+                              : const Color(0xFFFAFAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: u.isSuspended
+                                ? const Color(0xFFFECACA)
+                                : const Color(0xFFE5E7EB),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: const Color(0xFFF3F4F6),
+                                  backgroundImage: u.profilePicture.isNotEmpty
+                                      ? NetworkImage(u.profilePicture)
+                                      : null,
+                                  child: u.profilePicture.isEmpty
+                                      ? Text(
+                                          u.fullName.isNotEmpty
+                                              ? u.fullName[0].toUpperCase()
+                                              : '?',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF6B7280),
+                                          ),
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                u.fullName,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14.5,
+                                                  color: Color(0xFF111827),
+                                                ),
+                                              ),
+                                              if (u.isVerified) ...[
+                                                const SizedBox(width: 4),
+                                                const VerifiedBadge(size: 16),
+                                              ],
+                                            ],
+                                          ),
+                                          // Active / Suspended Badge
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: u.isSuspended
+                                                  ? const Color(0xFFFEE2E2)
+                                                  : const Color(0xFFDCFCE7),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: u.isSuspended
+                                                    ? const Color(0xFFFCA5A5)
+                                                    : const Color(0xFF86EFAC),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  u.isSuspended
+                                                      ? Icons.block_rounded
+                                                      : Icons
+                                                          .check_circle_outline_rounded,
+                                                  size: 12,
+                                                  color: u.isSuspended
+                                                      ? const Color(0xFFB91C1C)
+                                                      : const Color(0xFF15803D),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  u.isSuspended
+                                                      ? "SUSPENDED"
+                                                      : "ACTIVE",
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: u.isSuspended
+                                                        ? const Color(
+                                                            0xFFB91C1C)
+                                                        : const Color(
+                                                            0xFF15803D),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (u.role.isNotEmpty)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFF3F4F6),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                u.role.toUpperCase(),
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF4B5563),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 2,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          if (u.username.isNotEmpty)
+                                            Text(
+                                              "@${u.username}",
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                color: Color(0xFF4B5563),
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          if (u.email.isNotEmpty)
+                                            Text(
+                                              u.email,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF6B7280),
+                                              ),
+                                            ),
+                                          if (u.id.isNotEmpty)
+                                            InkWell(
+                                              onTap: () {
+                                                Clipboard.setData(
+                                                  ClipboardData(text: u.id),
+                                                );
+                                                Fluttertoast.showToast(
+                                                  msg: "User ID copied",
+                                                );
+                                              },
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                  vertical: 1,
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      _shortReportId(u.id),
+                                                      style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                        color:
+                                                            Color(0xFF9CA3AF),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 3),
+                                                    const Icon(
+                                                      Icons.copy_rounded,
+                                                      size: 12,
+                                                      color: Color(0xFF9CA3AF),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                if (u.id.isNotEmpty)
+                                  u.isSuspended
+                                      ? OutlinedButton.icon(
+                                          onPressed: () =>
+                                              _confirmUnsuspendUser(
+                                            userId: u.id,
+                                            userName: u.fullName,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.lock_open_rounded,
+                                            size: 15,
+                                          ),
+                                          label: const Text(
+                                            "Unsuspend",
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor:
+                                                const Color(0xFF15803D),
+                                            side: const BorderSide(
+                                              color: Color(0xFF86EFAC),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                        )
+                                      : OutlinedButton.icon(
+                                          onPressed: () =>
+                                              _showQuickSuspendUserDialog(
+                                            userId: u.id,
+                                            userName: u.fullName,
+                                            defaultReason: 'Policy Violation',
+                                          ),
+                                          icon: const Icon(
+                                            Icons.block_rounded,
+                                            size: 15,
+                                          ),
+                                          label: const Text(
+                                            "Suspend",
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor:
+                                                const Color(0xFFDC2626),
+                                            side: const BorderSide(
+                                              color: Color(0xFFFCA5A5),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                        ),
+                              ],
+                            ),
+                            if (u.isSuspended &&
+                                (u.suspendedReason.isNotEmpty ||
+                                    u.suspendedUntilFormatted.isNotEmpty)) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: const Color(0xFFFECACA),
+                                  ),
+                                ),
+                                child: Wrap(
+                                  spacing: 16,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (u.suspendedReason.isNotEmpty)
+                                      Text(
+                                        "Reason: ${u.suspendedReason}",
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: Color(0xFF991B1B),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    if (u.suspendedUntilFormatted.isNotEmpty)
+                                      Text(
+                                        "Until: ${u.suspendedUntilFormatted}",
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFFB91C1C),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
         ),
-        _buildActionCard(
-          title: "Update User Credentials",
-          icon: Icons.key_outlined,
-          color: Colors.indigo,
-          content: _UpdateCredentialsForm(),
-        ),
-        _buildActionCard(
-          title: "Add Followers to User",
-          icon: Icons.person_add_alt_1_outlined,
-          color: Colors.blue,
-          content: _AddFollowersForm(),
-        ),
-        _buildActionCard(
-          title: "Manual Add Profile Views",
-          icon: Icons.visibility_outlined,
-          color: Colors.teal,
-          content: _ManualProfileViewsForm(),
+        const SizedBox(height: 22),
+        Wrap(
+          spacing: 18,
+          runSpacing: 18,
+          children: [
+            _buildActionCard(
+              title: "Suspend / Unsuspend User",
+              icon: Icons.block,
+              color: Colors.redAccent,
+              content: _SuspendUserForm(onSuccess: _loadSectionData),
+            ),
+            _buildActionCard(
+              title: "Update User Credentials",
+              icon: Icons.key_outlined,
+              color: Colors.indigo,
+              content: _UpdateCredentialsForm(),
+            ),
+            _buildActionCard(
+              title: "Add Followers to User",
+              icon: Icons.person_add_alt_1_outlined,
+              color: Colors.blue,
+              content: _AddFollowersForm(),
+            ),
+            _buildActionCard(
+              title: "Manual Add Profile Views",
+              icon: Icons.visibility_outlined,
+              color: Colors.teal,
+              content: _ManualProfileViewsForm(),
+            ),
+          ],
         ),
       ],
     );

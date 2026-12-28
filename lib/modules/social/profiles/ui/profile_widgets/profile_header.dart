@@ -414,10 +414,17 @@ class ProfileHeader extends StatelessWidget {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.info_outline, color: Colors.black87),
+              leading: const Icon(
+                Icons.flag_outlined,
+                color: Color(0xFFF50083),
+              ),
               title: const Text(
-                "Support Requests & Reports",
-                style: TextStyle(fontWeight: FontWeight.w500),
+                "My Reports",
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.black38,
               ),
               onTap: () {
                 Navigator.pop(context);

@@ -1,5 +1,11 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:get_it/get_it.dart';
+import 'package:intl/intl.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
@@ -60,6 +66,14 @@ import 'package:limlit_new/modules/social/groups/data/group_repository_impl.dart
 import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
 
 final getIt = GetIt.instance;
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+String _formatSuspensionDate(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return '';
+  final dt = DateTime.tryParse(raw.trim());
+  if (dt == null || dt.year <= 1) return '';
+  return DateFormat('MMM dd, yyyy • hh:mm a').format(dt.toLocal());
+}
 
 Future<void> setupDI() async {
   const baseUrl = "http://localhost:8080/api";
@@ -108,6 +122,130 @@ Future<void> setupDI() async {
         await authLocal.saveRefreshToken(refreshToken);
       }
     }
+  };
+  apiClient.onAccountSuspended = ({
+    required String reason,
+    String? suspendedUntil,
+    required bool isLoginAttempt,
+  }) async {
+    await authLocal.clearAll();
+    ProfileBloc.clearCache();
+
+    if (isLoginAttempt) {
+      return;
+    }
+
+    final trimmedReason = reason.trim();
+    final message = trimmedReason.isEmpty
+        ? 'Account suspended'
+        : (trimmedReason.toLowerCase().startsWith('account suspended')
+            ? trimmedReason
+            : 'Account suspended: $trimmedReason');
+    final formattedUntil = _formatSuspensionDate(suspendedUntil);
+
+    final navContext = appNavigatorKey.currentContext;
+    if (navContext != null && navContext.mounted) {
+      try {
+        navContext.read<FeedBloc>().add(ResetFeedRequested());
+      } catch (_) {}
+      try {
+        navContext.read<ProfileBloc>().add(ResetProfileRequested());
+      } catch (_) {}
+    }
+
+    try {
+      Fluttertoast.showToast(
+        msg: message,
+        toastLength: Toast.LENGTH_LONG,
+      );
+    } catch (_) {}
+
+    appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+      '/login',
+      (route) => false,
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final dialogContext = appNavigatorKey.currentContext;
+      if (dialogContext == null) return;
+      showDialog<void>(
+        context: dialogContext,
+        barrierDismissible: true,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          contentPadding: const EdgeInsets.all(22),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFDC2626),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.block_rounded,
+                  color: Colors.white,
+                  size: 30,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Account Suspended',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                  color: Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF374151),
+                  height: 1.4,
+                ),
+              ),
+              if (formattedUntil.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Suspended until: $formattedUntil',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF6B7280),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF50083),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    'OK',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   };
 
   getIt.registerFactory(() => AuthBloc(getIt()));

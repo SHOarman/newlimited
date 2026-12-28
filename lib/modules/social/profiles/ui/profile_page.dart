@@ -29,6 +29,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_ac
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_highlights.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
+import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_album_tab.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_photo_viewer_page.dart';
@@ -351,165 +352,19 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  void _showReportDialog(BuildContext context, String reportedUserId) {
-    final reasonController = TextEditingController();
-    final descriptionController = TextEditingController();
-    bool isSubmitting = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (bottomSheetContext) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              ),
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-                top: 20,
-                left: 20,
-                right: 20,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Report Profile',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(bottomSheetContext),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  const Text('Reason', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: reasonController,
-                    decoration: InputDecoration(
-                      hintText: 'Enter reason...',
-                      hintStyle: TextStyle(color: Colors.grey[400]),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: Colors.grey[300]!),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: Colors.grey[300]!),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Description', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: descriptionController,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: 'Provide more details...',
-                      hintStyle: TextStyle(color: Colors.grey[400]),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: Colors.grey[300]!),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: Colors.grey[300]!),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: isSubmitting
-                          ? null
-                          : () async {
-                              if (reasonController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please provide a reason')),
-                                );
-                                return;
-                              }
-                              if (descriptionController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please provide a description')),
-                                );
-                                return;
-                              }
-                              setState(() {
-                                isSubmitting = true;
-                              });
-                              try {
-                                final repo = getIt<ProfileRepository>();
-                                await repo.reportUser(
-                                  reportedProfileId: reportedUserId,
-                                  reason: reasonController.text.trim(),
-                                  description: descriptionController.text.trim(),
-                                );
-                                if (bottomSheetContext.mounted) {
-                                  Navigator.pop(bottomSheetContext);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Report submitted successfully')),
-                                  );
-                                }
-                              } catch (e) {
-                                if (bottomSheetContext.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Failed to submit report. Please try again.')),
-                                  );
-                                }
-                              } finally {
-                                if (bottomSheetContext.mounted) {
-                                  setState(() {
-                                    isSubmitting = false;
-                                  });
-                                }
-                              }
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xfff50083),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: isSubmitting
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-                          : const Text(
-                              'Submit',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+  void _showReportDialog(
+    BuildContext context,
+    String reportedUserId, {
+    String? reportedUserName,
+  }) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReportUserPage(
+          reportedProfileId: reportedUserId,
+          reportedUserName: reportedUserName,
+        ),
+      ),
     );
   }
 
@@ -587,7 +442,11 @@ class ProfilePage extends StatelessWidget {
               icon: const Icon(Icons.more_vert, color: Colors.white, size: 28),
               onSelected: (val) {
                 if (val == 'report') {
-                  _showReportDialog(context, user.id);
+                  _showReportDialog(
+                    context,
+                    user.id,
+                    reportedUserName: user.fullName,
+                  );
                 }
               },
               itemBuilder: (context) => [
