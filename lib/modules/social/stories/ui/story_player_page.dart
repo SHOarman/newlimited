@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -787,7 +788,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          "${story.totalViews} Viewers",
+                          "${formatCompactCount(story.totalViews)} Viewers",
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 18,
@@ -1196,7 +1197,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                   const Icon(Icons.keyboard_arrow_up, color: Colors.white, size: 24),
                   const SizedBox(width: 4),
                   Text(
-                    "${story.totalViews} viewers",
+                    "${formatCompactCount(story.totalViews)} viewers",
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 14,

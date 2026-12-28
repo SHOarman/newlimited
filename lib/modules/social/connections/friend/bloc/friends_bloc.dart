@@ -13,6 +13,8 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
   final FriendRepository friendRepository;
   FriendsBloc(this.friendRepository) : super(FriendsInitial()) {
+    on<ResetFriendsRequested>((event, emit) => emit(FriendsInitial()));
+
     // 1. Initial Data Fetch
     on<FetchFriendsData>((event, emit) async {
       final isFirstLoad = state is! FriendsLoaded;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -20,6 +21,7 @@ import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_tabs_widgets.dart';
+import 'package:limlit_new/modules/social/moderation/block/ui/block_user_dialog.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class ProfileWebSidebar extends StatelessWidget {
@@ -393,27 +395,90 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              if (currentUserId != null && currentUserId != user.id)
+              if (userId.trim().isNotEmpty &&
+                  currentUserId != null &&
+                  currentUserId!.trim().isNotEmpty &&
+                  user.id.trim().isNotEmpty &&
+                  currentUserId!.trim() != user.id.trim())
                 Positioned(
-                  top: 10,
-                  right: 10,
-                  child: PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, color: Colors.white, size: 28),
-                    onSelected: (val) {
-                      if (val == 'report') {
-                        _showReportDialog(
-                          context,
-                          user.id,
-                          reportedUserName: user.fullName,
-                        );
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(
-                        value: 'report',
-                        child: Text('Report Profile'),
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      shape: BoxShape.circle,
+                    ),
+                    child: PopupMenuButton<String>(
+                      icon: const Icon(
+                        Icons.more_vert,
+                        color: Colors.white,
+                        size: 24,
                       ),
-                    ],
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      onSelected: (val) {
+                        if (val == 'report') {
+                          _showReportDialog(
+                            context,
+                            user.id,
+                            reportedUserName: user.fullName,
+                          );
+                        } else if (val == 'block') {
+                          showBlockUserConfirmationDialog(
+                            context: context,
+                            targetUserId: user.id,
+                            targetDisplayName: user.fullName.isNotEmpty
+                                ? user.fullName
+                                : (user.username.isNotEmpty
+                                    ? '@${user.username}'
+                                    : 'this user'),
+                            currentUserId: currentUserId,
+                          );
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'report',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.flag_outlined,
+                                size: 19,
+                                color: Color(0xFF374151),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Report Profile',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: 'block',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.block_rounded,
+                                size: 19,
+                                color: Color(0xFFDC2626),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Block User',
+                                style: TextStyle(
+                                  color: Color(0xFFDC2626),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               // Profile picture overlapping
@@ -555,7 +620,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                "${user.overallRating}/5 (${user.totalReviewCount}) Reviews",
+                                "${user.overallRating}/5 (${formatCompactCount(user.totalReviewCount)}) Reviews",
                                 style: TextStyle(color: Colors.grey[600], fontSize: 13),
                               ),
                             ],
@@ -586,7 +651,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    "${user.profileViews}",
+                                    formatCompactCount(user.profileViews),
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13,
@@ -639,7 +704,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  "${user.followerCount} ",
+                                  "${formatCompactCount(user.followerCount)} ",
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
                                 ),
                                 Text(
@@ -677,7 +742,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  "${user.followingCount} ",
+                                  "${formatCompactCount(user.followingCount)} ",
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
                                 ),
                                 Text(
@@ -691,7 +756,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                "${user.friendsCount > 0 ? user.friendsCount : (state.friends?.length ?? 0)} ",
+                                "${formatCompactCount(user.friendsCount > 0 ? user.friendsCount : (state.friends?.length ?? 0))} ",
                                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
                               ),
                               Text(
@@ -1299,7 +1364,7 @@ class ProfileWebConnectionsCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            "${user.followingCount} Following",
+            "${formatCompactCount(user.followingCount)} Following",
             style: TextStyle(color: Colors.grey[600], fontSize: 12),
           ),
           const SizedBox(height: 16),

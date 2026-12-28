@@ -4,6 +4,19 @@ import 'package:limlit_new/modules/social/connections/follower/data/model/follow
 class FollowerRemoteDS {
   final ApiClient apiClient;
   FollowerRemoteDS(this.apiClient);
+
+  Future<FollowerListResult> getFollowersSummary(
+    String accessToken,
+    String userId, {
+    String? search,
+  }) async {
+    return apiClient.getFollowersWithSummary(
+      accessToken,
+      userId,
+      search: search,
+    );
+  }
+
   Future<List<Follower?>> getFollowersOfUsers(
     String accessToken,
     String userId, {

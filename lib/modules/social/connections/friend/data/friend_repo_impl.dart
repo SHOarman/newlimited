@@ -12,7 +12,6 @@ class FriendRepoImpl extends FriendRepository {
 
   @override
   Future<List<FriendSuggestion>?> getFriendSuggestion() async {
-    // TODO: implement getFriendSuggestion
     final token = await localDataSource.getToken();
     if (token != null) {
       return friendLocalDs.get(token);
@@ -23,7 +22,6 @@ class FriendRepoImpl extends FriendRepository {
 
   @override
   Future<List<FriendRequest>?> getFriendsReqRe() async {
-    // TODO: implement getFriendsReqRe
     final token = await localDataSource.getToken();
 
     if (token != null) {
@@ -59,7 +57,6 @@ class FriendRepoImpl extends FriendRepository {
     String friendId,
     String privacyLevel,
   ) async {
-    // TODO: implement sendFriendRequestAccept
     final token = await localDataSource.getToken();
     if (token != null) {
       return friendLocalDs.call(token, requestId, friendId, privacyLevel);
@@ -91,7 +88,6 @@ class FriendRepoImpl extends FriendRepository {
 
   @override
   Future<dynamic> unfollowUser(String userId) async {
-    // TODO: implement unfollowUser
     final token = await localDataSource.getToken();
     if (token != null) {
       return friendLocalDs.unfollowUser(token, userId);

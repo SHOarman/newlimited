@@ -96,7 +96,6 @@ class FeedRepositoryImpl implements FeedRepository {
     }
   }
 
-
   @override
   Future<dynamic> setPostReaction({
     required String postId,
@@ -105,7 +104,7 @@ class FeedRepositoryImpl implements FeedRepository {
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDatasource.setPostReaction(token, postId, reaction);
-    }else {
+    } else {
       localDataSource.clearAll();
       throw Exception('No access token found');
     }
@@ -116,11 +115,10 @@ class FeedRepositoryImpl implements FeedRepository {
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDatasource.removePostReaction(token, postId);
-    }else {
+    } else {
       localDataSource.clearAll();
       throw Exception('No access token found');
     }
-    
   }
 
   @override
@@ -128,13 +126,11 @@ class FeedRepositoryImpl implements FeedRepository {
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDatasource.getPostReactions(token, postId);
-    }else {
+    } else {
       localDataSource.clearAll();
       throw Exception('No access token found');
     }
-    
   }
-
 
   @override
   Future<dynamic> getComments(String postId) async {
@@ -166,12 +162,13 @@ class FeedRepositoryImpl implements FeedRepository {
     throw Exception('No access token found');
   }
 
-
   @override
-  Future<dynamic> sharePost(String postId, {String caption = '', String visibility = 'public'}) async {
+  Future<dynamic> sharePost(String postId,
+      {String caption = '', String visibility = 'public'}) async {
     final token = await localDataSource.getToken();
     if (token != null) {
-      return remoteDatasource.sharePost(token, postId, caption: caption, visibility: visibility);
+      return remoteDatasource.sharePost(token, postId,
+          caption: caption, visibility: visibility);
     }
     throw Exception('No access token found');
   }
@@ -211,7 +208,6 @@ class FeedRepositoryImpl implements FeedRepository {
 
   @override
   Future<dynamic> setVotOnPoll(String pollId, String optionId) async {
-    // TODO: implement setVotOnPoll
     final token = await localDataSource.getToken();
     if (token != null) {
       return remoteDatasource.setVotOnPoll(token, pollId, optionId);
@@ -231,17 +227,15 @@ class FeedRepositoryImpl implements FeedRepository {
       throw Exception('No access token found');
     }
   }
-  
+
   @override
-  Future<dynamic> getAuthUserDetails() async{
+  Future<dynamic> getAuthUserDetails() async {
     final token = await localDataSource.getToken();
-    if (token != null){
+    if (token != null) {
       return remoteDatasource.getMyDetails(token);
-    }else {
+    } else {
       localDataSource.clearAll();
       throw Exception("No access token found");
     }
   }
-
-  
 }

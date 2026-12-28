@@ -2,6 +2,8 @@ abstract class FriendsEvent {}
 
 class FetchFriendsData extends FriendsEvent {}
 
+class ResetFriendsRequested extends FriendsEvent {}
+
 class AcceptFriendRequest extends FriendsEvent {
   final String id;
   final String friendId;

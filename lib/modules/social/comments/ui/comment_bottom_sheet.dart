@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_bloc.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
@@ -375,7 +376,7 @@ class CommentBottomSheet extends StatelessWidget {
                     const SizedBox(height: 4),
                     if (comment.likeCount > 0)
                       Text(
-                        "${comment.likeCount}",
+                        formatCompactCount(comment.likeCount),
                         style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                       ),
                   ],

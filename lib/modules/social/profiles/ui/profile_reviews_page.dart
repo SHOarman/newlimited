@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
@@ -842,7 +843,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$_totalReviews Reviews  •  ${_formatNumber(widget.user.profileViews)} Profile Views',
+                  '${formatCompactCount(_totalReviews)} Reviews  •  ${formatCompactCount(widget.user.profileViews)} Profile Views',
                   style: const TextStyle(
                     color: Colors.black54,
                     fontSize: 14,
@@ -856,15 +857,6 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
     );
   }
 
-  String _formatNumber(int number) {
-    if (number >= 1000000) {
-      return '${(number / 1000000).toStringAsFixed(1)}M';
-    } else if (number >= 1000) {
-      return '${(number / 1000).toStringAsFixed(1)}K';
-    }
-    return number.toString();
-  }
-
   Widget _buildFilters() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -872,7 +864,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            'All Reviews ($_totalReviews)',
+            'All Reviews (${formatCompactCount(_totalReviews)})',
             style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -1121,7 +1113,7 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                         if (helpfulCount > 0) ...[
                           const SizedBox(width: 6),
                           Text(
-                            '• $helpfulCount',
+                            '• ${formatCompactCount(helpfulCount)}',
                             style: TextStyle(
                               color: hasLiked ? primaryColor : Colors.grey[600],
                               fontWeight: FontWeight.w600,

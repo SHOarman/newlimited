@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -714,7 +715,7 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        '${current.likeCount}',
+                                        formatCompactCount(current.likeCount),
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12.5,
@@ -725,7 +726,7 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
                                     const Spacer(),
                                     if (current.commentCount > 0)
                                       Text(
-                                        '${current.commentCount} ${current.commentCount == 1 ? 'comment' : 'comments'}',
+                                        '${formatCompactCount(current.commentCount)} ${current.commentCount == 1 ? 'comment' : 'comments'}',
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12,

@@ -1471,7 +1471,14 @@ class ApiClient {
     }
   }
 
-  Future<List<Follower>> _fetchFollowList(
+  int? _parseOptionalInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString().trim());
+  }
+
+  Future<FollowerListResult> _fetchFollowListResult(
     String accessToken,
     String endpointPath,
     String label, {
@@ -1479,7 +1486,10 @@ class ApiClient {
   }) async {
     const int pageLimit = 50;
     const int maxPages = 20;
-    final List<Follower> results = [];
+    final List<Follower> realResults = [];
+    int filteredSystemCount = 0;
+    int? backendOtherCount;
+    int? backendTotalCount;
     final trimmedSearch = search?.trim() ?? '';
     int page = 1;
 
@@ -1518,19 +1528,42 @@ class ApiClient {
         if (decoded is! Map<String, dynamic>) {
           break;
         }
+
+        final pageOtherCount = _parseOptionalInt(
+          decoded['other_followers_count'] ??
+              decoded['manual_followers_count'] ??
+              decoded['fake_followers_count'] ??
+              decoded['system_followers_count'],
+        );
+        if (pageOtherCount != null &&
+            (backendOtherCount == null || pageOtherCount > backendOtherCount)) {
+          backendOtherCount = pageOtherCount;
+        }
+
+        final pageTotalCount = _parseOptionalInt(decoded['total_count']);
+        if (pageTotalCount != null &&
+            (backendTotalCount == null || pageTotalCount > backendTotalCount)) {
+          backendTotalCount = pageTotalCount;
+        }
+
         final rawList = decoded['data'];
         if (rawList is! List || rawList.isEmpty) {
           break;
         }
         final pageItems = rawList
-            .whereType<Map<String, dynamic>>()
-            .map(Follower.fromJson)
+            .whereType<Map>()
+            .map((item) => Follower.fromJson(Map<String, dynamic>.from(item)))
             .toList();
-        results.addAll(pageItems);
 
-        final totalPages = decoded['total_pages'] is int
-            ? decoded['total_pages'] as int
-            : int.tryParse(decoded['total_pages']?.toString() ?? '');
+        for (final item in pageItems) {
+          if (item.isSystemUser) {
+            filteredSystemCount++;
+          } else {
+            realResults.add(item);
+          }
+        }
+
+        final totalPages = _parseOptionalInt(decoded['total_pages']);
         if (totalPages != null && page >= totalPages) {
           break;
         }
@@ -1547,7 +1580,35 @@ class ApiClient {
       }
     }
 
-    return results;
+    final int effectiveOtherCount = trimmedSearch.isNotEmpty
+        ? 0
+        : (backendOtherCount != null
+            ? (backendOtherCount > filteredSystemCount
+                ? backendOtherCount
+                : filteredSystemCount)
+            : filteredSystemCount);
+
+    final int effectiveTotalCount =
+        backendTotalCount ?? (realResults.length + effectiveOtherCount);
+
+    return FollowerListResult(
+      users: realResults,
+      otherCount: effectiveOtherCount < 0 ? 0 : effectiveOtherCount,
+      totalCount: effectiveTotalCount < 0 ? 0 : effectiveTotalCount,
+    );
+  }
+
+  Future<FollowerListResult> getFollowersWithSummary(
+    String accessToken,
+    String userId, {
+    String? search,
+  }) async {
+    return _fetchFollowListResult(
+      accessToken,
+      "/user/$userId/followers",
+      "followers",
+      search: search,
+    );
   }
 
   Future<List<Follower>> getFollowers(
@@ -1555,12 +1616,12 @@ class ApiClient {
     String userId, {
     String? search,
   }) async {
-    return _fetchFollowList(
+    final result = await getFollowersWithSummary(
       accessToken,
-      "/user/$userId/followers",
-      "followers",
+      userId,
       search: search,
     );
+    return result.users;
   }
 
   // this is for getting the following list of the user and it will be used in the profile page to show the following list of the user and also in the friend suggestion page to show the mutual friends of the user
@@ -1569,12 +1630,13 @@ class ApiClient {
     String userId, {
     String? search,
   }) async {
-    return _fetchFollowList(
+    final result = await _fetchFollowListResult(
       accessToken,
       "/user/$userId/following",
       "following",
       search: search,
     );
+    return result.users;
   }
 
   Future<ProfileModel?> getProfileData(String accessToken) async {
@@ -3805,28 +3867,42 @@ class ApiClient {
   }
 
   // 1. Block User
-  // Endpoint: /auth/user/block/:id | Method: POST
+  // Endpoint: /auth/user/block/:id | Method: POST (no body required)
   Future<Map<String, dynamic>> blockUser(
     String accessToken,
     String userId,
   ) async {
-    final uri = Uri.parse("$baseUrl/auth/user/block/$userId");
+    final cleanUserId = userId.trim();
+    final uri = Uri.parse("$baseUrl/auth/user/block/$cleanUserId");
 
     final response = await http.post(
       uri,
       headers: {
-        'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
     );
 
-    final body = jsonDecode(response.body);
+    Map<String, dynamic> body = <String, dynamic>{};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          body = decoded;
+        } else if (decoded is Map) {
+          body = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
     } else {
       throw ApiException(
-        message: body['message'] ?? 'Failed to block user',
+        message: _extractAdminErrorMessage(
+          response.body,
+          'Failed to block user',
+        ),
         statusCode: response.statusCode,
       );
     }
@@ -3838,23 +3914,37 @@ class ApiClient {
     String accessToken,
     String userId,
   ) async {
-    final uri = Uri.parse("$baseUrl/auth/user/block/$userId");
+    final cleanUserId = userId.trim();
+    final uri = Uri.parse("$baseUrl/auth/user/block/$cleanUserId");
 
     final response = await http.delete(
       uri,
       headers: {
-        'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
     );
 
-    final body = jsonDecode(response.body);
+    Map<String, dynamic> body = <String, dynamic>{};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          body = decoded;
+        } else if (decoded is Map) {
+          body = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
     } else {
       throw ApiException(
-        message: body['message'] ?? 'Failed to unblock user',
+        message: _extractAdminErrorMessage(
+          response.body,
+          'Failed to unblock user',
+        ),
         statusCode: response.statusCode,
       );
     }
@@ -3868,19 +3958,45 @@ class ApiClient {
     final response = await http.get(
       uri,
       headers: {
-        'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
     );
 
-    final body = jsonDecode(response.body);
+    dynamic decoded;
+    if (response.body.trim().isNotEmpty) {
+      try {
+        decoded = jsonDecode(response.body);
+      } catch (_) {}
+    }
+
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      final List data = body['data'] ?? [];
-      return data.map((json) => BlockedUser.fromJson(json)).toList();
+      List<dynamic> rawList = const [];
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map) {
+        final data = decoded['data'];
+        if (data is List) {
+          rawList = data;
+        } else if (data is Map && data['users'] is List) {
+          rawList = data['users'] as List;
+        } else if (data is Map && data['blocked_users'] is List) {
+          rawList = data['blocked_users'] as List;
+        } else if (decoded['blocked_users'] is List) {
+          rawList = decoded['blocked_users'] as List;
+        }
+      }
+      return rawList
+          .whereType<Map>()
+          .map((item) => BlockedUser.fromJson(Map<String, dynamic>.from(item)))
+          .where((u) => u.id.isNotEmpty)
+          .toList();
     } else {
       throw ApiException(
-        message: body['message'] ?? 'Failed to fetch blocked users',
+        message: _extractAdminErrorMessage(
+          response.body,
+          'Failed to fetch blocked users',
+        ),
         statusCode: response.statusCode,
       );
     }
@@ -5857,7 +5973,8 @@ class ApiClient {
     required String profileId,
     required int count,
   }) async {
-    final uri = Uri.parse("$baseUrl/admin/profiles/$profileId/views/manual");
+    final cleanProfileId = profileId.trim();
+    final uri = Uri.parse("$baseUrl/admin/profiles/$cleanProfileId/views/manual");
     final response = await http.post(
       uri,
       headers: {
@@ -5875,7 +5992,10 @@ class ApiClient {
       }
     }
     throw ApiException(
-      message: response.body,
+      message: _extractAdminErrorMessage(
+        response.body,
+        'Failed to add profile views',
+      ),
       statusCode: response.statusCode,
     );
   }
@@ -5949,21 +6069,36 @@ class ApiClient {
     );
   }
 
+  String _extractAdminErrorMessage(String body, String fallback) {
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) return fallback;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        final msg = (decoded['message'] ?? decoded['error'] ?? '')
+            .toString()
+            .trim();
+        if (msg.isNotEmpty) return msg;
+      }
+    } catch (_) {}
+    return trimmed;
+  }
+
   Future<dynamic> adminSuspendUser({
     required String accessToken,
     required String userId,
     required String suspendedReason,
-    required String suspendedUntil,
+    String? suspendedUntil,
   }) async {
     final cleanUserId = userId.trim();
     final cleanReason = suspendedReason.trim();
-    final cleanUntil = suspendedUntil.trim();
+    final cleanUntil = (suspendedUntil ?? '').trim();
     final uri = Uri.parse("$baseUrl/admin/users/$cleanUserId/suspend");
-    final payload = {
+    final Map<String, dynamic> payload = {
       "reason": cleanReason,
-      "suspend_until": cleanUntil,
       "suspended_reason": cleanReason,
-      "suspended_until": cleanUntil,
+      if (cleanUntil.isNotEmpty) "suspended_until": cleanUntil,
+      if (cleanUntil.isNotEmpty) "suspend_until": cleanUntil,
     };
     final response = await http.put(
       uri,
@@ -5978,11 +6113,11 @@ class ApiClient {
       try {
         return jsonDecode(response.body);
       } catch (_) {
-        return {"status": "success"};
+        return {"status": response.statusCode};
       }
     }
     throw ApiException(
-      message: response.body,
+      message: _extractAdminErrorMessage(response.body, 'Failed to suspend user'),
       statusCode: response.statusCode,
     );
   }
@@ -5990,15 +6125,25 @@ class ApiClient {
   Future<dynamic> adminUpdateUserCredentials({
     required String accessToken,
     required String userId,
-    required String username,
+    String? email,
+    String? username,
     String? password,
   }) async {
-    final uri = Uri.parse("$baseUrl/admin/users/$userId");
+    final cleanUserId = userId.trim();
+    final cleanEmail = (email ?? '').trim();
+    final cleanUsername = (username ?? '').trim();
+    final cleanPassword = (password ?? '').trim();
+    final uri = Uri.parse("$baseUrl/admin/users/$cleanUserId");
     final Map<String, dynamic> payload = {
-      "username": username,
+      if (cleanEmail.isNotEmpty) "email": cleanEmail,
+      if (cleanUsername.isNotEmpty) "username": cleanUsername,
+      if (cleanPassword.isNotEmpty) "password": cleanPassword,
     };
-    if (password != null && password.isNotEmpty) {
-      payload["password"] = password;
+    if (payload.isEmpty) {
+      throw ApiException(
+        message: 'Provide at least one field (email, username, or password)',
+        statusCode: 400,
+      );
     }
     final response = await http.put(
       uri,
@@ -6013,11 +6158,14 @@ class ApiClient {
       try {
         return jsonDecode(response.body);
       } catch (_) {
-        return {"status": "success"};
+        return {"status": response.statusCode};
       }
     }
     throw ApiException(
-      message: response.body,
+      message: _extractAdminErrorMessage(
+        response.body,
+        'Failed to update user credentials',
+      ),
       statusCode: response.statusCode,
     );
   }
@@ -6158,7 +6306,8 @@ class ApiClient {
     required String accessToken,
     required String userId,
   }) async {
-    final uri = Uri.parse("$baseUrl/admin/users/$userId/unsuspend");
+    final cleanUserId = userId.trim();
+    final uri = Uri.parse("$baseUrl/admin/users/$cleanUserId/unsuspend");
     final response = await http.put(
       uri,
       headers: {
@@ -6171,11 +6320,12 @@ class ApiClient {
       try {
         return jsonDecode(response.body);
       } catch (_) {
-        return {"status": "success"};
+        return {"status": response.statusCode};
       }
     }
     throw ApiException(
-      message: response.body,
+      message:
+          _extractAdminErrorMessage(response.body, 'Failed to unsuspend user'),
       statusCode: response.statusCode,
     );
   }
@@ -6184,7 +6334,8 @@ class ApiClient {
     required String accessToken,
     required String reportId,
   }) async {
-    final uri = Uri.parse("$baseUrl/admin/reports/$reportId");
+    final cleanReportId = reportId.trim();
+    final uri = Uri.parse("$baseUrl/admin/reports/$cleanReportId");
     final response = await http.delete(
       uri,
       headers: {
@@ -6197,11 +6348,12 @@ class ApiClient {
       try {
         return jsonDecode(response.body);
       } catch (_) {
-        return {"status": "success"};
+        return {"status": response.statusCode};
       }
     }
     throw ApiException(
-      message: response.body,
+      message:
+          _extractAdminErrorMessage(response.body, 'Failed to delete report'),
       statusCode: response.statusCode,
     );
   }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
@@ -299,7 +300,7 @@ class PostReactionButton extends StatelessWidget {
 
     final countWidget = showCount
         ? Text(
-            post.totalLikeCount.toString(),
+            formatCompactCount(post.totalLikeCount),
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,

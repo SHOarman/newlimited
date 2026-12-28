@@ -1,4 +1,3 @@
-
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
@@ -18,7 +17,6 @@ class ProfileRepoImpl implements ProfileRepository {
   ProfileRepoImpl({required this.localDataSource, required this.remoteDs});
   @override
   Future<ProfileModel?> getProfileData() async {
-    // TODO: implement getProfileData
     final token = await localDataSource.getToken();
     if (token != null) {
       print("the profile data is parsed");
@@ -190,13 +188,13 @@ class ProfileRepoImpl implements ProfileRepository {
       throw Exception('No access token found');
     }
   }
-  
+
   @override
-  Future<dynamic> remAccount() async{
+  Future<dynamic> remAccount() async {
     final token = await localDataSource.getToken();
-    if (token != null){
+    if (token != null) {
       return remoteDs.removeAccount(token);
-    }else{
+    } else {
       throw Exception("No access token find");
     }
   }
@@ -246,7 +244,8 @@ class ProfileRepoImpl implements ProfileRepository {
   }
 
   @override
-  Future<dynamic> recordProfileView(String profileId, {required bool isGuest}) async {
+  Future<dynamic> recordProfileView(String profileId,
+      {required bool isGuest}) async {
     final targetId = profileId.trim();
     if (targetId.isEmpty) return null;
     final currentUserId = await localDataSource.getUserId();

@@ -42,6 +42,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart'
 import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart' deferred as profile_verification;
 import 'package:limlit_new/modules/social/reports/ui/report_list_page.dart';
 import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
+import 'package:limlit_new/modules/social/moderation/block/ui/blocked_users_page.dart';
 import 'package:limlit_new/modules/social/saved/ui/saved_posts_page.dart';
 import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/shared/widgets/app_shell.dart';
@@ -81,6 +82,7 @@ class AppRoutes {
   static const String profileReviews = '/profile/reviews';
   static const String profileVerification = '/profile_verification';
   static const String reports = '/reports';
+  static const String blockedUsers = '/blocked-users';
   static const String createPost = '/create_post';
   static const String createPoll = '/create_poll';
   static const String createStory = '/create_story';
@@ -864,6 +866,10 @@ class AppRoutes {
       GoRoute(
         path: reports,
         builder: (context, state) => const ReportListPage(),
+      ),
+      GoRoute(
+        path: blockedUsers,
+        builder: (context, state) => const BlockedUsersPage(),
       ),
       GoRoute(
         path: '$reports/create/:userId',

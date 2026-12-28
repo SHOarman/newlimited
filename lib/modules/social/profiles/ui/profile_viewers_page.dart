@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
@@ -327,7 +328,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
                 Expanded(
                   child: _buildStatTile(
                     'Total Views',
-                    total.toString(),
+                    formatCompactCount(total),
                     Icons.visibility_outlined,
                   ),
                 ),
@@ -339,7 +340,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
                 Expanded(
                   child: _buildStatTile(
                     'Unique Users',
-                    unique.toString(),
+                    formatCompactCount(unique),
                     Icons.people_outline_rounded,
                   ),
                 ),
@@ -351,7 +352,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
                 Expanded(
                   child: _buildStatTile(
                     'Guest Views',
-                    guestViews.toString(),
+                    formatCompactCount(guestViews),
                     Icons.person_outline_rounded,
                   ),
                 ),
@@ -490,7 +491,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
     final canOpenProfile = viewer.canOpenProfile;
     final formattedDate = _formatDate(viewer.lastViewedAt);
     final viewSummary =
-        'Viewed ${viewer.viewCount} ${viewer.viewCount == 1 ? 'time' : 'times'}'
+        'Viewed ${formatCompactCount(viewer.viewCount)} ${viewer.viewCount == 1 ? 'time' : 'times'}'
         '${formattedDate.isNotEmpty ? ' • $formattedDate' : ''}';
 
     return Material(

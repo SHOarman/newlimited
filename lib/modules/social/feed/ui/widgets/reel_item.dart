@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:video_player/video_player.dart';
@@ -22,9 +23,9 @@ import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:get/get.dart';
 
-import '../../controllers/video_controller.dart';
+import '../../controllers/reel_item_controller.dart';
 
-class ReelItem extends StatefulWidget {
+class ReelItem extends StatelessWidget {
   final PostModel post;
   final bool isActive;
 
@@ -34,63 +35,7 @@ class ReelItem extends StatefulWidget {
     required this.isActive,
   });
 
-  @override
-  State<ReelItem> createState() => _ReelItemState();
-}
-
-class _ReelItemState extends State<ReelItem> {
-  late final VideoController videoController;
-
-  PostModel get post => widget.post;
-  bool get isActive => widget.isActive;
-
   String get _videoUrl => post.media.isNotEmpty ? post.media[0].url : '';
-
-  @override
-  void initState() {
-    super.initState();
-    videoController = Get.isRegistered<VideoController>()
-        ? Get.find<VideoController>()
-        : Get.put(VideoController(), permanent: true);
-
-    if (widget.isActive && _videoUrl.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.isActive) {
-          videoController.onVideoVisible(_videoUrl);
-        }
-      });
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant ReelItem oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final oldUrl = oldWidget.post.media.isNotEmpty ? oldWidget.post.media[0].url : '';
-    final newUrl = _videoUrl;
-
-    // Only react to actual active-state or video-URL changes.
-    // Likes/comments/shares rebuild this widget with the same isActive & URL,
-    // so we do NOT touch the video player and playback continues smoothly!
-    if (oldWidget.isActive != widget.isActive || oldUrl != newUrl) {
-      if (widget.isActive && newUrl.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && widget.isActive) {
-            videoController.onVideoVisible(newUrl);
-          }
-        });
-      } else if (oldWidget.isActive && !widget.isActive && oldUrl.isNotEmpty) {
-        videoController.onVideoHidden(oldUrl);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    if (widget.isActive && _videoUrl.isNotEmpty) {
-      videoController.onVideoHidden(_videoUrl);
-    }
-    super.dispose();
-  }
 
   Widget _buildWebSidebarSection(BuildContext context) {
     final user = post.user ?? UserModel(
@@ -198,7 +143,7 @@ class _ReelItemState extends State<ReelItem> {
             width: 24,
             height: 24,
           ),
-          label: post.totalCommentCount.toString(),
+          label: formatCompactCount(post.totalCommentCount),
           onTap: () {
             final parentContext = context;
             showModalBottomSheet(
@@ -241,7 +186,7 @@ class _ReelItemState extends State<ReelItem> {
             width: 24,
             height: 24,
           ),
-          label: post.totalShareCount.toString(),
+          label: formatCompactCount(post.totalShareCount),
           onTap: () {
             context.read<FeedBloc>().add(FetchFriendsData());
             _showShareSheet(context, post.id);
@@ -298,229 +243,246 @@ class _ReelItemState extends State<ReelItem> {
     final media = post.media.isNotEmpty ? post.media[0] : null;
     final bool isWeb = MediaQuery.of(context).size.width > 900;
 
-    Widget buildVideoContent() {
-      if (media == null) return Container(color: Colors.black);
-      final videoUrl = media.url;
+    return GetBuilder<ReelItemController>(
+      init: ReelItemController(
+        initialVideoUrl: _videoUrl,
+        initialIsActive: isActive,
+      ),
+      global: false,
+      didUpdateWidget: (_, state) {
+        state.controller?.syncState(
+          isActive: isActive,
+          videoUrl: _videoUrl,
+        );
+      },
+      builder: (reelController) {
+        final videoController = reelController.videoController;
 
-      return Obx(() {
-        final controller = videoController.videos[videoUrl];
-        final isInitialized = controller?.value.isInitialized ?? false;
+        Widget buildVideoContent() {
+          if (media == null) return Container(color: Colors.black);
+          final videoUrl = media.url;
+
+          return Obx(() {
+            final controller = videoController.videos[videoUrl];
+            final isInitialized = controller?.value.isInitialized ?? false;
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (controller != null && isInitialized)
+                  SizedBox.expand(
+                    child: ValueListenableBuilder<VideoPlayerValue>(
+                      valueListenable: controller,
+                      builder: (context, value, child) {
+                        if (!value.isInitialized || value.size == Size.zero) {
+                          return const Center(
+                            child: CircularProgressIndicator(color: Color(0xfff50083)),
+                          );
+                        }
+                        return FittedBox(
+                          fit: BoxFit.cover,
+                          clipBehavior: Clip.antiAlias,
+                          child: SizedBox(
+                            width: value.size.width,
+                            height: value.size.height,
+                            child: VideoPlayer(controller),
+                          ),
+                        );
+                      },
+                    ),
+                  )
+                else
+                  SizedBox.expand(
+                    child: media.thumbnailUrl != null && media.thumbnailUrl!.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: media.thumbnailUrl!,
+                            fit: BoxFit.cover,
+                            placeholder: (context, url) => const Center(
+                              child: CircularProgressIndicator(color: Colors.white),
+                            ),
+                            errorWidget: (context, url, error) => Container(
+                              color: Colors.black,
+                              child: const Center(
+                                child: Icon(Icons.videocam_off, color: Colors.white54, size: 48),
+                              ),
+                            ),
+                          )
+                        : Container(
+                            color: Colors.black,
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GestureDetector(
+                                    onTap: () => videoController.onVideoVisible(videoUrl),
+                                    child: const CircleAvatar(
+                                      radius: 32,
+                                      backgroundColor: Colors.white24,
+                                      child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 44),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  const Text(
+                                    "Tap to play video",
+                                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                  ),
+
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.black87, Colors.transparent, Colors.transparent, Colors.black45],
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      stops: [0.0, 0.3, 0.8, 1.0],
+                    ),
+                  ),
+                ),
+
+                if (controller != null && isInitialized)
+                  ValueListenableBuilder<VideoPlayerValue>(
+                    valueListenable: controller,
+                    builder: (context, value, child) {
+                      if (!value.isPlaying) {
+                        return Center(
+                          child: CircleAvatar(
+                            radius: 30,
+                            backgroundColor: Colors.black45,
+                            child: Icon(Icons.play_arrow, color: Colors.white.withAlpha(230), size: 40),
+                          ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
+
+                if (controller != null && isInitialized)
+                  Positioned.fill(
+                    child: PointerInterceptor(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => videoController.togglePlayPause(videoUrl),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ),
+
+                // Sound / Mute toggle button
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 56,
+                  right: 14,
+                  child: GestureDetector(
+                    onTap: videoController.toggleMute,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Obx(
+                        () => Icon(
+                          videoController.isMuted.value
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          });
+        }
+
+        if (isWeb) {
+          double videoAspectRatio = 9 / 16;
+          if (media != null) {
+            final controller = videoController.videos[media.url];
+            if (controller != null && controller.value.isInitialized) {
+              videoAspectRatio = controller.value.aspectRatio;
+            }
+          }
+
+          return Container(
+            color: const Color(0xFF0F0F0F),
+            child: Center(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24.0, horizontal: 16.0),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: videoAspectRatio > 1.0 ? 800 : 450,
+                          ),
+                          child: AspectRatio(
+                            aspectRatio: videoAspectRatio,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                color: Colors.black,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.5),
+                                    blurRadius: 20,
+                                  ),
+                                ],
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  buildVideoContent(),
+                                  Positioned(
+                                    left: 15,
+                                    bottom: 20,
+                                    right: 15,
+                                    child: _buildInfoSection(context),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: _buildWebSidebarSection(context),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
 
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (controller != null && isInitialized)
-              SizedBox.expand(
-                child: ValueListenableBuilder<VideoPlayerValue>(
-                  valueListenable: controller,
-                  builder: (context, value, child) {
-                    if (!value.isInitialized || value.size == Size.zero) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: Color(0xfff50083)),
-                      );
-                    }
-                    return FittedBox(
-                      fit: BoxFit.cover,
-                      clipBehavior: Clip.antiAlias,
-                      child: SizedBox(
-                        width: value.size.width,
-                        height: value.size.height,
-                        child: VideoPlayer(controller),
-                      ),
-                    );
-                  },
-                ),
-              )
-            else
-              SizedBox.expand(
-                child: media.thumbnailUrl != null && media.thumbnailUrl!.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: media.thumbnailUrl!,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => const Center(
-                          child: CircularProgressIndicator(color: Colors.white),
-                        ),
-                        errorWidget: (context, url, error) => Container(
-                          color: Colors.black,
-                          child: const Center(
-                            child: Icon(Icons.videocam_off, color: Colors.white54, size: 48),
-                          ),
-                        ),
-                      )
-                    : Container(
-                        color: Colors.black,
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GestureDetector(
-                                onTap: () => videoController.onVideoVisible(videoUrl),
-                                child: const CircleAvatar(
-                                  radius: 32,
-                                  backgroundColor: Colors.white24,
-                                  child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 44),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                "Tap to play video",
-                                style: TextStyle(color: Colors.white70, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-              ),
-
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.black87, Colors.transparent, Colors.transparent, Colors.black45],
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  stops: [0.0, 0.3, 0.8, 1.0],
-                ),
-              ),
-            ),
-
-            if (controller != null && isInitialized)
-              ValueListenableBuilder<VideoPlayerValue>(
-                valueListenable: controller,
-                builder: (context, value, child) {
-                  if (!value.isPlaying) {
-                    return Center(
-                      child: CircleAvatar(
-                        radius: 30,
-                        backgroundColor: Colors.black45,
-                        child: Icon(Icons.play_arrow, color: Colors.white.withAlpha(230), size: 40),
-                      ),
-                    );
-                  }
-                  return const SizedBox.shrink();
-                },
-              ),
-
-            if (controller != null && isInitialized)
-              Positioned.fill(
-                child: PointerInterceptor(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => videoController.togglePlayPause(videoUrl),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-
-            // Sound / Mute toggle button
+            buildVideoContent(),
             Positioned(
-              top: MediaQuery.of(context).padding.top + 56,
-              right: 14,
-              child: GestureDetector(
-                onTap: videoController.toggleMute,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: const BoxDecoration(
-                    color: Colors.black54,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Obx(
-                    () => Icon(
-                      videoController.isMuted.value
-                          ? Icons.volume_off_rounded
-                          : Icons.volume_up_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                ),
-              ),
+              left: 15,
+              bottom: 20,
+              right: 90,
+              child: _buildInfoSection(context),
+            ),
+            Positioned(
+              right: 15,
+              bottom: 40,
+              child: _buildSidebarSection(context),
             ),
           ],
         );
-      });
-    }
-
-    if (isWeb) {
-      double videoAspectRatio = 9 / 16;
-      if (media != null) {
-         final controller = videoController.videos[media.url];
-         if (controller != null && controller.value.isInitialized) {
-           videoAspectRatio = controller.value.aspectRatio;
-         }
-      }
-
-      return Container(
-        color: const Color(0xFF0F0F0F),
-        child: Center(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24.0, horizontal: 16.0),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: videoAspectRatio > 1.0 ? 800 : 450,
-                      ),
-                      child: AspectRatio(
-                        aspectRatio: videoAspectRatio,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: Colors.black,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.5),
-                                blurRadius: 20,
-                              ),
-                            ],
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              buildVideoContent(),
-                              Positioned(
-                                left: 15,
-                                bottom: 20,
-                                right: 15,
-                                child: _buildInfoSection(context),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Center(
-                child: _buildWebSidebarSection(context),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        buildVideoContent(),
-        Positioned(
-          left: 15,
-          bottom: 20,
-          right: 90,
-          child: _buildInfoSection(context),
-        ),
-        Positioned(
-          right: 15,
-          bottom: 40,
-          child: _buildSidebarSection(context),
-        ),
-      ],
+      },
     );
   }
 
@@ -646,7 +608,7 @@ class _ReelItemState extends State<ReelItem> {
             const Icon(Icons.play_arrow_outlined, color: Colors.white70, size: 16),
             const SizedBox(width: 4),
             Text(
-              "${post.totalViewCount.toInt()} views",
+              "${formatCompactCount(post.totalViewCount.toInt())} views",
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
@@ -728,7 +690,7 @@ class _ReelItemState extends State<ReelItem> {
             width: 28,
             height: 28,
           ),
-          label: post.totalCommentCount.toString(),
+          label: formatCompactCount(post.totalCommentCount),
           onTap: () {
             final parentContext = context;
             showModalBottomSheet(
@@ -772,7 +734,7 @@ class _ReelItemState extends State<ReelItem> {
             width: 28,
             height: 28,
           ),
-          label: post.totalShareCount.toString(),
+          label: formatCompactCount(post.totalShareCount),
           onTap: () {
             context.read<FeedBloc>().add(FetchFriendsData());
             _showShareSheet(context, post.id);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
@@ -9,8 +10,6 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
-import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
-import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -132,7 +131,7 @@ class ProfileHeader extends StatelessWidget {
                 _buildRatingStars(user.overallRating),
                 const SizedBox(width: 6),
                 Text(
-                  '${user.overallRating.toStringAsFixed(1)}/5 (${user.totalReviewCount}) Reviews',
+                  '${user.overallRating.toStringAsFixed(1)}/5 (${formatCompactCount(user.totalReviewCount)}) Reviews',
                   style: const TextStyle(color: secondaryTextColor, fontSize: 13),
                 ),
               ],
@@ -157,7 +156,7 @@ class ProfileHeader extends StatelessWidget {
                       color: secondaryTextColor,
                     ),
                     const SizedBox(width: 6),
-                    _buildStatRow('Profile Views', user.profileViews.toString()),
+                    _buildStatRow('Profile Views', formatCompactCount(user.profileViews)),
                   ],
                 );
               }
@@ -197,7 +196,7 @@ class ProfileHeader extends StatelessWidget {
                         const SizedBox(width: 6),
                         _buildStatRow(
                           'Profile Views',
-                          user.profileViews.toString(),
+                          formatCompactCount(user.profileViews),
                         ),
                         const SizedBox(width: 2),
                         const Icon(
@@ -239,7 +238,7 @@ class ProfileHeader extends StatelessWidget {
                     }
                   }
                 },
-                child: _buildRichStat(user.followerCount.toString(), ' Followers'),
+                child: _buildRichStat(formatCompactCount(user.followerCount), ' Followers'),
               ),
               GestureDetector(
                 onTap: () async {
@@ -263,13 +262,14 @@ class ProfileHeader extends StatelessWidget {
                     }
                   }
                 },
-                child: _buildRichStat(user.followingCount.toString(), ' Following'),
+                child: _buildRichStat(formatCompactCount(user.followingCount), ' Following'),
               ),
               _buildRichStat(
-                (user.friendsCount > 0
-                        ? user.friendsCount
-                        : (state.friends?.length ?? 0))
-                    .toString(),
+                formatCompactCount(
+                  user.friendsCount > 0
+                      ? user.friendsCount
+                      : (state.friends?.length ?? 0),
+                ),
                 ' Connections',
               ),
             ],
@@ -374,7 +374,7 @@ class ProfileHeader extends StatelessWidget {
                 color: Color(0xFFF50083),
               ),
               title: Text(
-                "Profile Viewers (${user.profileViews})",
+                "Profile Viewers (${formatCompactCount(user.profileViews)})",
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               trailing: const Icon(
@@ -411,6 +411,24 @@ class ProfileHeader extends StatelessWidget {
             ),
             ListTile(
               leading: const Icon(
+                Icons.block_rounded,
+                color: Color(0xFFDC2626),
+              ),
+              title: const Text(
+                "Blocked Users",
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.black38,
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                context.push(AppRoutes.blockedUsers);
+              },
+            ),
+            ListTile(
+              leading: const Icon(
                 Icons.settings_outlined,
                 color: Colors.black87,
               ),
@@ -424,12 +442,8 @@ class ProfileHeader extends StatelessWidget {
               onTap: () async {
                 Navigator.pop(context);
                 await getIt<AuthRepository>().logout();
-                try {
-                  if (context.mounted) {
-                    context.read<FeedBloc>().add(ResetFeedRequested());
-                  }
-                } catch (_) {}
                 if (context.mounted) {
+                  resetUserSessionState(context);
                   context.go(AppRoutes.login);
                 }
               },

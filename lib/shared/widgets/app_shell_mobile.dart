@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/modules/social/feed/ui/feed_page.dart';
@@ -43,6 +44,10 @@ class AppShellMobile extends StatelessWidget {
             : AppBar(
                 automaticallyImplyLeading: false,
                 backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                systemOverlayStyle: isDarkMode
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark,
                 elevation: 0,
                 centerTitle: false,
                 title: Padding(

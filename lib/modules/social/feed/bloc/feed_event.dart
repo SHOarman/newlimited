@@ -199,3 +199,8 @@ class SyncUserFollowInFeed extends FeedEvent {
     this.invalidateRelationshipTabs = true,
   });
 }
+
+class SyncUserBlockedInFeed extends FeedEvent {
+  final String userId;
+  SyncUserBlockedInFeed(this.userId);
+}

@@ -9,6 +9,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
@@ -35,6 +36,7 @@ import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
+import 'package:limlit_new/modules/social/moderation/block/ui/block_user_dialog.dart';
 
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
@@ -428,27 +430,78 @@ class ProfilePage extends StatelessWidget {
             onPressed: () => Navigator.maybePop(context),
           ),
         ),
-        if (_currentUserId != user.id)
+        if (userId.trim().isNotEmpty &&
+            _currentUserId != null &&
+            _currentUserId!.trim().isNotEmpty &&
+            user.id.trim().isNotEmpty &&
+            _currentUserId!.trim() != user.id.trim())
           Positioned(
             top: MediaQuery.of(context).padding.top + 10,
             right: 10,
-            child: PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, color: Colors.white, size: 28),
-              onSelected: (val) {
-                if (val == 'report') {
-                  _showReportDialog(
-                    context,
-                    user.id,
-                    reportedUserName: user.fullName,
-                  );
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
-                  value: 'report',
-                  child: Text('Report Profile'),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.35),
+                shape: BoxShape.circle,
+              ),
+              child: PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: Colors.white, size: 24),
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
+                onSelected: (val) {
+                  if (val == 'report') {
+                    _showReportDialog(
+                      context,
+                      user.id,
+                      reportedUserName: user.fullName,
+                    );
+                  } else if (val == 'block') {
+                    showBlockUserConfirmationDialog(
+                      context: context,
+                      targetUserId: user.id,
+                      targetDisplayName: user.fullName.isNotEmpty
+                          ? user.fullName
+                          : (user.username.isNotEmpty
+                              ? '@${user.username}'
+                              : 'this user'),
+                      currentUserId: _currentUserId,
+                    );
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'report',
+                    child: Row(
+                      children: [
+                        Icon(Icons.flag_outlined, size: 19, color: Color(0xFF374151)),
+                        SizedBox(width: 10),
+                        Text(
+                          'Report Profile',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Row(
+                      children: [
+                        Icon(Icons.block_rounded, size: 19, color: Color(0xFFDC2626)),
+                        SizedBox(width: 10),
+                        Text(
+                          'Block User',
+                          style: TextStyle(
+                            color: Color(0xFFDC2626),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         Positioned(
@@ -1467,7 +1520,7 @@ class ProfilePage extends StatelessWidget {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              effectivePost.totalCommentCount.toString(),
+                              formatCompactCount(effectivePost.totalCommentCount),
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14,
@@ -1479,12 +1532,12 @@ class ProfilePage extends StatelessWidget {
                       ),
                       _actionIcon(
                         "assets/icons/newview.png",
-                        effectivePost.totalViewCount.toInt().toString(),
+                        formatCompactCount(effectivePost.totalViewCount.toInt()),
                         "view",
                       ),
                       _actionIcon(
                         "assets/icons/newshear.png",
-                        effectivePost.totalShareCount.toString(),
+                        formatCompactCount(effectivePost.totalShareCount),
                         "share",
                       ),
                       GestureDetector(

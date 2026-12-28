@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
@@ -477,7 +478,7 @@ class _GroupsWebLayoutState extends State<GroupsWebLayout> {
     final isOwner = group.isUserOwner || group.ownerId == _currentUserId;
     final subtitle = group.updatedAt != null
         ? 'Last active ${timeAgo(group.updatedAt!)}'
-        : '${isOwner ? "Owner" : (group.privacyLevel == "PUBLIC" ? "Public" : "Private")} · $memberCount ${memberCount == 1 ? "member" : "members"}';
+        : '${isOwner ? "Owner" : (group.privacyLevel == "PUBLIC" ? "Public" : "Private")} · ${formatCompactCount(memberCount)} ${memberCount == 1 ? "member" : "members"}';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
@@ -954,7 +955,7 @@ class _GroupsWebLayoutState extends State<GroupsWebLayout> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${group.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · $memberCount ${memberCount == 1 ? 'member' : 'members'}',
+                        '${group.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · ${formatCompactCount(memberCount)} ${memberCount == 1 ? 'member' : 'members'}',
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: Color(0xFF65676B),
@@ -1287,7 +1288,7 @@ class _GroupsWebLayoutState extends State<GroupsWebLayout> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${group.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · $memberCount ${memberCount == 1 ? 'member' : 'members'}',
+                          '${group.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · ${formatCompactCount(memberCount)} ${memberCount == 1 ? 'member' : 'members'}',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: Color(0xFF65676B),

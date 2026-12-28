@@ -16,12 +16,18 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
     on<FetchFollowers>((event, emit) async {
       emit(state.copyWith(isLoadingFollowers: true, errorMessage: null));
       try {
-        final data = await repository.getFollowersOfUser(
+        final result = await repository.getFollowersSummary(
           event.userId,
           search: event.search,
         );
-        final resolved = await _applyViewerFollowState(data);
-        emit(state.copyWith(followers: resolved, isLoadingFollowers: false));
+        final resolved = await _applyViewerFollowState(result.users);
+        emit(
+          state.copyWith(
+            followers: resolved,
+            otherFollowersCount: result.otherCount,
+            isLoadingFollowers: false,
+          ),
+        );
       } catch (e) {
         emit(
           state.copyWith(isLoadingFollowers: false, errorMessage: e.toString()),

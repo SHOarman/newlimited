@@ -4,6 +4,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_bloc.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
@@ -167,7 +168,7 @@ class PostDetailsPage extends StatelessWidget {
           // 2. COMMENT FOCUS / SHEET
           _buildActionItem(
             imagePath: 'assets/icons/newcomment.png',
-            count: post.totalCommentCount.toString(),
+            count: formatCompactCount(post.totalCommentCount),
             textColor: Colors.black87,
             onTap: () {
               if (showCommentComposer) {
@@ -195,14 +196,14 @@ class PostDetailsPage extends StatelessWidget {
           // 3. VIEWS
           _buildActionItem(
             imagePath: 'assets/icons/newview.png',
-            count: post.totalViewCount.toInt().toString(),
+            count: formatCompactCount(post.totalViewCount.toInt()),
             textColor: Colors.black87,
             onTap: () {},
           ),
           // 4. SHARE SHEET
           _buildActionItem(
             imagePath: 'assets/icons/newshear.png',
-            count: post.totalShareCount.toString(),
+            count: formatCompactCount(post.totalShareCount),
             textColor: Colors.black87,
             onTap: () {
               context.read<FeedBloc>().add(FetchFriendsData());
@@ -233,7 +234,7 @@ class PostDetailsPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text("${post.totalLikeCount} likes", style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text("${formatCompactCount(post.totalLikeCount)} likes", style: const TextStyle(fontWeight: FontWeight.bold)),
           if (post.caption.isNotEmpty) ...[
             const SizedBox(height: 6),
             RichText(

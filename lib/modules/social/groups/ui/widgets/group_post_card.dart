@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
@@ -357,18 +358,18 @@ class GroupPostCard extends StatelessWidget {
                   ),
                   _buildActionItem(
                     imagePath: 'assets/icons/newcomment.png',
-                    count: post.totalCommentCount.toString(),
+                    count: formatCompactCount(post.totalCommentCount),
                     onTap: () => _openComments(context),
                   ),
                   _buildActionItem(
                     imagePath: 'assets/icons/newview.png',
-                    count: post.totalViewCount.toInt().toString(),
+                    count: formatCompactCount(post.totalViewCount.toInt()),
                     onTap: () {},
                   ),
                   if ((currentGroup?.privacyLevel.toUpperCase() ?? 'PUBLIC') != 'PRIVATE')
                     _buildActionItem(
                       imagePath: 'assets/icons/newshear.png',
-                      count: post.totalShareCount.toString(),
+                      count: formatCompactCount(post.totalShareCount),
                       onTap: () => _openShareSheet(context),
                     ),
                 ],

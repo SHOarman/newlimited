@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/app/di.dart';
@@ -192,6 +193,7 @@ class _FollowerListPageState extends State<FollowerListPage> {
                                 state.isLoadingFollowers,
                                 "No followers yet",
                                 searchQuery,
+                                otherFollowersCount: state.otherFollowersCount,
                               ),
                               _buildList(
                                 context,
@@ -221,23 +223,27 @@ class _FollowerListPageState extends State<FollowerListPage> {
     List<Follower?> items,
     bool isLoading,
     String emptyMsg,
-    String searchQuery,
-  ) {
+    String searchQuery, {
+    int otherFollowersCount = 0,
+  }) {
     if (isLoading) {
       return const Center(
         child: CircularProgressIndicator(color: FollowerListPage.primaryColor),
       );
     }
 
+    final trimmedQuery = searchQuery.trim().toLowerCase();
     final filteredItems = items.where((item) {
-      if (item == null) return false;
-      if (searchQuery.trim().isEmpty) return true;
-      final query = searchQuery.trim().toLowerCase();
-      return item.fullName.toLowerCase().contains(query) ||
-          item.username.toLowerCase().contains(query);
+      if (item == null || item.isSystemUser) return false;
+      if (trimmedQuery.isEmpty) return true;
+      return item.fullName.toLowerCase().contains(trimmedQuery) ||
+          item.username.toLowerCase().contains(trimmedQuery);
     }).toList();
 
-    if (filteredItems.isEmpty) {
+    final bool showOtherSummary =
+        trimmedQuery.isEmpty && otherFollowersCount > 0;
+
+    if (filteredItems.isEmpty && !showOtherSummary) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -245,7 +251,7 @@ class _FollowerListPageState extends State<FollowerListPage> {
             const Icon(Icons.group_outlined, size: 80, color: Colors.grey),
             const SizedBox(height: 15),
             Text(
-              searchQuery.trim().isNotEmpty
+              trimmedQuery.isNotEmpty
                   ? "No matching connections found"
                   : emptyMsg,
               style: const TextStyle(color: Colors.grey),
@@ -255,13 +261,85 @@ class _FollowerListPageState extends State<FollowerListPage> {
       );
     }
 
+    final int totalRows = filteredItems.length + (showOtherSummary ? 1 : 0);
+
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 10),
-      itemCount: filteredItems.length,
+      itemCount: totalRows,
       itemBuilder: (context, index) {
+        if (showOtherSummary && index == filteredItems.length) {
+          return _buildOtherFollowersRow(
+            otherFollowersCount,
+            hasRealFollowersAbove: filteredItems.isNotEmpty,
+          );
+        }
         final item = filteredItems[index]!;
         return _buildFollowerListItem(context, item);
       },
+    );
+  }
+
+  Widget _buildOtherFollowersRow(
+    int count, {
+    required bool hasRealFollowersAbove,
+  }) {
+    final label = count == 1
+        ? 'Other 1 follower'
+        : 'Other ${formatCompactCount(count)} followers';
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, hasRealFollowersAbove ? 12 : 6, 16, 12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFAFAFC),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF0F6),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: FollowerListPage.primaryColor.withValues(alpha: 0.2),
+                ),
+              ),
+              child: const Icon(
+                Icons.people_outline_rounded,
+                color: FollowerListPage.primaryColor,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Additional followers on this profile',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF6B7280),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_state.dart';
@@ -56,6 +57,7 @@ class LoginPage extends StatelessWidget {
         body: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
             if (state is AuthSuccess) {
+              resetUserSessionState(context, loadFreshData: true);
               Fluttertoast.showToast(msg: 'Login successful');
               context.go('/home');
             } else if (state is AuthFailure) {

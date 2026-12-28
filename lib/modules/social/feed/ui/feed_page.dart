@@ -3,126 +3,212 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
+import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
-import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/create_post_section.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_stories_section.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_card.dart';
-import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
-import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
+import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 
-class FeedPage extends StatelessWidget {
+class FeedPage extends StatefulWidget {
   const FeedPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const Color primaryColor = Color(0xfff50083);
+  State<FeedPage> createState() => _FeedPageState();
+}
 
+class _FeedPageState extends State<FeedPage>
+    with SingleTickerProviderStateMixin {
+  static const Color _primaryColor = Color(0xfff50083);
+  static const List<String> _tabTitles = [
+    'Community',
+    'Following',
+    'Connections',
+    'Groups',
+  ];
+  static const List<String> _apiTabs = [
+    'all',
+    'following',
+    'connections',
+    'groups',
+  ];
+
+  late final TabController _tabController;
+  final ScrollController _outerScrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Smooth 420ms glide when tapping tabs or settling after a swipe.
+    _tabController = TabController(
+      length: _tabTitles.length,
+      vsync: this,
+      animationDuration: const Duration(milliseconds: 420),
+    );
+    _tabController.addListener(_handleTabSettled);
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_handleTabSettled);
+    _tabController.dispose();
+    _outerScrollController.dispose();
+    super.dispose();
+  }
+
+  void _handleTabSettled() {
+    // Only adjust outer header AFTER a swipe/tap finishes so swiping is never
+    // interrupted or rebuilt mid-gesture.
+    if (_tabController.indexIsChanging) return;
+    final state = context.read<FeedBloc>().state;
+    _restoreHeaderIfEmptyTab(state, _tabController.index);
+  }
+
+  void _restoreHeaderIfEmptyTab(FeedState state, int tabIndex) {
+    if (state is! FeedLoaded) return;
+    final tabData = state.tabData(_apiTabs[tabIndex], isReels: false);
+    if (tabData.posts.isEmpty &&
+        _outerScrollController.hasClients &&
+        _outerScrollController.offset > 0) {
+      _outerScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final bloc = context.read<FeedBloc>();
-    if (bloc.state is FeedInitial) {
-      bloc.add(FeedRequested());
+    final currentToken = getIt<AuthLocalDataSource>().cachedToken;
+    final currentUserId = getIt<AuthLocalDataSource>().getUserIdSync();
+    if (currentToken != null && currentToken.isNotEmpty) {
+      final currentState = bloc.state;
+      if (currentState is FeedInitial) {
+        bloc.add(FeedRequested());
+      } else if (currentState is FeedLoaded &&
+          currentUserId != null &&
+          currentUserId.isNotEmpty &&
+          currentState.userId != null &&
+          currentState.userId!.isNotEmpty &&
+          currentState.userId != currentUserId) {
+        bloc
+          ..add(ResetFeedRequested())
+          ..add(FeedRequested(forceRefresh: true));
+      }
     }
 
-    return BlocConsumer<FeedBloc, FeedState>(
-      listener: (context, state) {
-        if (state is FeedFailure) {
-          final isUnauthorized = state.error.toLowerCase().contains("unauthorized") ||
-              state.error.contains("401") ||
-              state.error.toLowerCase().contains("token");
-          if (isUnauthorized) {
-            context.read<AuthBloc>().add(LogoutRequested());
-            context.go(AppRoutes.login);
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.error), backgroundColor: Colors.red),
+    return BlocProvider<GroupBloc>(
+      create: (_) => getIt<GroupBloc>(),
+      child: BlocConsumer<FeedBloc, FeedState>(
+        listener: (context, state) {
+          if (state is FeedFailure) {
+            final lowerError = state.error.toLowerCase();
+            final isUnauthorized = lowerError.contains("unauthorized") ||
+                lowerError.contains("401") ||
+                lowerError.contains("token") ||
+                lowerError.contains("signature is invalid") ||
+                lowerError.contains("expired");
+            if (isUnauthorized) {
+              resetUserSessionState(context);
+              context.read<AuthBloc>().add(LogoutRequested());
+              context.go(AppRoutes.login);
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(state.error),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+          }
+        },
+        builder: (context, state) {
+          if (state is FeedLoading) {
+            return const Center(
+              child: CircularProgressIndicator(color: _primaryColor),
             );
           }
-        }
-      },
-      builder: (context, state) {
-        if (state is FeedLoading) {
-          return const Center(
-            child: CircularProgressIndicator(color: primaryColor),
-          );
-        }
-        return BlocProvider<GroupBloc>(
-          create: (_) => getIt<GroupBloc>(),
-          child: Builder(
-            builder: (context) {
-              return DefaultTabController(
-                length: 4,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: NestedScrollView(
-                      headerSliverBuilder: (context, innerBoxIsScrolled) {
-                        return [
-                          if (MediaQuery.of(context).size.width < 900)
-                            SliverToBoxAdapter(
-                              child: CreatePostSection(
-                                state: state,
-                                primaryColor: primaryColor,
-                              ),
-                            ),
-                          SliverToBoxAdapter(
-                            child: FeedStoriesSection(
-                              state: state,
-                              primaryColor: primaryColor,
-                            ),
+
+          final bool isMobileWidth = MediaQuery.of(context).size.width < 900;
+
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: NotificationListener<ScrollEndNotification>(
+                onNotification: (notification) {
+                  if (notification.depth == 0 &&
+                      notification.metrics.axis == Axis.vertical) {
+                    _restoreHeaderIfEmptyTab(state, _tabController.index);
+                  }
+                  return false;
+                },
+                child: NestedScrollView(
+                  controller: _outerScrollController,
+                  headerSliverBuilder: (context, innerBoxIsScrolled) {
+                    return [
+                      if (isMobileWidth)
+                        SliverToBoxAdapter(
+                          child: CreatePostSection(
+                            state: state,
+                            primaryColor: _primaryColor,
                           ),
-                          SliverPersistentHeader(
-                            pinned: false,
-                            delegate: _SliverAppBarDelegate(
-                              child: _buildFeedTabs(context, state),
-                            ),
-                          ),
-                        ];
-                      },
-                      body: TabBarView(
-                        children: [
-                          _buildTabPostList(context, 'Community', state, primaryColor),
-                          _buildTabPostList(context, 'Following', state, primaryColor),
-                          _buildTabPostList(context, 'Connections', state, primaryColor),
-                          _buildTabPostList(context, 'Groups', state, primaryColor),
-                        ],
+                        ),
+                      SliverToBoxAdapter(
+                        child: FeedStoriesSection(
+                          state: state,
+                          primaryColor: _primaryColor,
+                        ),
+                      ),
+                      SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _SliverAppBarDelegate(
+                          child: _buildFeedTabs(),
+                        ),
+                      ),
+                    ];
+                  },
+                  body: TabBarView(
+                    controller: _tabController,
+                    children: List.generate(
+                      _tabTitles.length,
+                      (i) => _buildTabPostList(
+                        context,
+                        _tabTitles[i],
+                        _apiTabs[i],
+                        state,
                       ),
                     ),
                   ),
                 ),
-              );
-            },
-          ),
-        );
-      },
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
-  String _apiTabForTitle(String tabTitle) {
-    switch (tabTitle) {
-      case 'Following':
-        return 'following';
-      case 'Connections':
-        return 'connections';
-      case 'Groups':
-        return 'groups';
-      case 'Community':
-      default:
-        return 'all';
-    }
-  }
-
-  Widget _buildTabPostList(BuildContext context, String tabTitle, FeedState state, Color primaryColor) {
+  Widget _buildTabPostList(
+    BuildContext context,
+    String tabTitle,
+    String apiTab,
+    FeedState state,
+  ) {
     if (state is! FeedLoaded) {
       if (state is FeedFailure) {
         return RefreshIndicator(
           onRefresh: () async {
             context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
           },
-          color: primaryColor,
+          color: _primaryColor,
           child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            physics: const AlwaysScrollableScrollPhysics(),
             child: Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -141,10 +227,12 @@ class FeedPage extends StatelessWidget {
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {
-                      context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
+                      context
+                          .read<FeedBloc>()
+                          .add(FeedRequested(forceRefresh: true));
                     },
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryColor,
+                      backgroundColor: _primaryColor,
                       foregroundColor: Colors.white,
                     ),
                     child: const Text("Retry"),
@@ -158,37 +246,42 @@ class FeedPage extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final apiTab = _apiTabForTitle(tabTitle);
     return _FeedTabContent(
       key: PageStorageKey<String>('feed_tab_$apiTab'),
       tabTitle: tabTitle,
       apiTab: apiTab,
       state: state,
-      primaryColor: primaryColor,
+      primaryColor: _primaryColor,
     );
   }
 
-  Widget _buildFeedTabs(BuildContext context, FeedState state) {
-    final Color primaryColor = const Color(0xfff50083);
-
+  Widget _buildFeedTabs() {
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: TabBar(
+        controller: _tabController,
         isScrollable: false,
         labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-        labelColor: primaryColor,
+        labelColor: _primaryColor,
         unselectedLabelColor: Colors.black54,
-        indicatorColor: primaryColor,
+        indicatorColor: _primaryColor,
         indicatorSize: TabBarIndicatorSize.label,
         labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.normal, fontSize: 11),
-        tabs: const [
-          Tab(text: 'Community'),
-          Tab(text: 'Following'),
-          Tab(text: 'Connections'),
-          Tab(text: 'Groups'),
-        ],
+        unselectedLabelStyle:
+            const TextStyle(fontWeight: FontWeight.normal, fontSize: 11),
+        onTap: (index) {
+          if (index == _tabController.index &&
+              _outerScrollController.hasClients &&
+              _outerScrollController.offset > 0) {
+            _outerScrollController.animateTo(
+              0,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        },
+        tabs: _tabTitles.map((t) => Tab(text: t)).toList(),
       ),
     );
   }
@@ -272,12 +365,10 @@ class _FeedTabContentState extends State<_FeedTabContent>
         onRefresh: _onRefresh,
         color: widget.primaryColor,
         child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
+          physics: const AlwaysScrollableScrollPhysics(),
           child: Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
+              padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -310,12 +401,10 @@ class _FeedTabContentState extends State<_FeedTabContent>
         onRefresh: _onRefresh,
         color: widget.primaryColor,
         child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
+          physics: const AlwaysScrollableScrollPhysics(),
           child: Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
+              padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -368,9 +457,7 @@ class _FeedTabContentState extends State<_FeedTabContent>
           child: ListView.builder(
             padding: const EdgeInsets.only(top: 5, bottom: 20),
             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
+            physics: const AlwaysScrollableScrollPhysics(),
             itemCount: posts.length + (tabData.isLoadingMore ? 1 : 0),
             itemBuilder: (context, index) {
               if (index == posts.length) {
@@ -409,15 +496,28 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
   double get maxExtent => 48.0;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
     return Container(
-      color: Colors.white,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: overlapsContent
+                ? const Color(0xFFE5E7EB)
+                : Colors.transparent,
+          ),
+        ),
+      ),
       child: child,
     );
   }
 
   @override
   bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
-    return false;
+    return oldDelegate.child != child;
   }
 }

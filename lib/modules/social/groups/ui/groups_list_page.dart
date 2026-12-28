@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get/get.dart';
 import 'package:limlit_new/app/di.dart';
@@ -332,7 +333,7 @@ class GroupsListPage extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          "• $memberCount ${memberCount == 1 ? 'member' : 'members'}",
+                          "• ${formatCompactCount(memberCount)} ${memberCount == 1 ? 'member' : 'members'}",
                           style: TextStyle(color: Colors.grey[600], fontSize: 12),
                         ),
                       ],

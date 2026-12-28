@@ -4,7 +4,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:get_it/get_it.dart';
 import 'package:intl/intl.dart';
-import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart' hide FetchFriendsData;
+import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
@@ -69,6 +70,42 @@ final getIt = GetIt.instance;
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 void Function(String location)? appGoToRoute;
 
+/// Clears cached user/session state across global BLoCs on logout, 401 expiry,
+/// or fresh login. When [loadFreshData] is true, immediately dispatches fresh
+/// Feed, Profile, and Friends fetches for the newly authenticated account.
+void resetUserSessionState(
+  BuildContext? context, {
+  bool loadFreshData = false,
+}) {
+  ProfileBloc.clearCache();
+  final targetContext = context ?? appNavigatorKey.currentContext;
+  if (targetContext == null || !targetContext.mounted) return;
+
+  try {
+    final feedBloc = targetContext.read<FeedBloc>();
+    feedBloc.add(ResetFeedRequested());
+    if (loadFreshData) {
+      feedBloc.add(FeedRequested(forceRefresh: true));
+    }
+  } catch (_) {}
+
+  try {
+    final profileBloc = targetContext.read<ProfileBloc>();
+    profileBloc.add(ResetProfileRequested());
+    if (loadFreshData) {
+      profileBloc.add(FetchProfileData(forceRefresh: true));
+    }
+  } catch (_) {}
+
+  try {
+    final friendsBloc = targetContext.read<FriendsBloc>();
+    friendsBloc.add(ResetFriendsRequested());
+    if (loadFreshData) {
+      friendsBloc.add(FetchFriendsData());
+    }
+  } catch (_) {}
+}
+
 String _formatSuspensionDate(String? raw) {
   if (raw == null || raw.trim().isEmpty) return '';
   final dt = DateTime.tryParse(raw.trim());
@@ -116,6 +153,10 @@ Future<void> setupDI() async {
     if (accessToken.isEmpty) {
       print("⚠️ Refreshed token is empty. Clearing local auth details...");
       await authLocal.clearAll();
+      resetUserSessionState(appNavigatorKey.currentContext);
+      if (appGoToRoute != null) {
+        appGoToRoute!('/login');
+      }
     } else {
       print("💾 Saving refreshed access token and refresh token...");
       await authLocal.saveToken(accessToken);
@@ -144,15 +185,7 @@ Future<void> setupDI() async {
             : 'Account suspended: $trimmedReason');
     final formattedUntil = _formatSuspensionDate(suspendedUntil);
 
-    final navContext = appNavigatorKey.currentContext;
-    if (navContext != null && navContext.mounted) {
-      try {
-        navContext.read<FeedBloc>().add(ResetFeedRequested());
-      } catch (_) {}
-      try {
-        navContext.read<ProfileBloc>().add(ResetProfileRequested());
-      } catch (_) {}
-    }
+    resetUserSessionState(appNavigatorKey.currentContext);
 
     try {
       Fluttertoast.showToast(

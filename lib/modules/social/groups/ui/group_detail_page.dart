@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
@@ -323,7 +324,7 @@ class GroupDetailPage extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  '${currentGroup.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · $displayCount ${displayCount == 1 ? 'member' : 'members'}',
+                                  '${currentGroup.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · ${formatCompactCount(displayCount)} ${displayCount == 1 ? 'member' : 'members'}',
                                   style: const TextStyle(
                                     color: Color(0xFF65676B),
                                     fontSize: 14,
@@ -869,7 +870,7 @@ class GroupDetailPage extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Text(
-                "•  $displayCount ${displayCount == 1 ? 'member' : 'members'}",
+                "•  ${formatCompactCount(displayCount)} ${displayCount == 1 ? 'member' : 'members'}",
                 style: TextStyle(color: Colors.grey[600], fontSize: 13, fontWeight: FontWeight.w500),
               ),
             ],

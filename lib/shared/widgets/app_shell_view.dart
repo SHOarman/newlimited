@@ -4,11 +4,15 @@ import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/admin/ui/supper_admin_page.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart' hide FetchFriendsData;
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/shared/widgets/app_shell_mobile.dart';
 import 'package:limlit_new/shared/widgets/app_shell_web.dart';
 
@@ -72,10 +76,19 @@ class _AppShellViewState extends State<AppShellView> {
   }
 
   void _triggerInitialEvents(BuildContext context) {
+    final token = getIt<AuthLocalDataSource>().cachedToken;
+    if (token == null || token.isEmpty) return;
+
     try {
       final feedBloc = context.read<FeedBloc>();
       if (feedBloc.state is FeedInitial) {
         feedBloc.add(FeedRequested());
+      }
+    } catch (_) {}
+    try {
+      final profileBloc = context.read<ProfileBloc>();
+      if (profileBloc.state is ProfileInitial) {
+        profileBloc.add(FetchProfileData());
       }
     } catch (_) {}
     try {

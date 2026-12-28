@@ -36,6 +36,24 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     );
   }
 
+  static void syncUserBlocked(String userId) {
+    final bloc = activeInstance;
+    if (bloc == null || bloc.isClosed || userId.trim().isEmpty) return;
+    bloc.add(SyncUserBlockedInFeed(userId.trim()));
+  }
+
+  static void syncUserUnblocked(String userId) {
+    final bloc = activeInstance;
+    if (bloc == null || bloc.isClosed || userId.trim().isEmpty) return;
+    bloc.add(
+      SyncUserFollowInFeed(
+        userId.trim(),
+        isFollowing: false,
+        invalidateRelationshipTabs: true,
+      ),
+    );
+  }
+
   @override
   Future<void> close() {
     if (identical(activeInstance, this)) {
@@ -47,6 +65,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
   final FeedRepository repository;
   DateTime? _lastFetchedAt;
   bool _isFetching = false;
+  int _sessionEpoch = 0;
   final Set<String> _inFlightTabs = {};
   static const Duration _cacheTtl = Duration(minutes: 2);
 
@@ -149,10 +168,72 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
       emit(updatedState);
     });
+    on<SyncUserBlockedInFeed>((event, emit) {
+      _lastFetchedAt = null;
+      if (state is! FeedLoaded) return;
+      final currentState = state as FeedLoaded;
+      final targetId = event.userId.trim();
+
+      bool belongsToBlockedUser(PostModel p) {
+        return p.userId.trim() == targetId ||
+            p.user?.id.trim() == targetId ||
+            p.sharedPost?.userId.trim() == targetId ||
+            p.sharedPost?.user?.id.trim() == targetId;
+      }
+
+      final updatedTabFeeds = <String, FeedTabData>{};
+      currentState.tabFeeds.forEach((key, tab) {
+        updatedTabFeeds[key] = tab.copyWith(
+          posts: tab.posts.where((p) => !belongsToBlockedUser(p)).toList(),
+        );
+      });
+
+      final updatedFriends = currentState.friends.where((f) {
+        return f.id.trim() != targetId &&
+            f.userId.trim() != targetId &&
+            f.friendId.trim() != targetId &&
+            f.nestedUserId.trim() != targetId;
+      }).toList();
+
+      final updatedRequests = currentState.friendRequests.where((r) {
+        return r.id.trim() != targetId &&
+            r.userId.trim() != targetId &&
+            r.friendId.trim() != targetId;
+      }).toList();
+
+      final updatedSuggestions = currentState.friendSuggestions
+          .where((s) => s.id.trim() != targetId)
+          .toList();
+
+      final updatedStories = currentState.stories
+          ?.where((g) => g.user.id.trim() != targetId)
+          .toList();
+
+      final nextState = _invalidateRelationshipTabs(
+        currentState.copyWith(
+          allPosts: currentState.allPosts
+              .where((p) => !belongsToBlockedUser(p))
+              .toList(),
+          visiblePosts: currentState.visiblePosts
+              .where((p) => !belongsToBlockedUser(p))
+              .toList(),
+          tabFeeds: updatedTabFeeds,
+          stories: updatedStories,
+          friends: updatedFriends,
+          friendRequests: updatedRequests,
+          friendSuggestions: updatedSuggestions,
+          connectionsCount: updatedFriends.length < currentState.connectionsCount
+              ? updatedFriends.length
+              : currentState.connectionsCount,
+        ),
+      );
+      emit(nextState);
+    });
     on<FeedRequested>(_onFeedRequested);
     on<FeedTabRequested>(_onFeedTabRequested);
     on<LoadMoreTabFeedRequested>(_onLoadMoreTabFeedRequested);
     on<ResetFeedRequested>((event, emit) {
+      _sessionEpoch++;
       _lastFetchedAt = null;
       _isFetching = false;
       _inFlightTabs.clear();
@@ -396,6 +477,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       return;
     }
 
+    final int requestEpoch = _sessionEpoch;
     _isFetching = true;
     if (state is! FeedLoaded) {
       emit(FeedLoading());
@@ -403,10 +485,12 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     try {
       // Preserve exact backend order (Unseen-first -> Seen-second); do NOT sort locally.
       final pageRes = await repository.getFeedPage(tab: 'all', limit: 15);
+      if (requestEpoch != _sessionEpoch) return;
       final posts = pageRes.posts;
       _lastFetchedAt = DateTime.now();
 
       List<UserStoryGroup>? stories = await repository.getStories();
+      if (requestEpoch != _sessionEpoch) return;
       // Clear local viewed cache once server returns authoritative per-user seen state
       localViewedStoryIds.clear();
       print(
@@ -452,6 +536,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         hasLoaded: true,
       );
 
+      if (requestEpoch != _sessionEpoch) return;
       emit(
         FeedLoaded(
           userDetails: details,
@@ -511,6 +596,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         print("Error fetching concurrent metadata: $e");
       }
 
+      if (requestEpoch != _sessionEpoch) return;
       if (state is FeedLoaded) {
         final latest = state as FeedLoaded;
         emit(latest.copyWith(
@@ -520,10 +606,13 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         ));
       }
     } catch (e) {
+      if (requestEpoch != _sessionEpoch) return;
       emit(FeedFailure(e.toString()));
       return;
     } finally {
-      _isFetching = false;
+      if (requestEpoch == _sessionEpoch) {
+        _isFetching = false;
+      }
     }
   }
 

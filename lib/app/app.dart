@@ -12,8 +12,6 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 
-import '../modules/social/profiles/bloc/profile_event.dart';
-
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -32,7 +30,7 @@ class MyApp extends StatelessWidget {
           create: (_) => getIt<FriendsBloc>(),
         ),
         BlocProvider<ProfileBloc>(
-          create: (_) => getIt<ProfileBloc>()..add(FetchProfileData()),
+          create: (_) => getIt<ProfileBloc>(),
         ),
         BlocProvider<SavedPostsBloc>(
           create: (_) => getIt<SavedPostsBloc>(),

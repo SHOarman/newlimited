@@ -8,27 +8,33 @@ class FollowerRepoImpl extends FollowerRepository {
   final FollowerRemoteDS remoteDS;
   FollowerRepoImpl({required this.localDataSource, required this.remoteDS});
   @override
-  Future<List<Follower?>> getFollowersOfUser(
+  Future<FollowerListResult> getFollowersSummary(
     String userId, {
     String? search,
   }) async {
-    // Implementation for fetching followers
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
       try {
-        List<Follower?> followersData = await remoteDS.getFollowersOfUsers(
+        return await remoteDS.getFollowersSummary(
           accessToken,
           userId,
           search: search,
         );
-        // Convert the list of strings to a list of Follower objects
-        return followersData;
       } catch (e) {
         throw Exception('Failed to fetch followers: $e');
       }
     } else {
       throw Exception('No access token found');
     }
+  }
+
+  @override
+  Future<List<Follower?>> getFollowersOfUser(
+    String userId, {
+    String? search,
+  }) async {
+    final result = await getFollowersSummary(userId, search: search);
+    return result.users;
   }
 
   @override
