@@ -45,6 +45,15 @@ class MockProfileRepository implements ProfileRepository {
   Future<List<Friend>?> getFriends() async => [];
 
   @override
+  Future<List<Friend>> getUserFriends(
+    String userId, {
+    int page = 1,
+    int limit = 20,
+    String? search,
+  }) async =>
+      [];
+
+  @override
   Future<List<HighlightData>> getHighlights(String userId) async => [];
 
   @override

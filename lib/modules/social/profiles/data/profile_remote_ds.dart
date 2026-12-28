@@ -51,6 +51,22 @@ class ProfileRemoteDs {
     return apiClient.getFriendList(token);
   }
 
+  Future<List<Friend>> getUserFriends(
+    String token,
+    String userId, {
+    int page = 1,
+    int limit = 20,
+    String? search,
+  }) {
+    return apiClient.getUserFriends(
+      token,
+      userId,
+      page: page,
+      limit: limit,
+      search: search,
+    );
+  }
+
   Future<Object?> editProfile(
     String token,
     String? fullName,

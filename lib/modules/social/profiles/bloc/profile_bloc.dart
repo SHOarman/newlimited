@@ -4,6 +4,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/social/connections/friend/domain/friend_repository.dart';
 import 'package:limlit_new/modules/social/connections/follower/domain/follower_repository.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
@@ -333,8 +334,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
       final isLockedForViewer = profile.isProfileLocked &&
           profile.id != viewerId &&
-          profile.friendshipStatus.toUpperCase() != 'ACCEPTED' &&
-          profile.friendshipStatus.toUpperCase() != 'FRIENDS';
+          !profile.isFriendAccepted;
 
       List<StoryModel?>? userStories = const [];
       List<PostModel?>? userPosts = const [];
@@ -342,8 +342,11 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       List<HighlightData> highlights = const [];
       String? postsError = isLockedForViewer ? 'This profile is locked' : null;
       int? postsErrorStatusCode = isLockedForViewer ? 403 : null;
+      String? friendsError = isLockedForViewer ? 'Profile is locked' : null;
+      int? friendsErrorStatusCode = isLockedForViewer ? 403 : null;
 
       if (!isLockedForViewer) {
+        final isOwnViewed = viewerId.isNotEmpty && profile.id == viewerId;
         final results = await Future.wait([
           repository.getUserStories(profile.id).catchError((_) => <StoryModel?>[]),
           repository.getUserFeeds(profile.id).catchError((Object e) {
@@ -353,7 +356,16 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
             }
             return <PostModel>[];
           }),
-          repository.getFriends().catchError((_) => <Friend>[]),
+          (isOwnViewed
+                  ? repository.getFriends()
+                  : repository.getUserFriends(profile.id))
+              .catchError((Object e) {
+            if (e is ApiException) {
+              friendsError = e.message;
+              friendsErrorStatusCode = e.statusCode;
+            }
+            return <Friend>[];
+          }),
           repository.getHighlights(profile.id).catchError((_) => <HighlightData>[]),
         ]).timeout(const Duration(seconds: 15));
 
@@ -363,37 +375,18 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         highlights = (results[3] as List<HighlightData>?) ?? [];
       }
 
-      List<FriendRequest>? incomingRequests;
-      try {
-        incomingRequests = await getIt<FriendRepository>().getFriendsReqRe();
-      } catch (e) {
-        print("Error fetching friend requests in ProfileBloc: $e");
-      }
-
-      String adjustedFriendshipStatus = profile.friendshipStatus;
-      String incomingRequestId = '';
-      if (profile.friendshipStatus.toUpperCase() == 'PENDING') {
-        final request = (incomingRequests ?? []).firstWhere(
-          (r) => r.userId == profile.id,
-          orElse: () => FriendRequest.empty(),
-        );
-        if (request.id.isNotEmpty) {
-          adjustedFriendshipStatus = 'PENDING_RECEIVED';
-          incomingRequestId = request.id;
-        }
-      }
+      final resolvedProfile = await _resolveFriendRequestDirection(profile);
 
       final loadedState = ProfileLoaded(
-        user: profile.copyWith(
-          friendshipStatus: adjustedFriendshipStatus,
-          friendRequestId: incomingRequestId,
-        ),
+        user: resolvedProfile,
         userStories: userStories,
         userPosts: userPosts,
         friends: friends,
         highlights: highlights,
         postsError: postsError,
         postsErrorStatusCode: postsErrorStatusCode,
+        friendsError: friendsError,
+        friendsErrorStatusCode: friendsErrorStatusCode,
       );
       _cache[targetKey] = (state: loadedState, fetchedAt: DateTime.now());
       emit(loadedState);
@@ -401,6 +394,41 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       print("Error fetching profile by ID: $e");
       emit(ProfileError(e.toString()));
       return;
+    }
+  }
+
+  /// Ensures `friendRequestDirection` and `friendRequestId` are populated.
+  /// Prefers the backend's direct `friend_request_direction` field; falls back
+  /// to checking incoming requests only when `friendship_status == "pending"`
+  /// and direction is missing.
+  Future<ProfileModel> _resolveFriendRequestDirection(
+    ProfileModel profile,
+  ) async {
+    if (profile.normalizedFriendshipStatus != 'pending') {
+      return profile;
+    }
+    if (profile.normalizedFriendRequestDirection.isNotEmpty) {
+      return profile;
+    }
+    try {
+      final incomingRequests = await getIt<FriendRepository>().getFriendsReqRe();
+      final request = (incomingRequests ?? []).firstWhere(
+        (r) => r.userId == profile.id,
+        orElse: () => FriendRequest.empty(),
+      );
+      if (request.id.isNotEmpty) {
+        return profile.copyWith(
+          friendshipStatus: 'pending',
+          friendRequestDirection: 'received',
+          friendRequestId: profile.friendRequestId.isNotEmpty
+              ? profile.friendRequestId
+              : request.id,
+        );
+      }
+      return profile.copyWith(friendRequestDirection: 'sent');
+    } catch (e) {
+      print("Error resolving friend request direction: $e");
+      return profile;
     }
   }
 
@@ -415,38 +443,84 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     }
   }
 
-  Future<void> _refreshProfileData(String userId, Emitter<ProfileState> emit) async {
+  Future<void> _refreshProfileData(
+    String userId,
+    Emitter<ProfileState> emit, {
+    bool reloadRelations = false,
+  }) async {
     try {
       final freshProfile = await repository.getProfileDataById(userId);
       if (freshProfile != null && state is ProfileLoaded) {
         final currentLoaded = state as ProfileLoaded;
+        final resolvedProfile =
+            await _resolveFriendRequestDirection(freshProfile);
 
-        List<FriendRequest>? incomingRequests;
-        try {
-          incomingRequests = await getIt<FriendRepository>().getFriendsReqRe();
-        } catch (e) {
-          print("Error fetching friend requests in ProfileBloc refresh: $e");
+        final viewerId = getIt<AuthLocalDataSource>().getUserIdSync() ?? '';
+        if (viewerId.isNotEmpty) {
+          _cache.remove('me_$viewerId');
         }
 
-        String adjustedFriendshipStatus = freshProfile.friendshipStatus;
-        String incomingRequestId = '';
-        if (freshProfile.friendshipStatus.toUpperCase() == 'PENDING') {
-          final request = (incomingRequests ?? []).firstWhere(
-            (r) => r.userId == freshProfile.id,
-            orElse: () => FriendRequest.empty(),
-          );
-          if (request.id.isNotEmpty) {
-            adjustedFriendshipStatus = 'PENDING_RECEIVED';
-            incomingRequestId = request.id;
+        if (reloadRelations) {
+          String? postsError;
+          int? postsErrorStatusCode;
+          String? friendsError;
+          int? friendsErrorStatusCode;
+          final isLockedForViewer = resolvedProfile.isProfileLocked &&
+              resolvedProfile.id != viewerId &&
+              !resolvedProfile.isFriendAccepted;
+          if (!isLockedForViewer) {
+            final results = await Future.wait([
+              repository
+                  .getUserStories(resolvedProfile.id)
+                  .catchError((_) => <StoryModel?>[]),
+              repository.getUserFeeds(resolvedProfile.id).catchError((Object e) {
+                if (e is ApiException) {
+                  postsError = e.message;
+                  postsErrorStatusCode = e.statusCode;
+                }
+                return <PostModel>[];
+              }),
+              repository
+                  .getUserFriends(resolvedProfile.id)
+                  .catchError((Object e) {
+                if (e is ApiException) {
+                  friendsError = e.message;
+                  friendsErrorStatusCode = e.statusCode;
+                }
+                return <Friend>[];
+              }),
+              repository
+                  .getHighlights(resolvedProfile.id)
+                  .catchError((_) => <HighlightData>[]),
+            ]).timeout(const Duration(seconds: 15));
+
+            final updated = currentLoaded.copyWith(
+              user: resolvedProfile,
+              userStories: results[0] as List<StoryModel?>?,
+              userPosts: results[1] as List<PostModel?>?,
+              friends: results[2] as List<Friend>?,
+              highlights: (results[3] as List<HighlightData>?) ?? [],
+              postsError: postsError,
+              postsErrorStatusCode: postsErrorStatusCode,
+              clearPostsError: postsError == null,
+              friendsError: friendsError,
+              friendsErrorStatusCode: friendsErrorStatusCode,
+              clearFriendsError: friendsError == null,
+            );
+            _updateCacheForUser(updated);
+            emit(updated);
+            return;
           }
         }
 
-        emit(currentLoaded.copyWith(
-          user: freshProfile.copyWith(
-            friendshipStatus: adjustedFriendshipStatus,
-            friendRequestId: incomingRequestId,
-          ),
-        ));
+        final updated = currentLoaded.copyWith(user: resolvedProfile);
+        _updateCacheForUser(updated);
+        emit(updated);
+        FeedBloc.syncUserFollow(
+          resolvedProfile.id,
+          isFollowing: resolvedProfile.isFollowing,
+          invalidateRelationshipTabs: false,
+        );
       }
     } catch (e) {
       print("Error refreshing profile after action: $e");
@@ -469,20 +543,30 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       isFollowing: nextFollowing,
       followerCount: nextFollowerCount >= 0 ? nextFollowerCount : 0,
     );
-    emit(currentState.copyWith(user: updatedUser));
+    final optimisticState = currentState.copyWith(user: updatedUser);
+    _updateCacheForUser(optimisticState);
+    emit(optimisticState);
 
     try {
       final followerRepo = getIt<FollowerRepository>();
       if (event.isFollowing) {
         await followerRepo.unFollowRequest(event.targetUserId);
+        Fluttertoast.showToast(msg: "Unfollowed ${user.fullName}");
       } else {
         await followerRepo.followRequestSend(event.targetUserId);
+        Fluttertoast.showToast(msg: "Following ${user.fullName}");
       }
-      // Wait for backend replica/cache to sync before refreshing
-      await Future.delayed(const Duration(milliseconds: 1500));
+      FeedBloc.syncUserFollow(
+        event.targetUserId,
+        isFollowing: nextFollowing,
+        invalidateRelationshipTabs: true,
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
       await _refreshProfileData(event.targetUserId, emit);
     } catch (e) {
       print("Error toggling follow: $e");
+      Fluttertoast.showToast(msg: "Failed to update follow status");
+      _updateCacheForUser(currentState);
       emit(currentState);
     }
   }
@@ -496,27 +580,60 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final user = currentState.user;
     if (user.id != event.targetUserId) return;
 
+    final wasFollowing = user.isFollowing;
     final updatedUser = user.copyWith(
-      friendshipStatus: "PENDING",
+      friendshipStatus: "pending",
+      friendRequestDirection: "sent",
       isFollowing: true,
-      followerCount: user.followerCount + 1,
+      followerCount: wasFollowing ? user.followerCount : user.followerCount + 1,
     );
-    emit(currentState.copyWith(user: updatedUser));
+    final optimisticState = currentState.copyWith(user: updatedUser);
+    _updateCacheForUser(optimisticState);
+    emit(optimisticState);
 
     try {
       final friendRepo = getIt<FriendRepository>();
-      await friendRepo.sendFriendRequest(event.targetUserId);
-      try {
-        final followerRepo = getIt<FollowerRepository>();
-        await followerRepo.followRequestSend(event.targetUserId);
-      } catch (e) {
-        print("Error auto-following user on profile add friend request: $e");
+      final response = await friendRepo.sendFriendRequest(event.targetUserId);
+      // Backend auto-follows on Connect request; extract friend_request_id if returned.
+      String newReqId = '';
+      if (response is Map && response['data'] is Map) {
+        final dataId = (response['data'] as Map)['id']?.toString() ?? '';
+        if (dataId.isNotEmpty) newReqId = dataId;
       }
-      // Wait for backend replica/cache to sync before refreshing
-      await Future.delayed(const Duration(milliseconds: 1500));
+      if (newReqId.isNotEmpty && state is ProfileLoaded) {
+        final withId = (state as ProfileLoaded).copyWith(
+          user: (state as ProfileLoaded).user.copyWith(
+            friendRequestId: newReqId,
+          ),
+        );
+        _updateCacheForUser(withId);
+        emit(withId);
+      }
+      FeedBloc.syncUserFollow(
+        event.targetUserId,
+        isFollowing: true,
+        invalidateRelationshipTabs: true,
+      );
+      Fluttertoast.showToast(msg: "Connection request sent");
+      await Future.delayed(const Duration(milliseconds: 300));
       await _refreshProfileData(event.targetUserId, emit);
+    } on ApiException catch (e) {
+      if (e.statusCode == 409) {
+        final msg = e.message.trim().isNotEmpty
+            ? e.message.trim()
+            : "Request already sent";
+        Fluttertoast.showToast(msg: msg);
+        await _refreshProfileData(event.targetUserId, emit);
+        return;
+      }
+      print("Error sending friend request: $e");
+      Fluttertoast.showToast(msg: e.message);
+      _updateCacheForUser(currentState);
+      emit(currentState);
     } catch (e) {
       print("Error sending friend request: $e");
+      Fluttertoast.showToast(msg: "Failed to send connection request");
+      _updateCacheForUser(currentState);
       emit(currentState);
     }
   }
@@ -530,28 +647,41 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final user = currentState.user;
     if (user.id != event.targetUserId) return;
 
-    final nextFollowerCount = user.followerCount - 1;
+    final wasAccepted = user.isFriendAccepted;
+    final deleteId = (event.requestId != null &&
+            event.requestId!.trim().isNotEmpty)
+        ? event.requestId!.trim()
+        : user.effectiveFriendRequestTargetId;
+
     final updatedUser = user.copyWith(
-      friendshipStatus: "NONE",
-      isFollowing: false,
-      followerCount: nextFollowerCount >= 0 ? nextFollowerCount : 0,
+      friendshipStatus: "none",
+      friendRequestDirection: "",
+      friendRequestId: "",
+      friendsCount:
+          wasAccepted && user.friendsCount > 0 ? user.friendsCount - 1 : user.friendsCount,
     );
-    emit(currentState.copyWith(user: updatedUser));
+    final optimisticState = currentState.copyWith(user: updatedUser);
+    _updateCacheForUser(optimisticState);
+    emit(optimisticState);
 
     try {
       final friendRepo = getIt<FriendRepository>();
-      await friendRepo.cancleFriendRequestOrDelete(event.targetUserId);
-      try {
-        final followerRepo = getIt<FollowerRepository>();
-        await followerRepo.unFollowRequest(event.targetUserId);
-      } catch (e) {
-        print("Error auto-unfollowing user on profile cancel friend request: $e");
-      }
-      // Wait for backend replica/cache to sync before refreshing
-      await Future.delayed(const Duration(milliseconds: 1500));
+      await friendRepo.cancleFriendRequestOrDelete(deleteId);
+      FeedBloc.syncUserFollow(
+        event.targetUserId,
+        invalidateRelationshipTabs: true,
+      );
+      Fluttertoast.showToast(
+        msg: (event.isUnfriend || wasAccepted)
+            ? "Removed from connections"
+            : "Request cancelled",
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
       await _refreshProfileData(event.targetUserId, emit);
     } catch (e) {
       print("Error cancelling friend request: $e");
+      Fluttertoast.showToast(msg: "Failed to update connection");
+      _updateCacheForUser(currentState);
       emit(currentState);
     }
   }
@@ -565,26 +695,44 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final user = currentState.user;
     if (user.id != event.targetUserId) return;
 
+    final targetReqId = event.requestId.trim().isNotEmpty
+        ? event.requestId.trim()
+        : user.effectiveFriendRequestTargetId;
     final wasFollowing = user.isFollowing;
     final updatedUser = user.copyWith(
-      friendshipStatus: "ACCEPTED",
+      friendshipStatus: "accepted",
+      friendRequestDirection: "",
       isFollowing: true,
       followerCount: wasFollowing ? user.followerCount : user.followerCount + 1,
+      friendsCount: user.friendsCount + 1,
     );
-    emit(currentState.copyWith(user: updatedUser));
+    final optimisticState = currentState.copyWith(user: updatedUser);
+    _updateCacheForUser(optimisticState);
+    emit(optimisticState);
 
     try {
       final friendRepo = getIt<FriendRepository>();
       await friendRepo.sendFriendRequestAccept(
-        event.requestId,
+        targetReqId,
         event.targetUserId,
         "FRIENDS",
       );
-      // Wait for backend replica/cache to sync before refreshing
-      await Future.delayed(const Duration(milliseconds: 1500));
-      await _refreshProfileData(event.targetUserId, emit);
+      FeedBloc.syncUserFollow(
+        event.targetUserId,
+        isFollowing: true,
+        invalidateRelationshipTabs: true,
+      );
+      Fluttertoast.showToast(msg: "You are now connected!");
+      await Future.delayed(const Duration(milliseconds: 300));
+      await _refreshProfileData(
+        event.targetUserId,
+        emit,
+        reloadRelations: true,
+      );
     } catch (e) {
       print("Error accepting friend request: $e");
+      Fluttertoast.showToast(msg: "Failed to accept request");
+      _updateCacheForUser(currentState);
       emit(currentState);
     }
   }
@@ -598,19 +746,32 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final user = currentState.user;
     if (user.id != event.targetUserId) return;
 
+    final targetReqId = event.requestId.trim().isNotEmpty
+        ? event.requestId.trim()
+        : user.effectiveFriendRequestTargetId;
     final updatedUser = user.copyWith(
-      friendshipStatus: "NONE",
+      friendshipStatus: "none",
+      friendRequestDirection: "",
+      friendRequestId: "",
     );
-    emit(currentState.copyWith(user: updatedUser));
+    final optimisticState = currentState.copyWith(user: updatedUser);
+    _updateCacheForUser(optimisticState);
+    emit(optimisticState);
 
     try {
       final friendRepo = getIt<FriendRepository>();
-      await friendRepo.sendFriendRequestReject(event.requestId);
-      // Wait for backend replica/cache to sync before refreshing
-      await Future.delayed(const Duration(milliseconds: 1500));
+      await friendRepo.sendFriendRequestReject(targetReqId);
+      FeedBloc.syncUserFollow(
+        event.targetUserId,
+        invalidateRelationshipTabs: true,
+      );
+      Fluttertoast.showToast(msg: "Request declined");
+      await Future.delayed(const Duration(milliseconds: 300));
       await _refreshProfileData(event.targetUserId, emit);
     } catch (e) {
       print("Error rejecting friend request: $e");
+      Fluttertoast.showToast(msg: "Failed to decline request");
+      _updateCacheForUser(currentState);
       emit(currentState);
     }
   }

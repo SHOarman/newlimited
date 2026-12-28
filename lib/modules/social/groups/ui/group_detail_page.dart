@@ -17,16 +17,26 @@ import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart'
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_info_tabs.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_pending_requests_tab.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_post_card.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class GroupDetailPage extends StatelessWidget {
   final GroupModel group;
+  final bool isWebEmbedded;
+  final VoidCallback? onGroupChanged;
+  final VoidCallback? onGroupDeleted;
 
   static const Color primaryColor = Color(0xfff50083);
 
   static UserDetails? get cachedCurrentUser =>
       GroupDetailController.cachedCurrentUser;
 
-  const GroupDetailPage({super.key, required this.group});
+  const GroupDetailPage({
+    super.key,
+    required this.group,
+    this.isWebEmbedded = false,
+    this.onGroupChanged,
+    this.onGroupDeleted,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -82,11 +92,16 @@ class GroupDetailPage extends StatelessWidget {
                   SnackBar(content: Text(state.message), backgroundColor: Colors.green),
                 );
                 if (state.message.toLowerCase().contains('deleted')) {
+                  if (onGroupDeleted != null) {
+                    onGroupDeleted!();
+                    return;
+                  }
                   if (Navigator.canPop(context)) {
                     Navigator.pop(context, true);
                   }
                   return;
                 }
+                onGroupChanged?.call();
                 final gid = controller.group.value.id;
                 context.read<GroupBloc>().add(FetchGroupDetailsEvent(gid));
                 context.read<GroupBloc>().add(FetchGroupMembersEvent(gid));
@@ -104,8 +119,26 @@ class GroupDetailPage extends StatelessWidget {
               final isLoadingAction = state is GroupLoading;
               final isOwner = controller.isOwner(currentGroup);
               final isMember = controller.isMember(currentGroup);
+              final useDesktopLayout = isWebEmbedded ||
+                  MediaQuery.of(context).size.width >= 820;
 
-              return Scaffold(
+              if (useDesktopLayout) {
+                return _buildDesktopGroupScaffold(
+                  context: context,
+                  controller: controller,
+                  currentGroup: currentGroup,
+                  members: members,
+                  isOwner: isOwner,
+                  isMember: isMember,
+                  isLoadingAction: isLoadingAction,
+                  isLoadingMembers: isLoadingMembers,
+                  showRequestsTab: showRequestsTab,
+                );
+              }
+
+              return WebPageFrame(
+                maxWidth: 820,
+                child: Scaffold(
                 backgroundColor: Colors.grey[50],
                 body: NestedScrollView(
                   headerSliverBuilder: (context, _) => [
@@ -152,11 +185,586 @@ class GroupDetailPage extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
               );
             },
           ),
         );
       },
+    );
+  }
+
+  Widget _buildDesktopGroupScaffold({
+    required BuildContext context,
+    required GroupDetailController controller,
+    required GroupModel currentGroup,
+    required List<GroupMemberModel> members,
+    required bool isOwner,
+    required bool isMember,
+    required bool isLoadingAction,
+    required bool isLoadingMembers,
+    required bool showRequestsTab,
+  }) {
+    final displayCount = members.isNotEmpty
+        ? members.length
+        : GroupModel.getKnownMemberCount(
+            currentGroup.id,
+            currentGroup.membersCount,
+          );
+
+    Widget centerTabBody(Widget child, {double maxWidth = 680}) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: child,
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF0F2F5),
+      body: NestedScrollView(
+        headerSliverBuilder: (context, _) => [
+          SliverToBoxAdapter(
+            child: Container(
+              color: Colors.white,
+              child: Column(
+                children: [
+                  // Centered Cover Banner (Facebook Groups desktop style)
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 940),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          bottom: Radius.circular(12),
+                        ),
+                        child: SizedBox(
+                          height: 270,
+                          width: double.infinity,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              currentGroup.coverPhotoUrl.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: currentGroup.coverPhotoUrl,
+                                      memCacheWidth: 1200,
+                                      fadeInDuration: Duration.zero,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, __, ___) =>
+                                          _desktopCoverPlaceholder(),
+                                    )
+                                  : _desktopCoverPlaceholder(),
+                              Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.black.withValues(alpha: 0.35),
+                                      Colors.transparent,
+                                      Colors.black.withValues(alpha: 0.15),
+                                    ],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  ),
+                                ),
+                              ),
+                              if (!isWebEmbedded && Navigator.canPop(context))
+                                Positioned(
+                                  top: 14,
+                                  left: 14,
+                                  child: Material(
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                    shape: const CircleBorder(),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: IconButton(
+                                      icon: const Icon(
+                                        Icons.arrow_back_ios_new,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                      onPressed: () => Navigator.pop(context),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Group Title + Privacy + Member Avatars + Compact Right Actions
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 940),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              currentGroup.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 26,
+                                color: Color(0xFF111827),
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Icon(
+                                  currentGroup.privacyLevel == 'PUBLIC'
+                                      ? Icons.public
+                                      : Icons.lock_outline,
+                                  size: 15,
+                                  color: const Color(0xFF65676B),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${currentGroup.privacyLevel == 'PUBLIC' ? 'Public' : 'Private'} group · $displayCount ${displayCount == 1 ? 'member' : 'members'}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF65676B),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (currentGroup.description.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                currentGroup.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF4B5563),
+                                  fontSize: 13.5,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                // Overlapping Member Avatar Strip (Facebook-style)
+                                Expanded(
+                                  child: _buildDesktopMemberAvatars(
+                                    context,
+                                    members,
+                                    showRequestsTab,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                // Compact Right-Aligned Actions
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (isOwner)
+                                      Container(
+                                        height: 38,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFF0F6),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: primaryColor.withValues(
+                                              alpha: 0.3,
+                                            ),
+                                          ),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.verified_user_outlined,
+                                              color: primaryColor,
+                                              size: 17,
+                                            ),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'Owner',
+                                              style: TextStyle(
+                                                color: primaryColor,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    else
+                                      SizedBox(
+                                        height: 38,
+                                        child: ElevatedButton.icon(
+                                          onPressed: isLoadingAction ||
+                                                  isLoadingMembers ||
+                                                  (isMember
+                                                      ? !currentGroup.canLeave
+                                                      : !currentGroup.canJoin)
+                                              ? null
+                                              : () => _handleJoinLeave(
+                                                    context,
+                                                    currentGroup,
+                                                    isMember,
+                                                  ),
+                                          icon: Icon(
+                                            isMember
+                                                ? Icons.groups_rounded
+                                                : Icons.add_rounded,
+                                            size: 18,
+                                          ),
+                                          label: Text(
+                                            isMember ? 'Joined' : 'Join Group',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: isMember
+                                                ? const Color(0xFFE4E6EB)
+                                                : primaryColor,
+                                            foregroundColor: isMember
+                                                ? const Color(0xFF111827)
+                                                : Colors.white,
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    SizedBox(
+                                      height: 38,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () async {
+                                          await Clipboard.setData(
+                                            ClipboardData(
+                                              text:
+                                                  "http://localhost:8080/api/user/groups/${currentGroup.id}",
+                                            ),
+                                          );
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              const SnackBar(
+                                                content:
+                                                    Text("Group link copied!"),
+                                                backgroundColor: Colors.green,
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        icon: const Icon(
+                                          Icons.share_outlined,
+                                          size: 17,
+                                        ),
+                                        label: const Text(
+                                          'Share',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFE4E6EB),
+                                          foregroundColor:
+                                              const Color(0xFF111827),
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      height: 38,
+                                      width: 40,
+                                      child: ElevatedButton(
+                                        onPressed: () => _showGroupOptions(
+                                          context,
+                                          currentGroup,
+                                          isOwner,
+                                          isMember,
+                                          controller,
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFE4E6EB),
+                                          foregroundColor:
+                                              const Color(0xFF111827),
+                                          elevation: 0,
+                                          padding: EdgeInsets.zero,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.more_horiz_rounded,
+                                          size: 20,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const Divider(height: 1, thickness: 1, color: Color(0xFFE5E7EB)),
+
+                  // Left-aligned Facebook-style TabBar inside 940px
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 940),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Obx(() {
+                            final pendingCount = controller.pendingCount.value;
+                            return TabBar(
+                              isScrollable: true,
+                              tabAlignment: TabAlignment.start,
+                              dividerColor: Colors.transparent,
+                              labelColor: primaryColor,
+                              unselectedLabelColor: const Color(0xFF65676B),
+                              indicatorColor: primaryColor,
+                              indicatorWeight: 3,
+                              labelStyle: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              unselectedLabelStyle: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              tabs: [
+                                const Tab(text: 'Discussions'),
+                                if (showRequestsTab)
+                                  Tab(
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Text('Requests'),
+                                        if (pendingCount > 0) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: primaryColor,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              '$pendingCount',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                const Tab(text: 'About'),
+                                const Tab(text: 'Members'),
+                              ],
+                            );
+                          }),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1, thickness: 1, color: Color(0xFFE5E7EB)),
+                ],
+              ),
+            ),
+          ),
+        ],
+        body: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: TabBarView(
+            children: [
+              centerTabBody(
+                _buildDiscussionsTab(
+                  context,
+                  controller,
+                  currentGroup,
+                  isMember,
+                  members,
+                ),
+                maxWidth: 680,
+              ),
+              if (showRequestsTab)
+                centerTabBody(
+                  GroupPendingRequestsTab(
+                    controller: controller,
+                    currentGroup: currentGroup,
+                    primaryColor: primaryColor,
+                  ),
+                  maxWidth: 680,
+                ),
+              centerTabBody(
+                GroupAboutTab(
+                  currentGroup: currentGroup,
+                  primaryColor: primaryColor,
+                ),
+                maxWidth: 740,
+              ),
+              centerTabBody(
+                GroupMembersTab(
+                  currentGroup: currentGroup,
+                  members: members,
+                  isLoadingMembers: isLoadingMembers,
+                  currentUserId: controller.currentUserId,
+                  primaryColor: primaryColor,
+                ),
+                maxWidth: 740,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _desktopCoverPlaceholder() {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            primaryColor.withValues(alpha: 0.2),
+            const Color(0xFF1F2937),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.groups_rounded,
+          size: 72,
+          color: Colors.white.withValues(alpha: 0.65),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopMemberAvatars(
+    BuildContext context,
+    List<GroupMemberModel> members,
+    bool showRequestsTab,
+  ) {
+    if (members.isEmpty) return const SizedBox(height: 34);
+    final visible = members.take(10).toList();
+    final extra = members.length - visible.length;
+    const double avatarSize = 34;
+    const double overlap = 24;
+    final membersTabIndex = showRequestsTab ? 3 : 2;
+    final totalWidth =
+        (visible.length - 1) * overlap + avatarSize + (extra > 0 ? 34 : 0);
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: GestureDetector(
+        onTap: () {
+          final tabCtrl = DefaultTabController.maybeOf(context);
+          tabCtrl?.animateTo(membersTabIndex);
+        },
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: SizedBox(
+            height: avatarSize,
+            width: totalWidth,
+            child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              for (int i = 0; i < visible.length; i++)
+                Positioned(
+                  left: i * overlap,
+                  child: Container(
+                    width: avatarSize,
+                    height: avatarSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.grey[200],
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: (visible[i].user?.avatar.isNotEmpty ?? false)
+                        ? CachedNetworkImage(
+                            imageUrl: visible[i].user!.avatar,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 96,
+                            errorWidget: (_, __, ___) => const Icon(
+                              Icons.person,
+                              size: 18,
+                              color: Colors.grey,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.person,
+                            size: 18,
+                            color: Colors.grey,
+                          ),
+                  ),
+                ),
+              if (extra > 0)
+                Positioned(
+                  left: visible.length * overlap,
+                  child: Container(
+                    width: avatarSize,
+                    height: avatarSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFFE4E6EB),
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: Center(
+                      child: Text(
+                        '+$extra',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF374151),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      ),
     );
   }
 
@@ -631,6 +1239,7 @@ class GroupDetailPage extends StatelessWidget {
                   ).then((updated) {
                     if (updated == true && context.mounted) {
                       context.read<GroupBloc>().add(FetchGroupDetailsEvent(currentGroup.id));
+                      onGroupChanged?.call();
                     }
                   });
                 },

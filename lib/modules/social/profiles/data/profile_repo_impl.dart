@@ -86,6 +86,27 @@ class ProfileRepoImpl implements ProfileRepository {
   }
 
   @override
+  Future<List<Friend>> getUserFriends(
+    String userId, {
+    int page = 1,
+    int limit = 20,
+    String? search,
+  }) async {
+    final token = await localDataSource.getToken();
+    if (token != null) {
+      return remoteDs.getUserFriends(
+        token,
+        userId,
+        page: page,
+        limit: limit,
+        search: search,
+      );
+    } else {
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
   Future<Object?> editProfile({
     String? fullName,
     String? username,

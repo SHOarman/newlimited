@@ -34,6 +34,16 @@ class FriendRepoImpl extends FriendRepository {
   }
 
   @override
+  Future<List<FriendRequest>> getFriendsReqSent() async {
+    final token = await localDataSource.getToken();
+    if (token != null) {
+      return friendLocalDs.getFriendRequestsSent(token);
+    } else {
+      throw Exception('No access token found');
+    }
+  }
+
+  @override
   Future<List<Friend>?> getFriends() async {
     final token = await localDataSource.getToken();
     if (token != null) {

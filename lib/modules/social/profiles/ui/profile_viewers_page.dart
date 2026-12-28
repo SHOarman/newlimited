@@ -7,6 +7,7 @@ import 'package:limlit_new/modules/social/profiles/data/model/profile_views_mode
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class ProfileViewersPage extends StatefulWidget {
   final String profileId;
@@ -116,7 +117,9 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return WebPageFrame(
+      maxWidth: 700,
+      child: Scaffold(
       backgroundColor: const Color(0xFFF6F7FB),
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -178,6 +181,7 @@ class _ProfileViewersPageState extends State<ProfileViewersPage> {
                     ],
                   ),
                 ),
+    ),
     );
   }
 

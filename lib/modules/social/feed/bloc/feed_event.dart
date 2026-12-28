@@ -187,3 +187,15 @@ class RemoveGroupPostsFromFeed extends FeedEvent {
   final String groupId;
   RemoveGroupPostsFromFeed(this.groupId);
 }
+
+class SyncUserFollowInFeed extends FeedEvent {
+  final String userId;
+  final bool? isFollowing;
+  final bool invalidateRelationshipTabs;
+
+  SyncUserFollowInFeed(
+    this.userId, {
+    this.isFollowing,
+    this.invalidateRelationshipTabs = true,
+  });
+}

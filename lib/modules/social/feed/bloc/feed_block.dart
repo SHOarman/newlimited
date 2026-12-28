@@ -15,9 +15,34 @@ import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 
 class FeedBloc extends Bloc<FeedEvent, FeedState> {
   static FeedBloc? activeInstance;
+
+  static void syncUserFollow(
+    String userId, {
+    bool? isFollowing,
+    bool invalidateRelationshipTabs = true,
+  }) {
+    final bloc = activeInstance;
+    if (bloc == null || bloc.isClosed || userId.trim().isEmpty) return;
+    bloc.add(
+      SyncUserFollowInFeed(
+        userId,
+        isFollowing: isFollowing,
+        invalidateRelationshipTabs: invalidateRelationshipTabs,
+      ),
+    );
+  }
+
+  @override
+  Future<void> close() {
+    if (identical(activeInstance, this)) {
+      activeInstance = null;
+    }
+    return super.close();
+  }
 
   final FeedRepository repository;
   DateTime? _lastFetchedAt;
@@ -84,6 +109,45 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
         visiblePosts: currentState.visiblePosts.where((p) => !matchesGroup(p)).toList(),
         tabFeeds: updatedTabFeeds,
       ));
+    });
+    on<SyncUserFollowInFeed>((event, emit) {
+      if (event.invalidateRelationshipTabs) {
+        _lastFetchedAt = null;
+      }
+      if (state is! FeedLoaded) return;
+      var updatedState = state as FeedLoaded;
+
+      if (event.isFollowing != null) {
+        updatedState = _mapPostsInState(updatedState, (post) {
+          PostModel next = post;
+          if (next.user?.id == event.userId && next.user != null) {
+            next = next.copyWith(
+              user: next.user!.copyWith(
+                isFollowing: event.isFollowing!,
+                followRequested: false,
+              ),
+            );
+          }
+          if (next.sharedPost?.user?.id == event.userId &&
+              next.sharedPost?.user != null) {
+            next = next.copyWith(
+              sharedPost: next.sharedPost!.copyWith(
+                user: next.sharedPost!.user!.copyWith(
+                  isFollowing: event.isFollowing!,
+                  followRequested: false,
+                ),
+              ),
+            );
+          }
+          return next;
+        });
+      }
+
+      if (event.invalidateRelationshipTabs) {
+        updatedState = _invalidateRelationshipTabs(updatedState);
+      }
+
+      emit(updatedState);
     });
     on<FeedRequested>(_onFeedRequested);
     on<FeedTabRequested>(_onFeedTabRequested);
@@ -1090,6 +1154,15 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     }
   }
 
+  FeedLoaded _invalidateRelationshipTabs(FeedLoaded currentState) {
+    final cleanedTabs = Map<String, FeedTabData>.from(currentState.tabFeeds)
+      ..remove(FeedLoaded.tabKey('following', isReels: false))
+      ..remove(FeedLoaded.tabKey('following', isReels: true))
+      ..remove(FeedLoaded.tabKey('connections', isReels: false))
+      ..remove(FeedLoaded.tabKey('connections', isReels: true));
+    return currentState.copyWith(tabFeeds: cleanedTabs);
+  }
+
   Future<void> _onFollowUserRequested(
     FollowUserRequested event,
     Emitter<FeedState> emit,
@@ -1097,54 +1170,67 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     if (state is! FeedLoaded) return;
     final currentState = state as FeedLoaded;
 
-    // Save previous user models for regression/reversion on failure
+    // Save previous user models for reversion on failure
     final Map<String, UserModel> originalUsers = {};
-    for (var post in currentState.allPosts) {
+    void captureOriginal(PostModel post) {
       if (post.user?.id == event.userId && post.user != null) {
         originalUsers[post.id] = post.user!;
       }
     }
-
-    // Optimistic update: Follow across all loaded tabs
-    emit(_mapPostsInState(currentState, (post) {
-      if (post.user?.id == event.userId && post.user != null) {
-        final updatedUser = post.user!.copyWith(
-          isFollowing: post.user!.isFollowedBy ? true : false,
-          followRequested: post.user!.isFollowedBy ? false : true,
-        );
-        return post.copyWith(user: updatedUser);
+    for (final post in currentState.allPosts) {
+      captureOriginal(post);
+    }
+    for (final tab in currentState.tabFeeds.values) {
+      for (final post in tab.posts) {
+        captureOriginal(post);
       }
-      return post;
+    }
+
+    // Optimistic update: instant Follow across all loaded tabs (backend follows immediately)
+    emit(_mapPostsInState(currentState, (post) {
+      PostModel next = post;
+      if (next.user?.id == event.userId && next.user != null) {
+        next = next.copyWith(
+          user: next.user!.copyWith(
+            isFollowing: true,
+            followRequested: false,
+          ),
+        );
+      }
+      if (next.sharedPost?.user?.id == event.userId &&
+          next.sharedPost?.user != null) {
+        next = next.copyWith(
+          sharedPost: next.sharedPost!.copyWith(
+            user: next.sharedPost!.user!.copyWith(
+              isFollowing: true,
+              followRequested: false,
+            ),
+          ),
+        );
+      }
+      return next;
     }));
 
     try {
       final followerRepo = getIt<FollowerRepository>();
       await followerRepo.followRequestSend(event.userId);
+      ProfileBloc.clearCache();
+      _lastFetchedAt = null;
+      if (state is FeedLoaded) {
+        emit(_invalidateRelationshipTabs(state as FeedLoaded));
+      }
     } catch (e) {
       print("❌ Error following user: $e");
       Fluttertoast.showToast(msg: "Failed to follow user");
 
-      // Revert to original state
+      // Revert across all loaded tabs
       if (state is FeedLoaded) {
-        final stateNow = state as FeedLoaded;
-        final revertedAll = stateNow.allPosts.map((post) {
+        emit(_mapPostsInState(state as FeedLoaded, (post) {
           if (post.user?.id == event.userId && originalUsers.containsKey(post.id)) {
             return post.copyWith(user: originalUsers[post.id]);
           }
           return post;
-        }).toList();
-
-        final revertedVisible = stateNow.visiblePosts.map((post) {
-          if (post.user?.id == event.userId && originalUsers.containsKey(post.id)) {
-            return post.copyWith(user: originalUsers[post.id]);
-          }
-          return post;
-        }).toList();
-
-        emit(stateNow.copyWith(
-          allPosts: revertedAll,
-          visiblePosts: revertedVisible,
-        ));
+        }));
       }
     }
   }
@@ -1156,54 +1242,67 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     if (state is! FeedLoaded) return;
     final currentState = state as FeedLoaded;
 
-    // Save previous user models for regression/reversion on failure
+    // Save previous user models for reversion on failure
     final Map<String, UserModel> originalUsers = {};
-    for (var post in currentState.allPosts) {
+    void captureOriginal(PostModel post) {
       if (post.user?.id == event.userId && post.user != null) {
         originalUsers[post.id] = post.user!;
+      }
+    }
+    for (final post in currentState.allPosts) {
+      captureOriginal(post);
+    }
+    for (final tab in currentState.tabFeeds.values) {
+      for (final post in tab.posts) {
+        captureOriginal(post);
       }
     }
 
     // Optimistic update: Unfollow across all loaded tabs
     emit(_mapPostsInState(currentState, (post) {
-      if (post.user?.id == event.userId && post.user != null) {
-        final updatedUser = post.user!.copyWith(
-          isFollowing: false,
-          followRequested: false,
+      PostModel next = post;
+      if (next.user?.id == event.userId && next.user != null) {
+        next = next.copyWith(
+          user: next.user!.copyWith(
+            isFollowing: false,
+            followRequested: false,
+          ),
         );
-        return post.copyWith(user: updatedUser);
       }
-      return post;
+      if (next.sharedPost?.user?.id == event.userId &&
+          next.sharedPost?.user != null) {
+        next = next.copyWith(
+          sharedPost: next.sharedPost!.copyWith(
+            user: next.sharedPost!.user!.copyWith(
+              isFollowing: false,
+              followRequested: false,
+            ),
+          ),
+        );
+      }
+      return next;
     }));
 
     try {
       final followerRepo = getIt<FollowerRepository>();
       await followerRepo.unFollowRequest(event.userId);
+      ProfileBloc.clearCache();
+      _lastFetchedAt = null;
+      if (state is FeedLoaded) {
+        emit(_invalidateRelationshipTabs(state as FeedLoaded));
+      }
     } catch (e) {
       print("❌ Error unfollowing user: $e");
       Fluttertoast.showToast(msg: "Failed to unfollow user");
 
-      // Revert to original state
+      // Revert across all loaded tabs
       if (state is FeedLoaded) {
-        final stateNow = state as FeedLoaded;
-        final revertedAll = stateNow.allPosts.map((post) {
+        emit(_mapPostsInState(state as FeedLoaded, (post) {
           if (post.user?.id == event.userId && originalUsers.containsKey(post.id)) {
             return post.copyWith(user: originalUsers[post.id]);
           }
           return post;
-        }).toList();
-
-        final revertedVisible = stateNow.visiblePosts.map((post) {
-          if (post.user?.id == event.userId && originalUsers.containsKey(post.id)) {
-            return post.copyWith(user: originalUsers[post.id]);
-          }
-          return post;
-        }).toList();
-
-        emit(stateNow.copyWith(
-          allPosts: revertedAll,
-          visiblePosts: revertedVisible,
-        ));
+        }));
       }
     }
   }

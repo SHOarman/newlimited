@@ -6,16 +6,18 @@ class FollowerRemoteDS {
   FollowerRemoteDS(this.apiClient);
   Future<List<Follower?>> getFollowersOfUsers(
     String accessToken,
-    String userId,
-  ) async {
-    return apiClient.getFollowers(accessToken, userId);
+    String userId, {
+    String? search,
+  }) async {
+    return apiClient.getFollowers(accessToken, userId, search: search);
   }
 
   Future<List<Follower?>> getFollowingsOfUsers(
     String accessToken,
-    String userId,
-  ) async {
-    return apiClient.getFollowings(accessToken, userId);
+    String userId, {
+    String? search,
+  }) async {
+    return apiClient.getFollowings(accessToken, userId, search: search);
   }
 
   Future<dynamic> sendFollowRequest(String accessToken, String userId) async {

@@ -81,19 +81,31 @@ class AddFriendRequest extends ProfileEvent {
 
 class CancelFriendRequest extends ProfileEvent {
   final String targetUserId;
-  CancelFriendRequest({required this.targetUserId});
+  final String? requestId;
+  final bool isUnfriend;
+  CancelFriendRequest({
+    required this.targetUserId,
+    this.requestId,
+    this.isUnfriend = false,
+  });
 }
 
 class AcceptFriendRequestOnProfile extends ProfileEvent {
   final String targetUserId;
   final String requestId;
-  AcceptFriendRequestOnProfile({required this.targetUserId, required this.requestId});
+  AcceptFriendRequestOnProfile({
+    required this.targetUserId,
+    this.requestId = '',
+  });
 }
 
 class RejectFriendRequestOnProfile extends ProfileEvent {
   final String targetUserId;
   final String requestId;
-  RejectFriendRequestOnProfile({required this.targetUserId, required this.requestId});
+  RejectFriendRequestOnProfile({
+    required this.targetUserId,
+    this.requestId = '',
+  });
 }
 
 // 🔹 NEW: Event for Pagination (Load More)

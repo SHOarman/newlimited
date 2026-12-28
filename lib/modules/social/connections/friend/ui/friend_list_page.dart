@@ -3,11 +3,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_state.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class FriendListPage extends StatefulWidget {
   const FriendListPage({super.key});
@@ -40,7 +43,9 @@ class _FriendListPageState extends State<FriendListPage> {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => FriendsBloc(getIt())..add(FetchFriendsData()),
-      child: Scaffold(
+      child: WebPageFrame(
+        maxWidth: 700,
+        child: Scaffold(
         backgroundColor: FriendListPage.pageBackgroundColor,
         appBar: _buildAppBar(context),
         body: Column(
@@ -137,6 +142,7 @@ class _FriendListPageState extends State<FriendListPage> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -206,81 +212,109 @@ class _FriendListPageState extends State<FriendListPage> {
   }
 
   Widget _buildFriendListItem(BuildContext context, Friend itemData) {
-    final String name = itemData.name;
+    final String name =
+        itemData.name.isNotEmpty ? itemData.name : itemData.username;
     final String avatarUrl = itemData.avatarUrl;
     final String status = itemData.isOnline ? "Online" : "Offline";
+    final currentUserId = getIt<AuthLocalDataSource>().getUserIdSync();
+    final targetUserId =
+        itemData.resolveProfileUserId(listOwnerId: currentUserId);
 
-    return InkWell(
-      onTap: () {
-        if (itemData.id.isNotEmpty) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ProfilePage(userId: itemData.id),
-            ),
-          );
-        }
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // Avatar
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: Colors.grey[200],
-              backgroundImage: (avatarUrl.isNotEmpty)
-                  ? CachedNetworkImageProvider(avatarUrl)
-                  : null,
-              child: (avatarUrl.isEmpty)
-                  ? const Icon(Icons.person, size: 30, color: FriendListPage.secondaryTextColor)
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            // Name and Status
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: const TextStyle(
-                      color: FriendListPage.primaryTextColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: targetUserId.isEmpty
+            ? null
+            : () async {
+                final bloc = context.read<FriendsBloc>();
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ProfilePage(userId: targetUserId),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    status,
-                    style: TextStyle(
-                      color: status == "Online"
-                          ? Colors.green
-                          : FriendListPage.secondaryTextColor,
-                      fontSize: 12,
-                      fontWeight: status == "Online"
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Message Action
-            IconButton(
-              icon: const Icon(
-                Icons.message,
-                color: FriendListPage.secondaryTextColor,
-                size: 22,
-              ),
-              onPressed: () {
-                Fluttertoast.showToast(msg: "Messaging will be added soon!");
+                );
+                if (mounted) {
+                  bloc.add(FetchFriendsData());
+                }
               },
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Avatar
+              CircleAvatar(
+                radius: 30,
+                backgroundColor: Colors.grey[200],
+                backgroundImage: (avatarUrl.isNotEmpty)
+                    ? CachedNetworkImageProvider(avatarUrl)
+                    : null,
+                child: (avatarUrl.isEmpty)
+                    ? const Icon(
+                        Icons.person,
+                        size: 30,
+                        color: FriendListPage.secondaryTextColor,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              // Name and Status
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              color: FriendListPage.primaryTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (itemData.isVerified) ...[
+                          const SizedBox(width: 4),
+                          const VerifiedBadge(size: 15),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      itemData.username.isNotEmpty
+                          ? "@${itemData.username}"
+                          : status,
+                      style: TextStyle(
+                        color: itemData.username.isEmpty && status == "Online"
+                            ? Colors.green
+                            : FriendListPage.secondaryTextColor,
+                        fontSize: 12,
+                        fontWeight:
+                            itemData.username.isEmpty && status == "Online"
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Message Action
+              IconButton(
+                icon: const Icon(
+                  Icons.message,
+                  color: FriendListPage.secondaryTextColor,
+                  size: 22,
+                ),
+                onPressed: () {
+                  Fluttertoast.showToast(msg: "Messaging will be added soon!");
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

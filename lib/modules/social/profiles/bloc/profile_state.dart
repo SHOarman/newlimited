@@ -35,6 +35,8 @@ class ProfileLoaded extends ProfileState {
   final int? postsErrorStatusCode;
   final String? mediaError;
   final int? mediaErrorStatusCode;
+  final String? friendsError;
+  final int? friendsErrorStatusCode;
 
   final List<HighlightData>? highlights;
 
@@ -52,6 +54,8 @@ class ProfileLoaded extends ProfileState {
     this.postsErrorStatusCode,
     this.mediaError,
     this.mediaErrorStatusCode,
+    this.friendsError,
+    this.friendsErrorStatusCode,
     this.highlights,
   });
 
@@ -71,6 +75,9 @@ class ProfileLoaded extends ProfileState {
     String? mediaError,
     int? mediaErrorStatusCode,
     bool clearMediaError = false,
+    String? friendsError,
+    int? friendsErrorStatusCode,
+    bool clearFriendsError = false,
     List<HighlightData>? highlights,
   }) {
     return ProfileLoaded(
@@ -91,6 +98,11 @@ class ProfileLoaded extends ProfileState {
       mediaErrorStatusCode: clearMediaError
           ? null
           : (mediaErrorStatusCode ?? this.mediaErrorStatusCode),
+      friendsError:
+          clearFriendsError ? null : (friendsError ?? this.friendsError),
+      friendsErrorStatusCode: clearFriendsError
+          ? null
+          : (friendsErrorStatusCode ?? this.friendsErrorStatusCode),
       highlights: highlights ?? this.highlights,
     );
   }

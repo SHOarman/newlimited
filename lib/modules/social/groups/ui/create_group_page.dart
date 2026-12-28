@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_state.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class CreateGroupPage extends StatelessWidget {
   final _formKey = GlobalKey<FormState>();
@@ -144,7 +145,9 @@ class CreateGroupPage extends StatelessWidget {
       builder: (context, state) {
         final isLoading = state is GroupLoading;
 
-        return Scaffold(
+        return WebPageFrame(
+          maxWidth: 700,
+          child: Scaffold(
           backgroundColor: Colors.grey[50],
           appBar: AppBar(
             backgroundColor: Colors.white,
@@ -610,6 +613,7 @@ class CreateGroupPage extends StatelessWidget {
                 ),
             ],
           ),
+        ),
         );
       },
     );

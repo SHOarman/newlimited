@@ -8,7 +8,10 @@ class FollowerRepoImpl extends FollowerRepository {
   final FollowerRemoteDS remoteDS;
   FollowerRepoImpl({required this.localDataSource, required this.remoteDS});
   @override
-  Future<List<Follower?>> getFollowersOfUser(String userId) async {
+  Future<List<Follower?>> getFollowersOfUser(
+    String userId, {
+    String? search,
+  }) async {
     // Implementation for fetching followers
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
@@ -16,6 +19,7 @@ class FollowerRepoImpl extends FollowerRepository {
         List<Follower?> followersData = await remoteDS.getFollowersOfUsers(
           accessToken,
           userId,
+          search: search,
         );
         // Convert the list of strings to a list of Follower objects
         return followersData;
@@ -78,7 +82,10 @@ class FollowerRepoImpl extends FollowerRepository {
   }
 
   @override
-  Future<List<Follower?>> getFollowingsOfUser(String userId) async {
+  Future<List<Follower?>> getFollowingsOfUser(
+    String userId, {
+    String? search,
+  }) async {
     // Implementation for fetching followings
     final accessToken = await localDataSource.getToken();
     if (accessToken != null) {
@@ -86,6 +93,7 @@ class FollowerRepoImpl extends FollowerRepository {
         List<Follower?> followingsData = await remoteDS.getFollowingsOfUsers(
           accessToken,
           userId,
+          search: search,
         );
         // Convert the list of strings to a list of Follower objects
         return followingsData;

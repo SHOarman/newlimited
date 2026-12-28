@@ -27,6 +27,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart' hide FetchF
 import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart' deferred as create_post;
 import 'package:limlit_new/modules/admin/ui/supper_admin_page.dart';
 import 'package:limlit_new/modules/admin/ui/school_admin_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class AppShellWeb extends StatelessWidget {
   final int currentIndex;
@@ -725,65 +726,110 @@ class AppShellWeb extends StatelessWidget {
 
 
   Widget _buildSuggestedUserRow(BuildContext context, FriendSuggestion suggestion) {
-    final bool isPending = suggestion.friendshipStatus?.toUpperCase() == "PENDING";
-    final bool isAccepted = suggestion.friendshipStatus?.toUpperCase() == "ACCEPTED" || 
-                           suggestion.friendshipStatus?.toUpperCase() == "FRIENDS";
+    final status = suggestion.normalizedFriendshipStatus;
+    final bool isPending = status == "pending";
+    final bool isAccepted = status == "accepted" || status == "friends";
     final bool isFollowing = suggestion.isFollowing;
+
+    Future<void> openSuggestedProfile() async {
+      if (suggestion.id.trim().isEmpty) return;
+      final friendsBloc = context.read<FriendsBloc>();
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProfilePage(userId: suggestion.id),
+        ),
+      );
+      if (context.mounted) {
+        friendsBloc.add(FetchFriendsData());
+      }
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10.0),
       child: Row(
         children: [
-          SizedBox(
-            width: 36,
-            height: 36,
-            child: ClipOval(
-              child: suggestion.profilePicture.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: suggestion.profilePicture,
-                      fit: BoxFit.cover,
-                      placeholder: (context, url) => Container(color: Colors.grey[200]),
-                      errorWidget: (context, url, error) => Container(
-                        color: Colors.grey[300],
-                        child: const Icon(Icons.person, color: Colors.white, size: 18),
-                      ),
-                    )
-                  : Container(
-                      color: Colors.grey[300],
-                      child: const Icon(Icons.person, color: Colors.white, size: 18),
-                    ),
-            ),
-          ),
-          const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  suggestion.fullName,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: openSuggestedProfile,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: ClipOval(
+                        child: suggestion.profilePicture.isNotEmpty
+                            ? CachedNetworkImage(
+                                imageUrl: suggestion.profilePicture,
+                                fit: BoxFit.cover,
+                                placeholder: (context, url) => Container(color: Colors.grey[200]),
+                                errorWidget: (context, url, error) => Container(
+                                  color: Colors.grey[300],
+                                  child: const Icon(Icons.person, color: Colors.white, size: 18),
+                                ),
+                              )
+                            : Container(
+                                color: Colors.grey[300],
+                                child: const Icon(Icons.person, color: Colors.white, size: 18),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  suggestion.fullName,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (suggestion.isVerified) ...[
+                                const SizedBox(width: 4),
+                                const VerifiedBadge(size: 13),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            suggestion.totalScore > 0
+                                ? "${suggestion.totalScore} mutual connections"
+                                : (suggestion.username.isNotEmpty
+                                    ? "@${suggestion.username}"
+                                    : [suggestion.city, suggestion.country]
+                                        .where((e) => e.trim().isNotEmpty)
+                                        .join(', ')),
+                            style: const TextStyle(color: Colors.grey, fontSize: 11),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  suggestion.totalScore > 0 
-                      ? "${suggestion.totalScore} mutual friends" 
-                      : "${suggestion.city}, ${suggestion.country}",
-                  style: const TextStyle(color: Colors.grey, fontSize: 11),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
           OutlinedButton(
             onPressed: () {
               if (isPending) {
-                context.read<FriendsBloc>().add(CancelFriend(suggestion.id));
+                context.read<FriendsBloc>().add(
+                  CancelFriend(suggestion.id, requestId: suggestion.friendRequestId),
+                );
               } else if (!isAccepted) {
                 context.read<FriendsBloc>().add(AddFriend(suggestion.id));
+              } else {
+                openSuggestedProfile();
               }
             },
             style: OutlinedButton.styleFrom(
@@ -794,16 +840,16 @@ class AppShellWeb extends StatelessWidget {
               backgroundColor: isAccepted ? const Color(0xFFE4E6EB) : Colors.transparent,
             ),
             child: Text(
-              isAccepted 
-                  ? "Friend" 
-                  : isPending 
-                      ? "Pending" 
+              isAccepted
+                  ? "Connected"
+                  : isPending
+                      ? "Cancel"
                       : "Connect",
               style: TextStyle(
-                color: isPending 
-                    ? Colors.grey 
-                    : isAccepted 
-                        ? Colors.black87 
+                color: isPending
+                    ? Colors.grey
+                    : isAccepted
+                        ? Colors.black87
                         : const Color(0xfff50083),
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
@@ -827,7 +873,9 @@ class AppShellWeb extends StatelessWidget {
               backgroundColor: isFollowing ? const Color(0xFFE4E6EB) : Colors.transparent,
             ),
             child: Text(
-              isFollowing ? "Following" : "Follow",
+              isFollowing
+                  ? "Following"
+                  : (suggestion.isFollowedBy ? "Follow Back" : "Follow"),
               style: TextStyle(
                 color: isFollowing 
                     ? Colors.black87 

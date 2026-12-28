@@ -11,11 +11,13 @@ class FriendsLoading extends FriendsState {}
 class FriendsLoaded extends FriendsState {
   final List<FriendSuggestion> suggestions;
   final List<FriendRequest> friendRequests;
+  final List<FriendRequest> sentRequests;
   final List<Friend> friends;
 
   FriendsLoaded({
     required this.suggestions,
     required this.friendRequests,
+    this.sentRequests = const [],
     required this.friends,
   });
 
@@ -23,13 +25,22 @@ class FriendsLoaded extends FriendsState {
   FriendsLoaded copyWith({
     List<FriendSuggestion>? suggestions,
     List<FriendRequest>? friendRequests,
+    List<FriendRequest>? sentRequests,
     List<Friend>? friends,
   }) {
     return FriendsLoaded(
       suggestions: suggestions ?? this.suggestions,
       friendRequests: friendRequests ?? this.friendRequests,
+      sentRequests: sentRequests ?? this.sentRequests,
       friends: friends ?? this.friends,
     );
+  }
+
+  FriendsLoaded removeSentRequest(String idOrFriendId) {
+    final filtered = sentRequests
+        .where((r) => r.id != idOrFriendId && r.friendId != idOrFriendId)
+        .toList();
+    return copyWith(sentRequests: filtered);
   }
 
   // Optional: helper to find & update one suggestion immutably

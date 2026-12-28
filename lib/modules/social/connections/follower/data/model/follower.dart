@@ -6,6 +6,7 @@ class Follower {
   final String username;
   final String? avatarUrl;
   final bool isFollowingBack; // Maps to "status" in your JSON
+  final bool isVerified;
 
   Follower({
     required this.id,
@@ -14,6 +15,7 @@ class Follower {
     required this.username,
     this.avatarUrl,
     required this.isFollowingBack,
+    this.isVerified = false,
   });
 
   factory Follower.fromJson(Map<String, dynamic> json) {
@@ -26,6 +28,8 @@ class Follower {
       userData['profile_picture'],
       userData['avatar'],
       userData['avatar_url'],
+      json['profile_picture'],
+      json['avatar_url'],
     ];
     String? resolvedAvatar;
     for (final candidate in avatarCandidates) {
@@ -36,21 +40,33 @@ class Follower {
       }
     }
 
+    final nestedUserId = userData['id']?.toString() ?? '';
+    final resolvedUserId = nestedUserId.isNotEmpty
+        ? nestedUserId
+        : (json['user_id']?.toString() ?? json['id']?.toString() ?? '');
+
     return Follower(
-      // The user ID is needed for profile navigation
-      id: userData['id']?.toString() ?? '',
+      // The user ID is needed for profile navigation (always prefer item.user.id)
+      id: resolvedUserId,
 
       // The root 'id' is often needed for "Unfollow" or "Remove" API calls
       relationshipId: json['id']?.toString() ?? '',
 
-      fullName: userData['full_name']?.toString() ?? '',
-      username: userData['username']?.toString() ?? '',
+      fullName: (userData['full_name'] ??
+              userData['name'] ??
+              json['full_name'] ??
+              json['name'] ??
+              '')
+          .toString(),
+      username: (userData['username'] ?? json['username'] ?? '').toString(),
       avatarUrl: resolvedAvatar,
 
       // Prefer explicit is_following if backend provides it, otherwise fall back to status
       isFollowingBack: json['is_following'] is bool
           ? json['is_following'] as bool
           : (json['status'] == true),
+      isVerified:
+          userData['is_verified'] == true || json['is_verified'] == true,
     );
   }
 
@@ -61,6 +77,7 @@ class Follower {
     String? username,
     String? avatarUrl,
     bool? isFollowingBack,
+    bool? isVerified,
   }) {
     return Follower(
       id: id ?? this.id,
@@ -69,6 +86,7 @@ class Follower {
       username: username ?? this.username,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       isFollowingBack: isFollowingBack ?? this.isFollowingBack,
+      isVerified: isVerified ?? this.isVerified,
     );
   }
 }

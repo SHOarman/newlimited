@@ -8,6 +8,7 @@ class Friend {
   final String userId;
   final String friendId;
   final bool isVerified;
+  final String nestedUserId;
 
   Friend({
     required this.id,
@@ -19,7 +20,30 @@ class Friend {
     required this.userId,
     required this.friendId,
     required this.isVerified,
+    this.nestedUserId = '',
   });
+
+  /// Resolves the actual user UUID for navigating to ProfilePage, regardless of
+  /// whether the backend returns a nested `user` object or flat friendship DTO.
+  String resolveProfileUserId({String? listOwnerId}) {
+    if (nestedUserId.trim().isNotEmpty) return nestedUserId.trim();
+    final owner = listOwnerId?.trim() ?? '';
+    if (owner.isNotEmpty) {
+      if (userId.trim() == owner &&
+          friendId.trim().isNotEmpty &&
+          friendId.trim() != owner) {
+        return friendId.trim();
+      }
+      if (friendId.trim() == owner &&
+          userId.trim().isNotEmpty &&
+          userId.trim() != owner) {
+        return userId.trim();
+      }
+    }
+    if (id.trim().isNotEmpty) return id.trim();
+    if (friendId.trim().isNotEmpty) return friendId.trim();
+    return userId.trim();
+  }
 
   /// Empty / placeholder constructor
   Friend.empty()
@@ -31,19 +55,46 @@ class Friend {
       friendshipStatus = '',
       userId = '',
       friendId = '',
-      isVerified = false;
+      isVerified = false,
+      nestedUserId = '';
 
   factory Friend.fromJson(Map<String, dynamic> json) {
+    final userMap = json['user'] is Map<String, dynamic>
+        ? json['user'] as Map<String, dynamic>
+        : (json['friend'] is Map<String, dynamic>
+            ? json['friend'] as Map<String, dynamic>
+            : null);
+
+    final nestedId = userMap?['id']?.toString() ?? '';
+    final resolvedName = (userMap?['full_name'] ??
+            userMap?['name'] ??
+            json['full_name'] ??
+            json['name'] ??
+            '')
+        .toString();
+    final resolvedUsername =
+        (userMap?['username'] ?? json['username'] ?? '').toString();
+    final resolvedAvatar = (userMap?['profile_picture'] ??
+            userMap?['avatar_url'] ??
+            userMap?['avatar'] ??
+            json['avatar_url'] ??
+            json['profile_picture'] ??
+            '')
+        .toString();
+
     return Friend(
-      id: json['id']?.toString() ?? '',
-      name: json['name']?.toString() ?? '',
-      username: json['username']?.toString() ?? '',
-      avatarUrl: json['avatar_url']?.toString() ?? '',
-      isOnline: json['is_online'] == true,
-      friendshipStatus: json['friendship_status']?.toString() ?? '',
-      userId: json['user_id']?.toString() ?? '',
-      friendId: json['friend_id']?.toString() ?? '',
-      isVerified: json['is_verified'] == true,
+      id: (json['id'] ?? nestedId).toString(),
+      name: resolvedName,
+      username: resolvedUsername,
+      avatarUrl: resolvedAvatar,
+      isOnline: json['is_online'] == true || userMap?['is_online'] == true,
+      friendshipStatus:
+          (json['friendship_status'] ?? json['status'] ?? '').toString(),
+      userId: (json['user_id'] ?? nestedId).toString(),
+      friendId: (json['friend_id'] ?? '').toString(),
+      isVerified:
+          userMap?['is_verified'] == true || json['is_verified'] == true,
+      nestedUserId: nestedId,
     );
   }
 

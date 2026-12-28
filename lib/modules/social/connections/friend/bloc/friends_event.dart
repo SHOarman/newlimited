@@ -20,7 +20,8 @@ class AddFriend extends FriendsEvent {
 
 class CancelFriend extends FriendsEvent {
   final String friendId;
-  CancelFriend(this.friendId);
+  final String? requestId;
+  CancelFriend(this.friendId, {this.requestId});
 }
 
 class FollowUser extends FriendsEvent {

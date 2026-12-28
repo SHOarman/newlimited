@@ -788,6 +788,60 @@ class ApiClient {
     return friends;
   }
 
+  Future<List<Friend>> getUserFriends(
+    String accessToken,
+    String userId, {
+    int page = 1,
+    int limit = 20,
+    String? search,
+  }) async {
+    final trimmedSearch = search?.trim() ?? '';
+    final queryParams = <String, String>{
+      'page': page.toString(),
+      'limit': limit.toString(),
+      if (trimmedSearch.isNotEmpty) 'search': trimmedSearch,
+    };
+    final uri = Uri.parse("$baseUrl/user/$userId/friends")
+        .replace(queryParameters: queryParams);
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode == 403) {
+      throw ApiException(
+        message: body['message']?.toString() ?? 'Profile is locked',
+        statusCode: 403,
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        message: body['message']?.toString() ?? 'Failed to fetch user friends',
+        statusCode: response.statusCode,
+      );
+    }
+
+    final rawList = body['data'];
+    if (rawList is! List) return [];
+    return rawList
+        .whereType<Map<String, dynamic>>()
+        .map(Friend.fromJson)
+        .toList();
+  }
+
   // this is for friend
   Future<List<FriendRequest>?> getFriendsReqRe(String accessToken) async {
     final uri = Uri.parse("$baseUrl/user/friend-requests/received");
@@ -824,6 +878,45 @@ class ApiClient {
     } else {
       throw ApiException(
         message: body['message'] ?? 'Failed to fetch friend requests',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<List<FriendRequest>> getFriendsReqSent(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/user/friend-requests/sent");
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    List<FriendRequest> requests = [];
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+        if ((body['status'] == null || body['status'] == 200) &&
+            body['data'] is List) {
+          requests = (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(FriendRequest.fromJson)
+              .toList();
+        }
+      }
+    } catch (e) {
+      debugPrint("Failed to parse sent friend requests response: $e");
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return requests;
+    } else {
+      throw ApiException(
+        message: body['message'] ?? 'Failed to fetch sent friend requests',
         statusCode: response.statusCode,
       );
     }
@@ -898,6 +991,13 @@ class ApiClient {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
+    } else if (response.statusCode == 409) {
+      throw ApiException(
+        message: (body['message']?.toString().trim().isNotEmpty == true)
+            ? body['message'].toString()
+            : 'Request already sent',
+        statusCode: 409,
+      );
     } else {
       throw ApiException(
         message: body['message'] ?? 'Failed to send friend request',
@@ -945,7 +1045,8 @@ class ApiClient {
     String friendId,
     String privacyLevel,
   ) async {
-    final uri = Uri.parse("$baseUrl/user/friend-requests/$requestId/accept");
+    final targetId = requestId.trim().isNotEmpty ? requestId.trim() : friendId;
+    final uri = Uri.parse("$baseUrl/user/friend-requests/$targetId/accept");
     final payload = {
       "friend_id": friendId,
       "status": "ACCEPTED",
@@ -1250,15 +1351,23 @@ class ApiClient {
   Future<List<Follower>> _fetchFollowList(
     String accessToken,
     String endpointPath,
-    String label,
-  ) async {
+    String label, {
+    String? search,
+  }) async {
     const int pageLimit = 50;
     const int maxPages = 20;
     final List<Follower> results = [];
+    final trimmedSearch = search?.trim() ?? '';
     int page = 1;
 
     while (page <= maxPages) {
-      final uri = Uri.parse("$baseUrl$endpointPath?page=$page&limit=$pageLimit");
+      final queryParams = <String, String>{
+        'page': page.toString(),
+        'limit': pageLimit.toString(),
+        if (trimmedSearch.isNotEmpty) 'search': trimmedSearch,
+      };
+      final uri = Uri.parse("$baseUrl$endpointPath")
+          .replace(queryParameters: queryParams);
       final response = await http.get(
         uri,
         headers: {
@@ -1268,8 +1377,15 @@ class ApiClient {
       );
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        String errMsg = response.body;
+        try {
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map && parsed['message'] != null) {
+            errMsg = parsed['message'].toString();
+          }
+        } catch (_) {}
         throw ApiException(
-          message: response.body,
+          message: errMsg,
           statusCode: response.statusCode,
         );
       }
@@ -1311,16 +1427,31 @@ class ApiClient {
     return results;
   }
 
-  Future<List<Follower>> getFollowers(String accessToken, String userId) async {
-    return _fetchFollowList(accessToken, "/user/$userId/followers", "followers");
+  Future<List<Follower>> getFollowers(
+    String accessToken,
+    String userId, {
+    String? search,
+  }) async {
+    return _fetchFollowList(
+      accessToken,
+      "/user/$userId/followers",
+      "followers",
+      search: search,
+    );
   }
 
   // this is for getting the following list of the user and it will be used in the profile page to show the following list of the user and also in the friend suggestion page to show the mutual friends of the user
   Future<List<Follower>> getFollowings(
     String accessToken,
-    String userId,
-  ) async {
-    return _fetchFollowList(accessToken, "/user/$userId/following", "following");
+    String userId, {
+    String? search,
+  }) async {
+    return _fetchFollowList(
+      accessToken,
+      "/user/$userId/following",
+      "following",
+      search: search,
+    );
   }
 
   Future<ProfileModel?> getProfileData(String accessToken) async {

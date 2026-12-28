@@ -82,11 +82,13 @@ class ProfileModel {
   final bool isActive;
   final bool isVerified;
   final String friendshipStatus;
+  final String friendRequestDirection;
   final bool isFollowing;
   final bool isFollowedBy;
   final bool followRequested;
   final int followerCount;
   final int followingCount;
+  final int friendsCount;
   final int totalReviewCount;
   final double overallRating;
   final DateTime? dob;
@@ -96,6 +98,21 @@ class ProfileModel {
   final String role;
   final bool isAdmin;
   final ReviewModel? latestReview;
+
+  String get normalizedFriendshipStatus => friendshipStatus.trim().toLowerCase();
+  String get normalizedFriendRequestDirection =>
+      friendRequestDirection.trim().toLowerCase();
+  bool get isFriendAccepted =>
+      normalizedFriendshipStatus == 'accepted' ||
+      normalizedFriendshipStatus == 'friends';
+  bool get isFriendRequestReceived =>
+      (normalizedFriendshipStatus == 'pending' &&
+          normalizedFriendRequestDirection == 'received') ||
+      normalizedFriendshipStatus == 'pending_received';
+  bool get isFriendRequestSent =>
+      normalizedFriendshipStatus == 'pending' && !isFriendRequestReceived;
+  String get effectiveFriendRequestTargetId =>
+      friendRequestId.trim().isNotEmpty ? friendRequestId.trim() : id;
 
   ProfileModel({
     required this.id,
@@ -118,11 +135,13 @@ class ProfileModel {
     required this.isActive,
     required this.isVerified,
     required this.friendshipStatus,
+    this.friendRequestDirection = '',
     required this.isFollowing,
     required this.isFollowedBy,
     required this.followRequested,
     required this.followerCount,
     required this.followingCount,
+    this.friendsCount = 0,
     required this.totalReviewCount,
     required this.overallRating,
     this.dob,
@@ -155,11 +174,13 @@ class ProfileModel {
     bool? isActive,
     bool? isVerified,
     String? friendshipStatus,
+    String? friendRequestDirection,
     bool? isFollowing,
     bool? isFollowedBy,
     bool? followRequested,
     int? followerCount,
     int? followingCount,
+    int? friendsCount,
     int? totalReviewCount,
     double? overallRating,
     DateTime? dob,
@@ -191,11 +212,14 @@ class ProfileModel {
       isActive: isActive ?? this.isActive,
       isVerified: isVerified ?? this.isVerified,
       friendshipStatus: friendshipStatus ?? this.friendshipStatus,
+      friendRequestDirection:
+          friendRequestDirection ?? this.friendRequestDirection,
       isFollowing: isFollowing ?? this.isFollowing,
       isFollowedBy: isFollowedBy ?? this.isFollowedBy,
       followRequested: followRequested ?? this.followRequested,
       followerCount: followerCount ?? this.followerCount,
       followingCount: followingCount ?? this.followingCount,
+      friendsCount: friendsCount ?? this.friendsCount,
       totalReviewCount: totalReviewCount ?? this.totalReviewCount,
       overallRating: overallRating ?? this.overallRating,
       dob: dob ?? this.dob,
@@ -250,12 +274,15 @@ class ProfileModel {
       isProfileLocked: json['is_profile_locked'] ?? false,
       isActive: json['is_active'] ?? false,
       isVerified: json['is_verified'] ?? false,
-      friendshipStatus: (json['friendship_status'] ?? '').toString(),
-      isFollowing: json['is_following'] ?? false,
-      isFollowedBy: json['is_followed_by'] ?? false,
-      followRequested: json['follow_requested'] ?? false,
-      followerCount: json['follower_count'] ?? 0,
-      followingCount: json['following_count'] ?? 0,
+      friendshipStatus: (json['friendship_status'] ?? 'none').toString(),
+      friendRequestDirection:
+          (json['friend_request_direction'] ?? '').toString(),
+      isFollowing: json['is_following'] == true,
+      isFollowedBy: json['is_followed_by'] == true,
+      followRequested: json['follow_requested'] == true,
+      followerCount: (json['follower_count'] as num?)?.toInt() ?? 0,
+      followingCount: (json['following_count'] as num?)?.toInt() ?? 0,
+      friendsCount: (json['friends_count'] as num?)?.toInt() ?? 0,
       totalReviewCount: ((json['total_review_count'] ?? json['total_count']) as num?)?.toInt() ?? 0,
       overallRating: ((json['overall_rating'] ?? json['average_rating']) as num?)?.toDouble() ?? 0.0,
 
@@ -267,7 +294,9 @@ class ProfileModel {
           : null,
       email: (json['email'] ?? '').toString(),
       phone: (json['phone'] ?? '').toString(),
-      friendRequestId: (json['friend_request_id'] ?? '').toString(),
+      friendRequestId: json['friend_request_id'] == null
+          ? ''
+          : json['friend_request_id'].toString(),
       role: (json['role'] ?? json['Role'] ?? 'user').toString(),
       isAdmin: json['isAdmin'] ?? json['is_admin'] ?? (
         json['role'] == 'admin' || json['Role'] == 'admin' ||
@@ -302,11 +331,13 @@ class ProfileModel {
       'is_active': isActive,
       'is_verified': isVerified,
       'friendship_status': friendshipStatus,
+      'friend_request_direction': friendRequestDirection,
       'is_following': isFollowing,
       'is_followed_by': isFollowedBy,
       'follow_requested': followRequested,
       'follower_count': followerCount,
       'following_count': followingCount,
+      'friends_count': friendsCount,
       'total_review_count': totalReviewCount,
       'overall_rating': overallRating,
       'dob': dob?.toIso8601String(),

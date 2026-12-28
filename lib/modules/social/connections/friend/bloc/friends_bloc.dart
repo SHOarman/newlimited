@@ -1,35 +1,44 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fluttertoast/fluttertoast.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_request.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_suggestion.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:limlit_new/modules/social/connections/friend/domain/friend_repository.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_state.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 
 class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
   final FriendRepository friendRepository;
   FriendsBloc(this.friendRepository) : super(FriendsInitial()) {
     // 1. Initial Data Fetch
     on<FetchFriendsData>((event, emit) async {
-      emit(FriendsLoading());
+      final isFirstLoad = state is! FriendsLoaded;
+      if (isFirstLoad) emit(FriendsLoading());
       try {
-        List<FriendRequest>? requests = await friendRepository
-            .getFriendsReqRe();
-        print('Fetched Friend Requests: $requests'); // Debug print
-        List<FriendSuggestion>? suggestions = await friendRepository
-            .getFriendSuggestion();
-        // print('Fetched Friend Suggestions: ${suggestions}'); // Debug print
-        List<Friend>? friends = await friendRepository.getFriends();
-        print('Fetched Friends: $friends'); // Debug print
+        final results = await Future.wait([
+          friendRepository.getFriendsReqRe().catchError((_) => <FriendRequest>[]),
+          friendRepository.getFriendsReqSent().catchError((_) => <FriendRequest>[]),
+          friendRepository.getFriendSuggestion().catchError((_) => <FriendSuggestion>[]),
+          friendRepository.getFriends().catchError((_) => <Friend>[]),
+        ]);
+        final requests = results[0] as List<FriendRequest>?;
+        final sentRequests = results[1] as List<FriendRequest>;
+        final suggestions = results[2] as List<FriendSuggestion>?;
+        final friends = results[3] as List<Friend>?;
+
         emit(
           FriendsLoaded(
             suggestions: suggestions ?? const [],
             friendRequests: requests ?? const [],
+            sentRequests: sentRequests,
             friends: friends ?? const [],
           ),
         );
       } catch (e) {
-        print('Error fetching friends data: $e'); // Debug print
+        print('Error fetching friends data: $e');
         emit(FriendsError(e.toString()));
       }
     });
@@ -38,23 +47,24 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
     on<AcceptFriendRequest>((event, emit) async {
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
-      // 1. Optimistic update: show "Friends" immediately
-      emit(
-        currentState.updateRequest(
-          event.id,
-          (r) => r.copyWith(friendshipStatus: "ACCEPTED"),
-        ),
-      );
+
+      final optimistic = currentState
+          .updateRequest(
+            event.id,
+            (r) => r.copyWith(friendshipStatus: "accepted"),
+          )
+          .updateSuggestion(
+            event.friendId,
+            (s) => s.copyWith(friendshipStatus: "accepted", isFollowing: true),
+          );
+      emit(optimistic);
       try {
-        // 2. Call real API
+        final targetId = event.id.trim().isNotEmpty ? event.id : event.friendId;
         final response = await friendRepository.sendFriendRequestAccept(
-          event.id,
+          targetId,
           event.friendId,
           "FRIENDS",
         );
-        print(
-          "Friend request accepted successfully: $response",
-        ); // Debug print
         final bool isSuccess = response is bool
             ? response
             : (response is Map
@@ -63,19 +73,19 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
                     response['status'] == 201)
                 : response != null);
         if (isSuccess) {
-          emit(
-            currentState.updateRequest(
-              event.id,
-              (r) => r.copyWith(friendshipStatus: "ACCEPTED"),
-            ),
+          ProfileBloc.clearCache();
+          FeedBloc.syncUserFollow(
+            event.friendId,
+            isFollowing: true,
+            invalidateRelationshipTabs: true,
           );
+          Fluttertoast.showToast(msg: "Friend request accepted");
         } else {
-          emit(FriendsError("Failed to accept friend request"));
+          Fluttertoast.showToast(msg: "Failed to accept friend request");
           emit(currentState);
         }
       } catch (e) {
-        // 4. On error → show error toast/snackbar and revert optimistic update
-        emit(FriendsError("Failed to accept friend request: $e"));
+        Fluttertoast.showToast(msg: "Failed to accept friend request");
         emit(currentState);
       }
     });
@@ -84,113 +94,106 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
     on<RejectFriendRequest>((event, emit) async {
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
-      // 1. Optimistic update: remove request immediately
       emit(currentState.updateOrRemoveRequest(event.id));
       try {
-        // 2. Call real API
         final success = await friendRepository.sendFriendRequestReject(
           event.id,
         );
-        print(
-          "Friend request rejected successfully: $success",
-        ); // Debug print
-        if (!success) {
-          emit(FriendsError("Failed to reject friend request"));
+        if (success) {
+          ProfileBloc.clearCache();
+          Fluttertoast.showToast(msg: "Request declined");
+        } else {
+          Fluttertoast.showToast(msg: "Failed to decline request");
           emit(currentState);
         }
       } catch (e) {
-        // 4. On error → show error and revert optimistic update
-        emit(FriendsError("Failed to reject friend request: $e"));
+        Fluttertoast.showToast(msg: "Failed to decline request");
         emit(currentState);
       }
     });
 
-    // 4. Add Friend
+    // 4. Add Friend (backend auto-follows on Connect)
     on<AddFriend>((event, emit) async {
-      // await apiController.sendFriendRequest(null, event.userId);
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
 
-      // 1. Optimistic update: show "Cancel Request" immediately
       emit(
         currentState.updateSuggestion(
           event.friendId,
           (s) => s.copyWith(
-            friendshipStatus: "PENDING",
+            friendshipStatus: "pending",
+            friendRequestDirection: "sent",
             isFollowing: true,
           ),
         ),
       );
       try {
-        // 2. Call real API
         final response = await friendRepository.sendFriendRequest(
           event.friendId,
         );
-        try {
-          await friendRepository.followUser(event.friendId);
-        } catch (e) {
-          print("Error auto-following user in AddFriend event: $e");
+        ProfileBloc.clearCache();
+        FeedBloc.syncUserFollow(
+          event.friendId,
+          isFollowing: true,
+          invalidateRelationshipTabs: true,
+        );
+        String newReqId = '';
+        if (response is Map && response['data'] is Map) {
+          newReqId = (response['data'] as Map)['id']?.toString() ?? '';
         }
-        print("Friend request sent successfully to $response"); // Debug print
-        if (response is Map &&
-            (response['status'] == null ||
-                response['status'] == 200 ||
-                response['status'] == 201)) {
-          final data = response['data'];
-          final resStatus =
-              data is Map ? data['status']?.toString().toUpperCase() : null;
-          if (resStatus == null || resStatus == "PENDING") {
-            emit(
-              currentState.updateSuggestion(
-                event.friendId,
-                (s) => s.copyWith(
-                  friendshipStatus: "PENDING",
-                  isFollowing: true,
-                ),
+        if (state is FriendsLoaded) {
+          emit(
+            (state as FriendsLoaded).updateSuggestion(
+              event.friendId,
+              (s) => s.copyWith(
+                friendshipStatus: "pending",
+                friendRequestDirection: "sent",
+                friendRequestId: newReqId.isNotEmpty ? newReqId : s.friendRequestId,
+                isFollowing: true,
               ),
-            );
-          }
+            ),
+          );
         }
-
-        // Optional: show success toast via BlocListener in UI
+        Fluttertoast.showToast(msg: "Connection request sent");
+      } on ApiException catch (e) {
+        if (e.statusCode == 409) {
+          Fluttertoast.showToast(
+            msg: e.message.trim().isNotEmpty
+                ? e.message.trim()
+                : "Request already sent",
+          );
+          ProfileBloc.clearCache();
+          add(FetchFriendsData());
+          return;
+        }
+        Fluttertoast.showToast(msg: e.message);
+        emit(currentState);
       } catch (e) {
-        // 4. On error → show error and revert optimistic update
-        emit(FriendsError("Failed to send friend request: $e"));
+        Fluttertoast.showToast(msg: "Failed to send connection request");
         emit(currentState);
       }
-      // Optional: Remove from suggestions list or update state
     });
 
     // 5. Follow User
     on<FollowUser>((event, emit) async {
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
-      // 1. Optimistic update: show "Unfollow" immediately
       emit(
         currentState.updateSuggestion(
           event.userId,
-          (s) => s.copyWith(isFollowing: true), // if your model has this field
+          (s) => s.copyWith(isFollowing: true),
         ),
       );
       try {
-        // 2. Call real API
-        final response = await friendRepository.followUser(event.userId);
-        print("Followed user successfully: $response"); // Debug print
-        if (response is Map &&
-            (response['status'] == null ||
-                response['status'] == 200 ||
-                response['status'] == 201)) {
-          emit(
-            currentState.updateSuggestion(
-              event.userId,
-              (s) =>
-                  s.copyWith(isFollowing: true), // if your model has this field
-            ),
-          );
-        }
+        await friendRepository.followUser(event.userId);
+        ProfileBloc.clearCache();
+        FeedBloc.syncUserFollow(
+          event.userId,
+          isFollowing: true,
+          invalidateRelationshipTabs: true,
+        );
       } catch (e) {
-        // 4. On error → show error and revert optimistic update
-        emit(FriendsError("Failed to follow user: $e"));
+        Fluttertoast.showToast(msg: "Failed to follow user");
         emit(currentState);
       }
     });
@@ -200,46 +203,46 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
 
-      // 1. Optimistic update: show "Add Friend" immediately
-      emit(
-        currentState.updateSuggestion(
-          event.friendId,
-          (s) => s.copyWith(
-            friendshipStatus: "NONE",
-            isFollowing: false,
-          ),
-        ),
-      );
-      try {
-        // 2. Call real API
-        final response = await friendRepository.cancleFriendRequestOrDelete(
-          event.friendId,
-        );
-        try {
-          await friendRepository.unfollowUser(event.friendId);
-        } catch (e) {
-          print("Error auto-unfollowing user in CancelFriend event: $e");
+      FriendSuggestion? matched;
+      for (final s in currentState.suggestions) {
+        if (s.id == event.friendId) {
+          matched = s;
+          break;
         }
-        print(
-          "Friend request cancelled successfully: $response",
-        ); // Debug print
-        if (response is Map &&
-            (response['status'] == null ||
-                response['status'] == 200 ||
-                response['status'] == 204)) {
-          emit(
-            currentState.updateSuggestion(
+      }
+      final targetDeleteId = (event.requestId != null &&
+              event.requestId!.trim().isNotEmpty)
+          ? event.requestId!.trim()
+          : (matched != null && matched.friendRequestId.trim().isNotEmpty
+              ? matched.friendRequestId.trim()
+              : event.friendId);
+
+      emit(
+        currentState
+            .updateSuggestion(
               event.friendId,
               (s) => s.copyWith(
-                friendshipStatus: "NONE",
-                isFollowing: false,
+                friendshipStatus: "none",
+                friendRequestDirection: "",
+                friendRequestId: "",
               ),
+            )
+            .removeSentRequest(
+              event.requestId?.isNotEmpty == true
+                  ? event.requestId!
+                  : event.friendId,
             ),
-          );
-        }
+      );
+      try {
+        await friendRepository.cancleFriendRequestOrDelete(targetDeleteId);
+        ProfileBloc.clearCache();
+        FeedBloc.syncUserFollow(
+          event.friendId,
+          invalidateRelationshipTabs: true,
+        );
+        Fluttertoast.showToast(msg: "Request cancelled");
       } catch (e) {
-        // 4. On error → show error and revert optimistic update
-        emit(FriendsError("Failed to cancel friend request: $e"));
+        Fluttertoast.showToast(msg: "Failed to cancel request");
         emit(currentState);
       }
     });
@@ -248,37 +251,24 @@ class FriendsBloc extends Bloc<FriendsEvent, FriendsState> {
     on<UnfollowUser>((event, emit) async {
       final currentState = state;
       if (currentState is! FriendsLoaded) return;
-      // 1. Optimistic update: show "Follow" immediately
       emit(
         currentState.updateSuggestion(
           event.userId,
-          (s) => s.copyWith(isFollowing: false), // if your model has this field
+          (s) => s.copyWith(isFollowing: false),
         ),
       );
       try {
-        // 2. Call real API
-        final response = await friendRepository.unfollowUser(event.userId);
-        print("Unfollowed user successfully: $response"); // Debug print
-        if (response is Map &&
-            (response['status'] == null ||
-                response['status'] == 200 ||
-                response['status'] == 204)) {
-          emit(
-            currentState.updateSuggestion(
-              event.userId,
-              (s) => s.copyWith(
-                isFollowing: false,
-              ), // if your model has this field
-            ),
-          );
-        }
+        await friendRepository.unfollowUser(event.userId);
+        ProfileBloc.clearCache();
+        FeedBloc.syncUserFollow(
+          event.userId,
+          isFollowing: false,
+          invalidateRelationshipTabs: true,
+        );
       } catch (e) {
-        // 4. On error → show error and revert optimistic update
-        emit(FriendsError("Failed to unfollow user: $e"));
+        Fluttertoast.showToast(msg: "Failed to unfollow user");
         emit(currentState);
       }
     });
-
-    // 8. follow user
   }
 }

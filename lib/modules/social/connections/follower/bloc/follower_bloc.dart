@@ -6,15 +6,20 @@ import 'package:limlit_new/modules/social/connections/follower/bloc/follower_eve
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_state.dart';
 import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
 import 'package:limlit_new/modules/social/connections/follower/domain/follower_repository.dart';
+import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 
 class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
   final FollowerRepository repository;
 
   FollowerBloc(this.repository) : super(FollowerState()) {
     on<FetchFollowers>((event, emit) async {
-      emit(state.copyWith(isLoadingFollowers: true));
+      emit(state.copyWith(isLoadingFollowers: true, errorMessage: null));
       try {
-        final data = await repository.getFollowersOfUser(event.userId);
+        final data = await repository.getFollowersOfUser(
+          event.userId,
+          search: event.search,
+        );
         final resolved = await _applyViewerFollowState(data);
         emit(state.copyWith(followers: resolved, isLoadingFollowers: false));
       } catch (e) {
@@ -25,9 +30,12 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
     });
 
     on<FetchFollowings>((event, emit) async {
-      emit(state.copyWith(isLoadingFollowings: true));
+      emit(state.copyWith(isLoadingFollowings: true, errorMessage: null));
       try {
-        final data = await repository.getFollowingsOfUser(event.userId);
+        final data = await repository.getFollowingsOfUser(
+          event.userId,
+          search: event.search,
+        );
         final currentUserId = await getIt<AuthLocalDataSource>().getUserId();
         final resolved = (currentUserId != null && currentUserId == event.userId)
             ? data
@@ -46,9 +54,15 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
     on<ToggleFollow>((event, emit) async {
       try {
         await repository.toggleFollowStatus(event.isFollowing, event.userId);
+        ProfileBloc.clearCache();
+        FeedBloc.syncUserFollow(
+          event.userId,
+          isFollowing: !event.isFollowing,
+          invalidateRelationshipTabs: true,
+        );
         // Refresh correct lists of the list owner
-        add(FetchFollowers(event.listOwnerId));
-        add(FetchFollowings(event.listOwnerId));
+        add(FetchFollowers(event.listOwnerId, search: event.activeSearch));
+        add(FetchFollowings(event.listOwnerId, search: event.activeSearch));
       } catch (e) {
         Fluttertoast.showToast(msg: "Error updating follow status");
       }

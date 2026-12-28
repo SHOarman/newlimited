@@ -26,6 +26,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart'
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
+import 'package:limlit_new/modules/social/connections/follower/ui/follower_list_page.dart';
 
 class ProfileWebSidebar extends StatelessWidget {
   final ProfileModel user;
@@ -782,28 +783,97 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                               );
                             },
                           ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                "${user.followerCount} ",
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
-                              ),
-                              Text(
-                                "Followers",
-                                style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                              ),
-                            ],
+                          InkWell(
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => FollowerListPage(
+                                    userId: user.id,
+                                    fullName: user.fullName,
+                                    username: user.username,
+                                    initialIndex: 0,
+                                  ),
+                                ),
+                              );
+                              if (context.mounted) {
+                                final isOwn = userId.isEmpty ||
+                                    userId == currentUserId ||
+                                    user.id == currentUserId;
+                                context.read<ProfileBloc>().add(
+                                      isOwn
+                                          ? FetchProfileData(forceRefresh: true)
+                                          : FetchProfileDataById(
+                                              user.id,
+                                              forceRefresh: true,
+                                            ),
+                                    );
+                              }
+                            },
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  "${user.followerCount} ",
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
+                                ),
+                                Text(
+                                  "Followers",
+                                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => FollowerListPage(
+                                    userId: user.id,
+                                    fullName: user.fullName,
+                                    username: user.username,
+                                    initialIndex: 1,
+                                  ),
+                                ),
+                              );
+                              if (context.mounted) {
+                                final isOwn = userId.isEmpty ||
+                                    userId == currentUserId ||
+                                    user.id == currentUserId;
+                                context.read<ProfileBloc>().add(
+                                      isOwn
+                                          ? FetchProfileData(forceRefresh: true)
+                                          : FetchProfileDataById(
+                                              user.id,
+                                              forceRefresh: true,
+                                            ),
+                                    );
+                              }
+                            },
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  "${user.followingCount} ",
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
+                                ),
+                                Text(
+                                  "Following",
+                                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                ),
+                              ],
+                            ),
                           ),
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                "${user.followingCount} ",
+                                "${user.friendsCount > 0 ? user.friendsCount : (state.friends?.length ?? 0)} ",
                                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
                               ),
                               Text(
-                                "Following",
+                                "Connections",
                                 style: TextStyle(color: Colors.grey[600], fontSize: 13),
                               ),
                             ],
@@ -863,43 +933,127 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                           label: const Text("Share Profile", style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ] else ...(() {
-                          final friendStatus = state.user.friendshipStatus.toUpperCase();
-                          List<Widget> btns = [];
-                          Widget btn(String text, VoidCallback onTap) {
-                            return ElevatedButton(
+                          final List<Widget> btns = [];
+
+                          Widget primaryBtn(String text, IconData icon, VoidCallback onTap) {
+                            return ElevatedButton.icon(
                               onPressed: onTap,
+                              icon: Icon(icon, size: 16),
+                              label: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: text == 'Accept' || text == 'Connect' ? primaryColor : const Color(0xFFF0F2F5),
-                                foregroundColor: text == 'Accept' || text == 'Connect' ? Colors.white : Colors.black87,
+                                backgroundColor: primaryColor,
+                                foregroundColor: Colors.white,
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                                 elevation: 0,
                               ),
-                              child: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
                             );
                           }
 
-                          if (friendStatus == 'ACCEPTED') {
-                            btns.add(btn('Friends', () {
-                              context.read<ProfileBloc>().add(CancelFriendRequest(targetUserId: user.id));
+                          Widget secondaryBtn(String text, IconData icon, VoidCallback onTap) {
+                            return ElevatedButton.icon(
+                              onPressed: onTap,
+                              icon: Icon(icon, size: 16),
+                              label: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFF0F2F5),
+                                foregroundColor: Colors.black87,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                elevation: 0,
+                              ),
+                            );
+                          }
+
+                          Widget outlinedPinkBtn(String text, IconData icon, VoidCallback onTap) {
+                            return OutlinedButton.icon(
+                              onPressed: onTap,
+                              icon: Icon(icon, size: 16),
+                              label: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: primaryColor,
+                                backgroundColor: const Color(0xFFFFF0F6),
+                                side: BorderSide(color: primaryColor.withValues(alpha: 0.45)),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              ),
+                            );
+                          }
+
+                          if (user.isFriendAccepted) {
+                            btns.add(outlinedPinkBtn('Connected', Icons.how_to_reg_rounded, () {
+                              final bloc = context.read<ProfileBloc>();
+                              showDialog(
+                                context: context,
+                                builder: (dialogCtx) => AlertDialog(
+                                  title: Text('Disconnect from ${user.fullName}?'),
+                                  content: const Text('Remove this user from your connections?'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(dialogCtx),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.pop(dialogCtx);
+                                        bloc.add(CancelFriendRequest(
+                                          targetUserId: user.id,
+                                          requestId: user.effectiveFriendRequestTargetId,
+                                          isUnfriend: true,
+                                        ));
+                                      },
+                                      child: const Text('Unfriend', style: TextStyle(color: Colors.red)),
+                                    ),
+                                  ],
+                                ),
+                              );
                             }));
-                          } else if (friendStatus == 'PENDING') {
-                            btns.add(btn('Cancel Request', () {
-                              context.read<ProfileBloc>().add(CancelFriendRequest(targetUserId: user.id));
+                          } else if (user.isFriendRequestReceived) {
+                            btns.add(primaryBtn('Accept', Icons.check_rounded, () {
+                              context.read<ProfileBloc>().add(AcceptFriendRequestOnProfile(
+                                targetUserId: user.id,
+                                requestId: user.effectiveFriendRequestTargetId,
+                              ));
                             }));
-                          } else if (friendStatus == 'PENDING_RECEIVED') {
-                            btns.add(btn('Accept', () {
-                              context.read<ProfileBloc>().add(AcceptFriendRequestOnProfile(targetUserId: user.id, requestId: user.friendRequestId));
+                            btns.add(secondaryBtn('Decline', Icons.close_rounded, () {
+                              context.read<ProfileBloc>().add(RejectFriendRequestOnProfile(
+                                targetUserId: user.id,
+                                requestId: user.effectiveFriendRequestTargetId,
+                              ));
                             }));
-                            btns.add(btn('Reject', () {
-                              context.read<ProfileBloc>().add(RejectFriendRequestOnProfile(targetUserId: user.id, requestId: user.friendRequestId));
+                          } else if (user.isFriendRequestSent) {
+                            btns.add(secondaryBtn('Cancel Request', Icons.person_remove_alt_1_outlined, () {
+                              context.read<ProfileBloc>().add(CancelFriendRequest(
+                                targetUserId: user.id,
+                                requestId: user.effectiveFriendRequestTargetId,
+                              ));
                             }));
                           } else {
-                            btns.add(btn('Connect', () {
+                            btns.add(primaryBtn('Connect', Icons.person_add_alt_1_rounded, () {
                               context.read<ProfileBloc>().add(AddFriendRequest(targetUserId: user.id));
                             }));
                           }
 
+                          // Follow / Follow Back / Following button
+                          if (user.isFollowing) {
+                            btns.add(secondaryBtn('Following', Icons.check_rounded, () {
+                              context.read<ProfileBloc>().add(ToggleFollowUser(
+                                targetUserId: user.id,
+                                isFollowing: true,
+                              ));
+                            }));
+                          } else {
+                            btns.add(outlinedPinkBtn(
+                              user.isFollowedBy ? 'Follow Back' : 'Follow',
+                              Icons.add_rounded,
+                              () {
+                                context.read<ProfileBloc>().add(ToggleFollowUser(
+                                  targetUserId: user.id,
+                                  isFollowing: false,
+                                ));
+                              },
+                            ));
+                          }
 
                           return btns;
                         })(),

@@ -6,6 +6,7 @@ import 'package:limlit_new/modules/social/groups/controllers/group_member_posts_
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_post_card.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class GroupMemberPostsPage extends StatelessWidget {
   final String groupId;
@@ -44,7 +45,9 @@ class GroupMemberPostsPage extends StatelessWidget {
         final joinedAtRaw = memberMap?['joined_at']?.toString();
         final joinedAt = joinedAtRaw != null ? DateTime.tryParse(joinedAtRaw) : null;
 
-        return Scaffold(
+        return WebPageFrame(
+          maxWidth: 760,
+          child: Scaffold(
           backgroundColor: Colors.grey[100],
           appBar: AppBar(
             backgroundColor: Colors.white,
@@ -165,6 +168,7 @@ class GroupMemberPostsPage extends StatelessWidget {
               ],
             ),
           ),
+        ),
         );
       },
     );

@@ -9,6 +9,7 @@ import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
@@ -58,7 +59,10 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final canPop = Navigator.canPop(context);
+    return WebPageFrame(
+      maxWidth: 740,
+      child: Scaffold(
       backgroundColor: const Color(0xFFF6F7FB),
       appBar: AppBar(
         title: const Text(
@@ -67,14 +71,17 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
         ),
         backgroundColor: Colors.white,
         elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new,
-            color: _primaryColor,
-            size: 24,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
+        automaticallyImplyLeading: false,
+        leading: canPop
+            ? IconButton(
+                icon: const Icon(
+                  Icons.arrow_back_ios_new,
+                  color: _primaryColor,
+                  size: 24,
+                ),
+                onPressed: () => Navigator.pop(context),
+              )
+            : null,
         iconTheme: const IconThemeData(color: _primaryColor),
       ),
       body: BlocBuilder<SavedPostsBloc, SavedPostsState>(
@@ -345,6 +352,7 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
           return const SizedBox();
         },
       ),
+    ),
     );
   }
 }

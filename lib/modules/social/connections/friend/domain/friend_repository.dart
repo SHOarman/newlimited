@@ -5,6 +5,7 @@ import 'package:limlit_new/modules/social/connections/friend/data/model/friends.
 abstract class FriendRepository {
   Future<List<Friend>?> getFriends();
   Future<List<FriendRequest>?> getFriendsReqRe();
+  Future<List<FriendRequest>> getFriendsReqSent();
   Future<List<FriendSuggestion>?> getFriendSuggestion();
   Future<dynamic> sendFriendRequest(String friendId);
   Future<dynamic> sendFriendRequestAccept(

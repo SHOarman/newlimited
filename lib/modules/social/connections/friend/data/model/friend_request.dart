@@ -32,17 +32,38 @@ class FriendRequest {
       friendId = '',
       isVerified = false; // Added default value for empty
 
+  String get profileUserId =>
+      userId.trim().isNotEmpty ? userId.trim() : id.trim();
+
   factory FriendRequest.fromJson(Map<String, dynamic> json) {
+    final userMap = json['user'] is Map<String, dynamic>
+        ? json['user'] as Map<String, dynamic>
+        : (json['sender'] is Map<String, dynamic>
+            ? json['sender'] as Map<String, dynamic>
+            : null);
+
     return FriendRequest(
       id: json['id']?.toString() ?? '',
-      name: json['name']?.toString() ?? '',
-      username: json['username']?.toString() ?? '',
-      avatarUrl: json['avatar_url']?.toString() ?? '',
-      isOnline: json['is_online'] == true,
-      friendshipStatus: json['friendship_status']?.toString() ?? '',
-      userId: json['user_id']?.toString() ?? '',
+      name: (userMap?['full_name'] ??
+              userMap?['name'] ??
+              json['full_name'] ??
+              json['name'] ??
+              '')
+          .toString(),
+      username: (userMap?['username'] ?? json['username'] ?? '').toString(),
+      avatarUrl: (userMap?['profile_picture'] ??
+              userMap?['avatar_url'] ??
+              json['avatar_url'] ??
+              json['profile_picture'] ??
+              '')
+          .toString(),
+      isOnline: json['is_online'] == true || userMap?['is_online'] == true,
+      friendshipStatus:
+          (json['friendship_status'] ?? json['status'] ?? '').toString(),
+      userId: (userMap?['id'] ?? json['user_id'] ?? '').toString(),
       friendId: json['friend_id']?.toString() ?? '',
-      isVerified: json['is_verified'] == true,
+      isVerified:
+          userMap?['is_verified'] == true || json['is_verified'] == true,
     );
   }
 

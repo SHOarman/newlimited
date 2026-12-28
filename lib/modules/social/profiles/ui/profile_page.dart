@@ -66,8 +66,7 @@ class ProfilePage extends StatelessWidget {
     final isOwn = userId.isEmpty ||
         (currentId != null && currentId.isNotEmpty && currentId == user.id);
     if (isOwn || !user.isProfileLocked) return false;
-    final status = user.friendshipStatus.toUpperCase();
-    return status != 'ACCEPTED' && status != 'FRIENDS';
+    return !user.isFriendAccepted;
   }
 
   Widget _buildLockedProfileCard(ProfileModel user) {
@@ -141,7 +140,7 @@ class ProfilePage extends StatelessWidget {
     if (isOwn) {
       bloc.add(FetchProfileData());
     } else {
-      bloc.add(FetchProfileDataById(userId));
+      bloc.add(FetchProfileDataById(userId, forceRefresh: true));
     }
   }
 

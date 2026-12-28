@@ -17,6 +17,12 @@ class FriendLocalDs {
     return apiClient.getFriendsReqRe(accessToken);
   }
 
+  Future<List<FriendRequest>> getFriendRequestsSent(
+    String accessToken,
+  ) async {
+    return apiClient.getFriendsReqSent(accessToken);
+  }
+
   Future<List<FriendSuggestion>?> get(String accessToken) async {
     return apiClient.getFriendSuggestion(accessToken);
   }

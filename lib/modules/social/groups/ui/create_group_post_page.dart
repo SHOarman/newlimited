@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:limlit_new/modules/social/groups/controllers/create_group_post_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class CreateGroupPostPage extends StatelessWidget {
   final GroupModel group;
@@ -38,7 +39,9 @@ class CreateGroupPostPage extends StatelessWidget {
         final pickedImage = controller.pickedImage.value;
         final pickedVideo = controller.pickedVideo.value;
 
-        return Scaffold(
+        return WebPageFrame(
+          maxWidth: 700,
+          child: Scaffold(
           backgroundColor: Colors.white,
           appBar: AppBar(
             backgroundColor: Colors.white,
@@ -173,6 +176,7 @@ class CreateGroupPostPage extends StatelessWidget {
               _buildBottomToolbar(controller),
             ],
           ),
+        ),
         );
       },
     );

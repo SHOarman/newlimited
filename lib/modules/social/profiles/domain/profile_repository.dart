@@ -15,6 +15,12 @@ abstract class ProfileRepository {
   Future<List<PostModel>?> getUserFeeds(String userId);
 
   Future<List<Friend>?> getFriends();
+  Future<List<Friend>> getUserFriends(
+    String userId, {
+    int page = 1,
+    int limit = 20,
+    String? search,
+  });
 
   Future<Object?> editProfile({
     String? fullName,

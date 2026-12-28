@@ -228,7 +228,9 @@ class ProfileHeader extends StatelessWidget {
             },
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            spacing: 15,
+            runSpacing: 6,
             children: [
               GestureDetector(
                 onTap: () async {
@@ -248,16 +250,15 @@ class ProfileHeader extends StatelessWidget {
                     if (context.mounted) {
                       final isOwn = user.id == currentUserId;
                       if (isOwn) {
-                        context.read<ProfileBloc>().add(FetchProfileData());
+                        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
                       } else {
-                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id));
+                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id, forceRefresh: true));
                       }
                     }
                   }
                 },
                 child: _buildRichStat(user.followerCount.toString(), ' Followers'),
               ),
-              const SizedBox(width: 15),
               GestureDetector(
                 onTap: () async {
                   await Navigator.push(
@@ -276,14 +277,21 @@ class ProfileHeader extends StatelessWidget {
                     if (context.mounted) {
                       final isOwn = user.id == currentUserId;
                       if (isOwn) {
-                        context.read<ProfileBloc>().add(FetchProfileData());
+                        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
                       } else {
-                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id));
+                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id, forceRefresh: true));
                       }
                     }
                   }
                 },
                 child: _buildRichStat(user.followingCount.toString(), ' Following'),
+              ),
+              _buildRichStat(
+                (user.friendsCount > 0
+                        ? user.friendsCount
+                        : (state.friends?.length ?? 0))
+                    .toString(),
+                ' Connections',
               ),
             ],
           ),

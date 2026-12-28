@@ -11,6 +11,8 @@ import 'package:limlit_new/modules/social/groups/controllers/groups_list_control
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/groups/ui/create_group_page.dart';
 import 'package:limlit_new/modules/social/groups/ui/group_detail_page.dart';
+import 'package:limlit_new/modules/social/groups/ui/widgets/groups_web_layout.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class GroupsListPage extends StatelessWidget {
   const GroupsListPage({super.key});
@@ -31,17 +33,32 @@ class GroupsListPage extends StatelessWidget {
         },
       ),
       builder: (controller) {
-        return DefaultTabController(
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final availableWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : MediaQuery.of(context).size.width;
+            if (availableWidth >= 860) {
+              return GroupsWebLayout(controller: controller);
+            }
+
+            final canPop = Navigator.canPop(context);
+            return DefaultTabController(
       length: 3,
-      child: Scaffold(
+      child: WebPageFrame(
+        maxWidth: 760,
+        child: Scaffold(
         backgroundColor: Colors.grey[50],
         appBar: AppBar(
           backgroundColor: Colors.white,
           elevation: 0.5,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new, color: primaryColor, size: 28),
-            onPressed: () => Navigator.pop(context),
-          ),
+          automaticallyImplyLeading: false,
+          leading: canPop
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new, color: primaryColor, size: 24),
+                  onPressed: () => Navigator.pop(context),
+                )
+              : null,
           title: const Text(
             "Groups",
             style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 18),
@@ -142,7 +159,7 @@ class GroupsListPage extends StatelessWidget {
               MaterialPageRoute(
                 builder: (_) => BlocProvider.value(
                   value: groupBloc,
-                  child:  CreateGroupPage(),
+                  child: CreateGroupPage(),
                 ),
               ),
             ).then((value) {
@@ -155,7 +172,10 @@ class GroupsListPage extends StatelessWidget {
           child: const Icon(Icons.add, color: Colors.white, size: 28),
         ),
       ),
+      ),
     );
+          },
+        );
       },
     );
   }

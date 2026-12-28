@@ -9,6 +9,8 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
+import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class ProfileDetailedAboutTab extends StatelessWidget {
   final ProfileModel user;
@@ -45,7 +47,7 @@ class ProfileDetailedAboutTab extends StatelessWidget {
     final isOwn = currentUserId == user.id;
     final isLockedForViewer = user.isProfileLocked &&
         !isOwn &&
-        user.friendshipStatus.toUpperCase() != 'ACCEPTED';
+        !user.isFriendAccepted;
 
     if (isLockedForViewer) {
       return Padding(
@@ -302,12 +304,54 @@ class ProfileFriendsTab extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final friends = (state as ProfileLoaded).friends ?? [];
+    final loadedState = state as ProfileLoaded;
+
+    if (loadedState.friendsErrorStatusCode == 403) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF50083).withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 36,
+                  color: Color(0xFFF50083),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                "This profile is locked",
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                "Only connected friends can view this connections list.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.black54, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final friends = loadedState.friends ?? [];
 
     if (friends.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(40.0),
-        child: Center(child: Text("No friends found")),
+        child: Center(child: Text("No connections found")),
       );
     }
 
@@ -325,61 +369,112 @@ class ProfileFriendsTab extends StatelessWidget {
   }
 
   Widget _buildFriendListItem(BuildContext context, Friend itemData) {
-    final String name = itemData.name;
+    final String name =
+        itemData.name.isNotEmpty ? itemData.name : itemData.username;
     final String avatarUrl = itemData.avatarUrl;
-    final String status = itemData.isOnline ? "Online" : "Offline";
+    final String targetUserId =
+        itemData.resolveProfileUserId(listOwnerId: user.id);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 8.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          CircleAvatar(
-            radius: 30,
-            backgroundColor: Colors.grey[200],
-            backgroundImage: (avatarUrl.isNotEmpty)
-                ? CachedNetworkImageProvider(avatarUrl)
-                : null,
-            child: (avatarUrl.isEmpty)
-                ? Icon(Icons.person, size: 30, color: secondaryTextColor)
-                : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: TextStyle(
-                    color: primaryTextColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: targetUserId.isEmpty
+            ? null
+            : () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ProfilePage(userId: targetUserId),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  status,
-                  style: TextStyle(
-                    color: status == "Online" ? Colors.green : secondaryTextColor,
-                    fontSize: 12,
-                    fontWeight: status == "Online" ? FontWeight.bold : FontWeight.normal,
+                );
+              },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 10.0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Stack(
+                children: [
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: Colors.grey[200],
+                    backgroundImage: (avatarUrl.isNotEmpty)
+                        ? CachedNetworkImageProvider(avatarUrl)
+                        : null,
+                    child: (avatarUrl.isEmpty)
+                        ? Icon(
+                            Icons.person,
+                            size: 26,
+                            color: secondaryTextColor,
+                          )
+                        : null,
                   ),
+                  if (itemData.isOnline)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: Colors.green,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              color: primaryTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (itemData.isVerified) ...[
+                          const SizedBox(width: 4),
+                          const VerifiedBadge(size: 15),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      itemData.username.isNotEmpty
+                          ? "@${itemData.username}"
+                          : (itemData.isOnline ? "Online" : "Offline"),
+                      style: TextStyle(
+                        color: itemData.username.isEmpty && itemData.isOnline
+                            ? Colors.green
+                            : secondaryTextColor,
+                        fontSize: 12,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.black26,
+                size: 22,
+              ),
+            ],
           ),
-          IconButton(
-            icon: Icon(
-              Icons.message,
-              color: secondaryTextColor,
-              size: 22,
-            ),
-            onPressed: () {},
-          ),
-        ],
+        ),
       ),
     );
   }
