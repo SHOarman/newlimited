@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:visibility_detector/visibility_detector.dart';
+import 'package:go_router/go_router.dart';
 import 'firebase_options.dart';
 import 'package:limlit_new/app/app.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,7 +93,9 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
 
+  GoRouter.optionURLReflectsImperativeAPIs = true;
   await setupDI();
+  appGoToRoute = AppRoutes.router.go;
   runApp(
     const MyApp(),
   );

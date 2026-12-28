@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
-import 'package:limlit_new/modules/auth/ui/login_page.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
@@ -32,9 +33,7 @@ class FeedPage extends StatelessWidget {
               state.error.toLowerCase().contains("token");
           if (isUnauthorized) {
             context.read<AuthBloc>().add(LogoutRequested());
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (context) => LoginPage()),
-            );
+            context.go(AppRoutes.login);
           } else {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(state.error), backgroundColor: Colors.red),

@@ -4,6 +4,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:limlit_new/core/utils/image_utils.dart';
@@ -11,7 +13,6 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
-import 'package:limlit_new/shared/widgets/app_shell.dart';
 
 class EditProfilePage extends StatelessWidget {
   final ProfileModel user;
@@ -107,14 +108,10 @@ class EditProfilePage extends StatelessWidget {
               backgroundColor: Colors.green,
             ),
           );
-          if (Navigator.canPop(context)) {
-            Navigator.pop(context, true);
+          if (context.canPop()) {
+            context.pop(true);
           } else {
-            Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(builder: (context) => const AppShell()),
-              (route) => false,
-            );
+            context.go(AppRoutes.home);
           }
         }
 

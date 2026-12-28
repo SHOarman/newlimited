@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
-import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 
 class ProfileActions extends StatelessWidget {
   final String userId;
@@ -40,11 +41,7 @@ class ProfileActions extends StatelessWidget {
               child: _actionButton(
                 'Edit profile',
                 onTap: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => EditProfilePage(user: user),
-                    ),
-                  );
+                  await context.push(AppRoutes.editProfile, extra: user);
                   if (context.mounted) {
                     context
                         .read<ProfileBloc>()

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 
@@ -276,10 +277,9 @@ class RegisterPage extends StatelessWidget {
           print('AuthState changed: $state');
           if (state is AuthRegistrationSuccess) {
             Fluttertoast.showToast(msg: 'Registration successful');
-            Navigator.pushNamed(
-              context,
+            context.push(
               '/email_verification',
-              arguments: {
+              extra: {
                 'email': state.email,
                 'registrationToken': state.token,
               },
@@ -290,7 +290,7 @@ class RegisterPage extends StatelessWidget {
               context,
               state.message,
               onConfirm: () {
-                Navigator.pushReplacementNamed(context, '/login');
+                context.go('/login');
               },
             );
           }
@@ -329,10 +329,10 @@ class RegisterPage extends StatelessWidget {
               size: 28,
             ),
             onPressed: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
+              if (context.canPop()) {
+                context.pop();
               } else {
-                Navigator.pushReplacementNamed(context, '/login');
+                context.go('/login');
               }
             },
           ),
@@ -600,10 +600,7 @@ class RegisterPage extends StatelessWidget {
 
                     Center(
                       child: GestureDetector(
-                        onTap: () => Navigator.pushReplacementNamed(
-                          context,
-                          '/login',
-                        ),
+                        onTap: () => context.go('/login'),
                         behavior: HitTestBehavior.opaque,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -799,7 +796,7 @@ class RegisterPage extends StatelessWidget {
                                       IconButton(
                                         icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xfff50083), size: 22),
                                         onPressed: () {
-                                          Navigator.pushReplacementNamed(context, '/login');
+                                          context.go('/login');
                                         },
                                       ),
                                     ],
@@ -968,7 +965,7 @@ class RegisterPage extends StatelessWidget {
                                                     ),
                                                     recognizer: TapGestureRecognizer()
                                                       ..onTap = () {
-                                                        Navigator.pushNamed(context, '/privacy');
+                                                        context.push('/privacy');
                                                       },
                                                   ),
                                                 ],
@@ -1019,7 +1016,7 @@ class RegisterPage extends StatelessWidget {
                                         const SizedBox(width: 4),
                                         GestureDetector(
                                           onTap: () {
-                                            Navigator.pushReplacementNamed(context, '/login');
+                                            context.go('/login');
                                           },
                                           child: const Text(
                                             'Login',

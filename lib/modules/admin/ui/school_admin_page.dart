@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class SchoolAdminPage extends StatelessWidget {
   const SchoolAdminPage({super.key});
@@ -23,7 +24,7 @@ class SchoolAdminPage extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.home_outlined),
-            onPressed: () => Navigator.pushReplacementNamed(context, '/home'),
+            onPressed: () => context.go('/home'),
             tooltip: "Home",
           ),
         ],

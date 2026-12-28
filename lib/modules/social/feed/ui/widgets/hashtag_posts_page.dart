@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 
 class HashtagPostsPage extends StatefulWidget {
   final String hashtag;
@@ -112,11 +113,9 @@ class _HashtagPostsPageState extends State<HashtagPostsPage> {
               final post = posts[index];
               return InkWell(
                 onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PostDetailsPage(post: post),
-                    ),
+                  context.push(
+                    AppRoutes.postPath(post.id),
+                    extra: {'post': post},
                   );
                 },
                 child: Card(

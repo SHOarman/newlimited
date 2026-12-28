@@ -1,7 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
@@ -9,7 +10,6 @@ import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart'
 import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart' deferred as create_post;
 
 import '../../../profiles/bloc/profile_bloc.dart';
-import '../../../profiles/ui/profile_page.dart';
 
 class CreatePostSection extends StatelessWidget {
   final FeedState? state;
@@ -76,22 +76,18 @@ class CreatePostSection extends StatelessWidget {
             }
           });
         } else {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => DeferredWidget(
-                loader: create_post.loadLibrary,
-                builder: () => create_post.CreatePostPage(
-                  userName: state is FeedLoaded
-                      ? ((state as FeedLoaded).userDetails!.fullName.isNotEmpty
-                          ? (state as FeedLoaded).userDetails!.fullName
-                          : (state as FeedLoaded).userDetails!.username)
-                      : 'User',
-                  userAvatarUrl: state is FeedLoaded
-                      ? (state as FeedLoaded).userDetails!.profilePicture
-                      : "",
-                ),
-              ),
-            ),
+          context.push(
+            AppRoutes.createPost,
+            extra: {
+              'userName': state is FeedLoaded
+                  ? ((state as FeedLoaded).userDetails!.fullName.isNotEmpty
+                      ? (state as FeedLoaded).userDetails!.fullName
+                      : (state as FeedLoaded).userDetails!.username)
+                  : 'User',
+              'userAvatarUrl': state is FeedLoaded
+                  ? (state as FeedLoaded).userDetails!.profilePicture
+                  : "",
+            },
           ).then((result) {
             if (!context.mounted) return;
             if (result is PostModel) {
@@ -124,11 +120,8 @@ class CreatePostSection extends StatelessWidget {
               children: [
                 GestureDetector(
                   onTap: () => state is FeedLoaded
-                      ? Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                ProfilePage(userId: (state as FeedLoaded).userId!),
-                          ),
+                      ? context.push(
+                          AppRoutes.profilePath((state as FeedLoaded).userId!),
                         )
                       : null,
                   child: Container(
@@ -198,19 +191,18 @@ class CreatePostSection extends StatelessWidget {
                           }
                         });
                       } else {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (context) => create_post.CreatePostPage(
-                              userName: state is FeedLoaded
-                                  ? ((state as FeedLoaded).userDetails!.fullName.isNotEmpty
-                                      ? (state as FeedLoaded).userDetails!.fullName
-                                      : (state as FeedLoaded).userDetails!.username)
-                                  : 'User',
-                              userAvatarUrl: state is FeedLoaded
-                                  ? (state as FeedLoaded).userDetails!.profilePicture
-                                  : "",
-                            ),
-                          ),
+                        context.push(
+                          AppRoutes.createPost,
+                          extra: {
+                            'userName': state is FeedLoaded
+                                ? ((state as FeedLoaded).userDetails!.fullName.isNotEmpty
+                                    ? (state as FeedLoaded).userDetails!.fullName
+                                    : (state as FeedLoaded).userDetails!.username)
+                                : 'User',
+                            'userAvatarUrl': state is FeedLoaded
+                                ? (state as FeedLoaded).userDetails!.profilePicture
+                                : "",
+                          },
                         ).then((result) {
                           if (!context.mounted) return;
                           if (result is PostModel) {

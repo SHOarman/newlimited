@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -12,7 +14,6 @@ import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
@@ -314,13 +315,12 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
           ],
         );
 
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PostDetailsPage(
-          post: targetPost,
-          showCommentComposer: false,
-        ),
-      ),
+    context.push(
+      AppRoutes.postPath(targetPost.id),
+      extra: {
+        'post': targetPost,
+        'showCommentComposer': false,
+      },
     );
   }
 

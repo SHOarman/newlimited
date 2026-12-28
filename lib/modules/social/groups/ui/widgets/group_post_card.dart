@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
@@ -13,7 +15,6 @@ import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_detail_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
-import 'package:limlit_new/modules/social/groups/ui/group_member_posts_page.dart';
 
 class GroupPostCard extends StatelessWidget {
   final GroupDetailController? controller;
@@ -52,16 +53,13 @@ class GroupPostCard extends StatelessWidget {
     String authorAvatar,
   ) {
     if (disableAuthorTap || authorId.isEmpty || currentGroup == null) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => GroupMemberPostsPage(
-          groupId: currentGroup!.id,
-          groupName: currentGroup!.name,
-          userId: authorId,
-          initialName: authorName,
-          initialAvatar: authorAvatar,
-        ),
+    context.push(
+      AppRoutes.groupMemberPostsPath(
+        currentGroup!.id,
+        authorId,
+        groupName: currentGroup!.name,
+        initialName: authorName,
+        initialAvatar: authorAvatar,
       ),
     );
   }

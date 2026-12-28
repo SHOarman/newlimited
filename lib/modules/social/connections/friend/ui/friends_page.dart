@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_state.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_request.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_suggestion.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -28,10 +29,7 @@ class FriendsPage extends StatelessWidget {
     final trimmed = userId.trim();
     if (trimmed.isEmpty) return;
     final friendsBloc = context.read<FriendsBloc>();
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => ProfilePage(userId: trimmed)),
-    );
+    await context.push(AppRoutes.profilePath(trimmed));
     if (context.mounted) {
       friendsBloc.add(FetchFriendsData());
     }
@@ -156,7 +154,7 @@ class FriendsPage extends StatelessWidget {
       actions: [
         IconButton(
           icon: const Icon(Icons.search, color: iconColor, size: 28),
-          onPressed: () => Navigator.pushNamed(context, '/suggestions'),
+          onPressed: () => context.push(AppRoutes.suggestions),
         ),
         const SizedBox(width: 10),
       ],
@@ -172,17 +170,17 @@ class FriendsPage extends StatelessWidget {
         children: [
           _navButton("Friend List", () async {
             final bloc = context.read<FriendsBloc>();
-            await Navigator.pushNamed(context, '/friend_list');
+            await context.push(AppRoutes.friendList);
             if (context.mounted) bloc.add(FetchFriendsData());
           }),
           _navButton("Friend Requests", () async {
             final bloc = context.read<FriendsBloc>();
-            await Navigator.pushNamed(context, '/friend_requests');
+            await context.push(AppRoutes.friendRequests);
             if (context.mounted) bloc.add(FetchFriendsData());
           }),
           _navButton("Suggestions", () async {
             final bloc = context.read<FriendsBloc>();
-            await Navigator.pushNamed(context, '/suggestions');
+            await context.push(AppRoutes.suggestions);
             if (context.mounted) bloc.add(FetchFriendsData());
           }),
         ],
@@ -308,15 +306,7 @@ class FriendsPage extends StatelessWidget {
         itemData.fullName.isNotEmpty ? itemData.fullName : itemData.username;
     final String? avatarUrl =
         itemData.profilePicture.isNotEmpty ? itemData.profilePicture : null;
-    final int mutualFriends = itemData.totalScore;
-    final location = [itemData.city, itemData.country]
-        .where((e) => e.trim().isNotEmpty)
-        .join(', ');
-    final String detailsText = mutualFriends > 0
-        ? '$mutualFriends mutual connections'
-        : (itemData.username.isNotEmpty
-            ? '@${itemData.username}'
-            : location);
+    final String detailsText = itemData.displaySubtitle;
 
     return Material(
       color: Colors.transparent,
@@ -583,7 +573,7 @@ class FriendsPage extends StatelessWidget {
         child: TextButton(
           onPressed: () async {
             final bloc = context.read<FriendsBloc>();
-            await Navigator.pushNamed(context, '/friend_requests');
+            await context.push(AppRoutes.friendRequests);
             if (context.mounted) bloc.add(FetchFriendsData());
           },
           style: TextButton.styleFrom(

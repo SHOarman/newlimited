@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
-import 'package:limlit_new/modules/social/feed/ui/reels_page.dart';
 
 class ContentVideo extends StatelessWidget {
   final PostModel post;
@@ -46,16 +47,13 @@ class ContentVideo extends StatelessWidget {
           initialIndex = 0;
         }
 
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => BlocProvider.value(
-              value: feedBloc,
-              child: ReelsPage(
-                videoPosts: videoPosts,
-                initialIndex: initialIndex,
-              ),
-            ),
-          ),
+        context.push(
+          AppRoutes.reels,
+          extra: {
+            'videoPosts': videoPosts,
+            'initialIndex': initialIndex,
+            'feedBloc': feedBloc,
+          },
         );
       },
     ),

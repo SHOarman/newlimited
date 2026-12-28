@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:limlit_new/shared/widgets/app_shell.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/modules/onboarding/splash/bloc/splash_bloc.dart';
 import 'package:limlit_new/modules/onboarding/splash/bloc/splash_state.dart';
 
@@ -15,17 +15,13 @@ class SplashPage extends StatelessWidget {
     return BlocConsumer<SplashBloc, SplashState>(
       listener: (context, state) {
         print("the state: $state");
-        // Navigator.pushReplacementNamed(context, '/login');
         if (state is SplashAuthenticated) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => AppShell()),
-          );
+          context.go('/home');
         } else if (state is SplashUnauthenticated) {
           if (kIsWeb) {
-            Navigator.pushReplacementNamed(context, '/login');
+            context.go('/login');
           } else {
-            Navigator.pushReplacementNamed(context, '/welcome');
+            context.go('/welcome');
           }
         }
       },

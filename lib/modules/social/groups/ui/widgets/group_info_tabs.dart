@@ -1,12 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_member_model.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
-import 'package:limlit_new/modules/social/groups/ui/group_member_posts_page.dart';
 
 class GroupAboutTab extends StatelessWidget {
   final GroupModel currentGroup;
@@ -210,16 +211,13 @@ class GroupMembersTab extends StatelessWidget {
             : "User_${member.userId.substring(0, member.userId.length.clamp(0, 5))}";
 
         return InkWell(
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GroupMemberPostsPage(
-                groupId: currentGroup.id,
-                groupName: currentGroup.name,
-                userId: member.userId,
-                initialName: memberName,
-                initialAvatar: memberAvatar,
-              ),
+          onTap: () => context.push(
+            AppRoutes.groupMemberPostsPath(
+              currentGroup.id,
+              member.userId,
+              groupName: currentGroup.name,
+              initialName: memberName,
+              initialAvatar: memberAvatar,
             ),
           ),
           borderRadius: BorderRadius.circular(10),

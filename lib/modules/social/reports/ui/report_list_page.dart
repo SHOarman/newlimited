@@ -1,14 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/reports/bloc/report_bloc.dart';
 import 'package:limlit_new/modules/social/reports/bloc/report_event.dart';
 import 'package:limlit_new/modules/social/reports/bloc/report_state.dart';
 import 'package:limlit_new/modules/social/reports/domain/report_repository.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -232,12 +232,7 @@ class ReportListPage extends StatelessWidget {
                   onTap: user.userId.isEmpty
                       ? null
                       : () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProfilePage(userId: user.userId),
-                            ),
-                          );
+                          context.push(AppRoutes.profilePath(user.userId));
                         },
                   child: CircleAvatar(
                     radius: 24,
@@ -492,12 +487,8 @@ class ReportListPage extends StatelessWidget {
                             TextButton(
                               onPressed: () {
                                 Navigator.pop(sheetCtx);
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        ProfilePage(userId: user.userId),
-                                  ),
+                                context.push(
+                                  AppRoutes.profilePath(user.userId),
                                 );
                               },
                               style: TextButton.styleFrom(
@@ -669,17 +660,14 @@ class ReportListPage extends StatelessWidget {
                             child: ElevatedButton.icon(
                               onPressed: () async {
                                 Navigator.pop(sheetCtx);
-                                final updated = await Navigator.push<bool>(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ReportUserPage(
-                                      reportedProfileId: user.userId,
-                                      reportedUserName: user.fullName,
-                                      editReportId: reportId,
-                                      initialReason: reasonRaw,
-                                      initialDescription: description,
-                                    ),
-                                  ),
+                                final updated = await context.push<bool>(
+                                  AppRoutes.reportUserPath(user.userId),
+                                  extra: {
+                                    'reportedUserName': user.fullName,
+                                    'editReportId': reportId,
+                                    'initialReason': reasonRaw,
+                                    'initialDescription': description,
+                                  },
                                 );
                                 if (updated == true) {
                                   reportBloc.add(FetchReportsList());

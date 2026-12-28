@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../../poll/ui/poll_create_page.dart';
 import '../../bloc/create_post_bloc.dart';
 import '../../bloc/create_post_event.dart';
 
@@ -55,13 +56,12 @@ class StaticBottomSheet extends StatelessWidget {
                 text: 'Poll',
                 color: primaryColor,
                 onTap: () async {
-                  final result = await Navigator.of(context).push<dynamic>(
-                    MaterialPageRoute(
-                      builder: (context) => PollCreatePage(
-                        userName: userName,
-                        userProfilePic: userProfilePic,
-                      ),
-                    ),
+                  final result = await context.push<dynamic>(
+                    AppRoutes.createPoll,
+                    extra: {
+                      'userName': userName,
+                      'userProfilePic': userProfilePic,
+                    },
                   );
                   if (result != null && result != false && context.mounted) {
                     Navigator.of(context).pop(result);

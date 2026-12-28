@@ -6,6 +6,9 @@ class FriendSuggestion {
   final String city;
   final String country;
   final int totalScore;
+  final int mutualFriendsCount;
+  final int commonGroupsCount;
+  final String suggestionReason;
   final String? friendshipStatus;
   final String friendRequestDirection;
   final String friendRequestId;
@@ -22,6 +25,9 @@ class FriendSuggestion {
     required this.city,
     required this.country,
     required this.totalScore,
+    this.mutualFriendsCount = 0,
+    this.commonGroupsCount = 0,
+    this.suggestionReason = '',
     this.friendshipStatus,
     this.friendRequestDirection = '',
     this.friendRequestId = '',
@@ -33,6 +39,19 @@ class FriendSuggestion {
 
   String get normalizedFriendshipStatus =>
       (friendshipStatus ?? 'none').trim().toLowerCase();
+
+  /// Human-readable subtitle for Suggested for You cards (never shows total_score).
+  String get displaySubtitle {
+    final reason = suggestionReason.trim();
+    if (reason.isNotEmpty) return reason;
+    if (mutualFriendsCount > 0) {
+      return '$mutualFriendsCount mutual ${mutualFriendsCount == 1 ? 'connection' : 'connections'}';
+    }
+    if (commonGroupsCount > 0) {
+      return 'In $commonGroupsCount shared ${commonGroupsCount == 1 ? 'group' : 'groups'}';
+    }
+    return 'Suggested for you';
+  }
 
   factory FriendSuggestion.fromJson(Map<String, dynamic> json) {
     final userMap = json['user'] is Map<String, dynamic>
@@ -57,6 +76,9 @@ class FriendSuggestion {
       city: (userMap?['city'] ?? json['city'] ?? '').toString(),
       country: (userMap?['country'] ?? json['country'] ?? '').toString(),
       totalScore: (json['total_score'] as num?)?.toInt() ?? 0,
+      mutualFriendsCount: (json['mutual_friends_count'] as num?)?.toInt() ?? 0,
+      commonGroupsCount: (json['common_groups_count'] as num?)?.toInt() ?? 0,
+      suggestionReason: (json['suggestion_reason'] ?? '').toString().trim(),
       friendshipStatus: json['friendship_status']?.toString(),
       friendRequestDirection:
           (json['friend_request_direction'] ?? '').toString(),
@@ -80,6 +102,9 @@ class FriendSuggestion {
       'city': city,
       'country': country,
       'total_score': totalScore,
+      'mutual_friends_count': mutualFriendsCount,
+      'common_groups_count': commonGroupsCount,
+      'suggestion_reason': suggestionReason,
       'friendship_status': friendshipStatus,
       'friend_request_direction': friendRequestDirection,
       'friend_request_id': friendRequestId,
@@ -106,6 +131,9 @@ class FriendSuggestion {
       city: city,
       country: country,
       totalScore: totalScore,
+      mutualFriendsCount: mutualFriendsCount,
+      commonGroupsCount: commonGroupsCount,
+      suggestionReason: suggestionReason,
       friendshipStatus: friendshipStatus ?? this.friendshipStatus,
       friendRequestDirection:
           friendRequestDirection ?? this.friendRequestDirection,

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class WelcomePage extends StatelessWidget {
@@ -11,7 +12,7 @@ class WelcomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (kIsWeb) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Navigator.pushReplacementNamed(context, '/login');
+        if (context.mounted) context.go('/login');
       });
       return const Scaffold(
         body: Center(
@@ -101,7 +102,7 @@ class WelcomePage extends StatelessWidget {
                   const SizedBox(height: 10),
                   _buildButton(
                     onPressed: () {
-                      Navigator.pushNamed(context, '/register');
+                      context.push('/register');
                     },
                     label: 'Create Account',
                     icon: const Icon(
@@ -150,7 +151,7 @@ class WelcomePage extends StatelessWidget {
                   const SizedBox(height: 12),
                   GestureDetector(
                     onTap: () {
-                      Navigator.pushNamed(context, '/login');
+                      context.push('/login');
                     },
                     child: RichText(
                       text: const TextSpan(

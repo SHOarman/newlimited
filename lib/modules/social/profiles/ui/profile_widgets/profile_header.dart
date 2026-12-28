@@ -1,19 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
-import 'package:limlit_new/modules/social/connections/follower/ui/follower_list_page.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_list_page.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
-import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -80,13 +77,7 @@ class ProfileHeader extends StatelessWidget {
                               : 'assets/icons/verified-badge-svgrepo-com.svg';
                           return GestureDetector(
                             onTap: isOwnProfile ? () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ProfileVerificationPage(),
-                                  fullscreenDialog: true,
-                                ),
-                              );
+                              context.push(AppRoutes.profileVerification);
                             } : null,
                             child: isPending
                                 ? Image.asset(iconPath, width: 28, height: 28)
@@ -123,12 +114,9 @@ class ProfileHeader extends StatelessWidget {
 
           GestureDetector(
             onTap: () async {
-              final changed = await Navigator.push<bool>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProfileReviewsPage(user: user),
-                  fullscreenDialog: true,
-                ),
+              final changed = await context.push<bool>(
+                AppRoutes.profileReviews,
+                extra: user,
               );
               if (changed == true && context.mounted) {
                 final currentId = getIt<AuthLocalDataSource>().getUserIdSync();
@@ -180,13 +168,10 @@ class ProfileHeader extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProfileViewersPage(
-                          profileId: user.id,
-                          userName: user.fullName,
-                        ),
+                    context.push(
+                      AppRoutes.profileViewersPath(
+                        user.id,
+                        userName: user.fullName,
                       ),
                     );
                   },
@@ -234,15 +219,12 @@ class ProfileHeader extends StatelessWidget {
             children: [
               GestureDetector(
                 onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => FollowerListPage(
-                        userId: user.id,
-                        fullName: user.fullName,
-                        username: user.username,
-                        initialIndex: 0,
-                      ),
+                  await context.push(
+                    AppRoutes.followersPath(
+                      user.id,
+                      fullName: user.fullName,
+                      username: user.username,
+                      initialIndex: 0,
                     ),
                   );
                   if (context.mounted) {
@@ -261,15 +243,12 @@ class ProfileHeader extends StatelessWidget {
               ),
               GestureDetector(
                 onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => FollowerListPage(
-                        userId: user.id,
-                        fullName: user.fullName,
-                        username: user.username,
-                        initialIndex: 1,
-                      ),
+                  await context.push(
+                    AppRoutes.followersPath(
+                      user.id,
+                      fullName: user.fullName,
+                      username: user.username,
+                      initialIndex: 1,
                     ),
                   );
                   if (context.mounted) {
@@ -295,23 +274,25 @@ class ProfileHeader extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<bool>(
-            valueListenable: _isBioExpanded,
-            builder: (context, isExpanded, _) {
-              return GestureDetector(
-                onTap: () {
-                  _isBioExpanded.value = !_isBioExpanded.value;
-                },
-                child: Text(
-                  user.bio,
-                  maxLines: isExpanded ? null : 3,
-                  overflow: isExpanded ? TextOverflow.clip : TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, color: secondaryTextColor),
-                ),
-              );
-            },
-          ),
+          if (user.bio.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ValueListenableBuilder<bool>(
+              valueListenable: _isBioExpanded,
+              builder: (context, isExpanded, _) {
+                return GestureDetector(
+                  onTap: () {
+                    _isBioExpanded.value = !_isBioExpanded.value;
+                  },
+                  child: Text(
+                    user.bio.trim(),
+                    maxLines: isExpanded ? null : 3,
+                    overflow: isExpanded ? TextOverflow.clip : TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, color: secondaryTextColor),
+                  ),
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -402,13 +383,10 @@ class ProfileHeader extends StatelessWidget {
               ),
               onTap: () {
                 Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ProfileViewersPage(
-                      profileId: user.id,
-                      userName: user.fullName,
-                    ),
+                context.push(
+                  AppRoutes.profileViewersPath(
+                    user.id,
+                    userName: user.fullName,
                   ),
                 );
               },
@@ -428,10 +406,7 @@ class ProfileHeader extends StatelessWidget {
               ),
               onTap: () {
                 Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ReportListPage()),
-                );
+                context.push(AppRoutes.reports);
               },
             ),
             ListTile(
@@ -455,11 +430,7 @@ class ProfileHeader extends StatelessWidget {
                   }
                 } catch (_) {}
                 if (context.mounted) {
-                  Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    '/login',
-                    (route) => false,
-                  );
+                  context.go(AppRoutes.login);
                 }
               },
             ),

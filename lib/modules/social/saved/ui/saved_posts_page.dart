@@ -1,16 +1,16 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
@@ -185,20 +185,19 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
 
                   void openAuthorProfile({bool focusOnPost = false}) {
                     if (hasAuthor) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ProfilePage(
-                            userId: authorId,
-                            focusPostId: focusOnPost ? post.id : null,
-                            focusPost: focusOnPost ? post : null,
-                          ),
+                      context.push(
+                        AppRoutes.profilePath(
+                          authorId,
+                          focusPostId: focusOnPost ? post.id : null,
                         ),
+                        extra: focusOnPost
+                            ? {'focusPostId': post.id, 'focusPost': post}
+                            : null,
                       );
                     } else {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PostDetailsPage(post: post),
-                        ),
+                      context.push(
+                        AppRoutes.postPath(post.id),
+                        extra: {'post': post},
                       );
                     }
                   }

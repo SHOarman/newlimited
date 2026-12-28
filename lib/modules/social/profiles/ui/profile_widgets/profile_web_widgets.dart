@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -6,9 +8,7 @@ import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
-import 'package:limlit_new/shared/widgets/app_shell_view.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
-import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/stories/highlight/data/model/highlight_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/domain/hightlight_repository.dart';
 import 'package:limlit_new/modules/social/stories/highlight/bloc/highlight_bloc.dart';
@@ -20,14 +20,7 @@ import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_tabs_widgets.dart';
-import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verification_page.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_viewers_page.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
-import 'package:limlit_new/modules/social/connections/follower/ui/follower_list_page.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_list_page.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 
 class ProfileWebSidebar extends StatelessWidget {
   final ProfileModel user;
@@ -119,10 +112,7 @@ class ProfileWebSidebar extends StatelessWidget {
           // User Card
           InkWell(
             onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-              );
+              context.push(AppRoutes.profilePath(user.id));
             },
             borderRadius: BorderRadius.circular(12),
             child: Padding(
@@ -210,10 +200,7 @@ class ProfileWebSidebar extends StatelessWidget {
   }
 
   void _navigateToWebTab(BuildContext context, int index) {
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) =>  AppShellView()),
-      (route) => false,
-    );
+    context.go(AppRoutes.webTabPath(index));
   }
 }
 
@@ -273,7 +260,7 @@ class ProfileWebTopBar extends StatelessWidget {
           ),
           IconButton(
             icon: Icon(Icons.person_add_outlined, color: Colors.grey[600], size: 22),
-            onPressed: () => Navigator.of(context).pushNamed('/friends'),
+            onPressed: () => context.push(AppRoutes.friends),
           ),
           IconButton(
             icon: Icon(Icons.chat_bubble_outline, color: Colors.grey[600], size: 22),
@@ -302,10 +289,7 @@ class ProfileWebTopBar extends StatelessWidget {
           const SizedBox(width: 8),
           InkWell(
             onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-              );
+              context.push(AppRoutes.profilePath(user.id));
             },
             child: CircleAvatar(
               radius: 16,
@@ -344,14 +328,11 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
     String reportedUserId, {
     String? reportedUserName,
   }) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ReportUserPage(
-          reportedProfileId: reportedUserId,
-          reportedUserName: reportedUserName,
-        ),
-      ),
+    context.push(
+      AppRoutes.reportUserPath(reportedUserId),
+      extra: {
+        'reportedUserName': reportedUserName,
+      },
     );
   }
 
@@ -525,13 +506,7 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                                     : 'assets/icons/verified-badge-svgrepo-com.svg';
                                 return GestureDetector(
                                   onTap: isOwnProfile ? () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => ProfileVerificationPage(),
-                                        fullscreenDialog: true,
-                                      ),
-                                    );
+                                    context.push(AppRoutes.profileVerification);
                                   } : null,
                                   child: MouseRegion(
                                     cursor: isOwnProfile ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -558,12 +533,9 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                         cursor: SystemMouseCursors.click,
                         child: GestureDetector(
                           onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ProfileReviewsPage(user: user),
-                                fullscreenDialog: true,
-                              ),
+                            context.push(
+                              AppRoutes.profileReviews,
+                              extra: user,
                             );
                           },
                           child: Row(
@@ -628,13 +600,10 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                               if (!isOwnProfile) return content;
                               return InkWell(
                                 onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => ProfileViewersPage(
-                                        profileId: user.id,
-                                        userName: user.fullName,
-                                      ),
+                                  context.push(
+                                    AppRoutes.profileViewersPath(
+                                      user.id,
+                                      userName: user.fullName,
                                     ),
                                   );
                                 },
@@ -644,15 +613,12 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                           ),
                           InkWell(
                             onTap: () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => FollowerListPage(
-                                    userId: user.id,
-                                    fullName: user.fullName,
-                                    username: user.username,
-                                    initialIndex: 0,
-                                  ),
+                              await context.push(
+                                AppRoutes.followersPath(
+                                  user.id,
+                                  fullName: user.fullName,
+                                  username: user.username,
+                                  initialIndex: 0,
                                 ),
                               );
                               if (context.mounted) {
@@ -685,15 +651,12 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                           ),
                           InkWell(
                             onTap: () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => FollowerListPage(
-                                    userId: user.id,
-                                    fullName: user.fullName,
-                                    username: user.username,
-                                    initialIndex: 1,
-                                  ),
+                              await context.push(
+                                AppRoutes.followersPath(
+                                  user.id,
+                                  fullName: user.fullName,
+                                  username: user.username,
+                                  initialIndex: 1,
                                 ),
                               );
                               if (context.mounted) {
@@ -739,12 +702,14 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      // Bio
-                      Text(
-                        user.bio.isNotEmpty ? user.bio : "Bio xx yy zz",
-                        style: TextStyle(color: Colors.grey[700], fontSize: 14),
-                      ),
+                      if (user.bio.trim().isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        // Bio
+                        Text(
+                          user.bio.trim(),
+                          style: TextStyle(color: Colors.grey[700], fontSize: 14),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -768,10 +733,9 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                             elevation: 0,
                           ),
                           onPressed: () async {
-                            await Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => EditProfilePage(user: user),
-                              ),
+                            await context.push(
+                              AppRoutes.editProfile,
+                              extra: user,
                             );
                             if (context.mounted) {
                               context.read<ProfileBloc>().add(FetchProfileData());
@@ -941,20 +905,12 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                             icon: Icon(Icons.settings, color: primaryColor),
                             onSelected: (val) {
                               if (val == 'reports') {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const ReportListPage(),
-                                  ),
-                                );
+                                context.push(AppRoutes.reports);
                               } else if (val == 'viewers') {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ProfileViewersPage(
-                                      profileId: user.id,
-                                      userName: user.fullName,
-                                    ),
+                                context.push(
+                                  AppRoutes.profileViewersPath(
+                                    user.id,
+                                    userName: user.fullName,
                                   ),
                                 );
                               }
@@ -1262,11 +1218,7 @@ class ProfileWebAboutCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
                 onPressed: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => EditProfilePage(user: user),
-                    ),
-                  );
+                  await context.push(AppRoutes.editProfile, extra: user);
                   if (context.mounted) {
                     context.read<ProfileBloc>().add(FetchProfileData());
                   }

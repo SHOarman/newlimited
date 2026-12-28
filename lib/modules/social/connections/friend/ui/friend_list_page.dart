@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_state.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -227,12 +228,7 @@ class _FriendListPageState extends State<FriendListPage> {
             ? null
             : () async {
                 final bloc = context.read<FriendsBloc>();
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ProfilePage(userId: targetUserId),
-                  ),
-                );
+                await context.push(AppRoutes.profilePath(targetUserId));
                 if (mounted) {
                   bloc.add(FetchFriendsData());
                 }

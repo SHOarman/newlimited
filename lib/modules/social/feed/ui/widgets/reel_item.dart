@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
-import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
@@ -13,7 +14,6 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart' deferred as comments;
 import 'package:limlit_new/core/utils/base_bloc.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
@@ -22,7 +22,6 @@ import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:get/get.dart';
 
-import '../../../profiles/ui/profile_page.dart';
 import '../../controllers/video_controller.dart';
 
 class ReelItem extends StatefulWidget {
@@ -145,9 +144,7 @@ class _ReelItemState extends State<ReelItem> {
           clipBehavior: Clip.none,
           children: [
             GestureDetector(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-              ),
+              onTap: () => context.push(AppRoutes.profilePath(user.id)),
               child: Container(
                 width: 48,
                 height: 48,
@@ -543,9 +540,7 @@ class _ReelItemState extends State<ReelItem> {
         Row(
           children: [
             GestureDetector(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-              ),
+              onTap: () => context.push(AppRoutes.profilePath(user.id)),
               child: Container(
                 width: 36,
                 height: 36,
@@ -570,9 +565,7 @@ class _ReelItemState extends State<ReelItem> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   GestureDetector(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-                    ),
+                    onTap: () => context.push(AppRoutes.profilePath(user.id)),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -680,9 +673,7 @@ class _ReelItemState extends State<ReelItem> {
           clipBehavior: Clip.none,
           children: [
             GestureDetector(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-              ),
+              onTap: () => context.push(AppRoutes.profilePath(user.id)),
               child: Container(
                 width: 48,
                 height: 48,
@@ -887,14 +878,9 @@ class _ReelItemState extends State<ReelItem> {
               isDestructive: true,
               onTap: () {
                 Navigator.pop(sheetContext);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ReportUserPage(
-                      reportedProfileId: post.userId,
-                      accessToken: "",
-                    ),
-                  ),
+                context.push(
+                  AppRoutes.reportUserPath(post.userId),
+                  extra: {'accessToken': ''},
                 );
               },
             ),

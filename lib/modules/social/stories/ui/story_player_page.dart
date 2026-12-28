@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -10,7 +12,6 @@ import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
-import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_block.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_event.dart';
 import 'package:limlit_new/modules/social/stories/bloc/story_state.dart';
@@ -1234,9 +1235,7 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
             InkWell(
               onTap: () {
                 _pauseForModal();
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const CreateStoryPage()),
-                ).then((_) => _resumeFromModal());
+                context.push(AppRoutes.createStory).then((_) => _resumeFromModal());
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1297,12 +1296,11 @@ class _StoryPlayerViewState extends State<StoryPlayerView> with SingleTickerProv
                     ),
                   ).then((_) => _resumeFromModal());
                 } else {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => CreatePostPage(
-                        userName: widget.group.user.username,
-                      ),
-                    ),
+                  context.push(
+                    AppRoutes.createPost,
+                    extra: {
+                      'userName': widget.group.user.username,
+                    },
                   ).then((_) => _resumeFromModal());
                 }
               },

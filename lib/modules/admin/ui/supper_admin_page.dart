@@ -47,6 +47,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
   final Map<String, ProfileModel> _verificationProfiles = {};
   final Map<String, ProfileModel> _userReportProfiles = {};
   List<dynamic> _adminUsers = [];
+  final Map<String, int> _userFollowerCountOverrides = {};
   String _userStatusFilter = 'all'; // all | active | suspended | verified
   String _userSearchQuery = '';
   final TextEditingController _userSearchCtrl = TextEditingController();
@@ -189,6 +190,20 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     final idsToFetch = <String>{};
     for (final raw in reports) {
       if (raw is! Map) continue;
+      final embeddedTarget =
+          raw['user'] ?? raw['ReportedProfile'] ?? raw['reported_profile'];
+      final embeddedReporter = raw['reporter'] ?? raw['Reporter'];
+      final hasEmbeddedTarget = embeddedTarget is Map &&
+          (embeddedTarget['full_name'] ?? embeddedTarget['username'] ?? '')
+              .toString()
+              .trim()
+              .isNotEmpty;
+      final hasEmbeddedReporter = embeddedReporter is Map &&
+          (embeddedReporter['full_name'] ?? embeddedReporter['username'] ?? '')
+              .toString()
+              .trim()
+              .isNotEmpty;
+
       final reportedId = (raw['ReportedProfileID'] ??
               raw['reported_profile_id'] ??
               raw['reported_user'] ??
@@ -199,12 +214,14 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
           (raw['ReporterID'] ?? raw['reporter_id'] ?? raw['user_id'] ?? '')
               .toString()
               .trim();
-      if (reportedId.isNotEmpty &&
+      if (!hasEmbeddedTarget &&
+          reportedId.isNotEmpty &&
           reportedId != '00000000-0000-0000-0000-000000000000' &&
           !_userReportProfiles.containsKey(reportedId)) {
         idsToFetch.add(reportedId);
       }
-      if (reporterId.isNotEmpty &&
+      if (!hasEmbeddedReporter &&
+          reporterId.isNotEmpty &&
           reporterId != '00000000-0000-0000-0000-000000000000' &&
           !_userReportProfiles.containsKey(reporterId)) {
         idsToFetch.add(reporterId);
@@ -3098,10 +3115,13 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                     accessToken: token,
                                     reportId: id,
                                   );
-                                  Fluttertoast.showToast(msg: "Report deleted");
+                                  _showAdminNotice("Report deleted");
                                   _loadSectionData();
                                 } catch (e) {
-                                  Fluttertoast.showToast(msg: "Delete failed: $e");
+                                  _showAdminNotice(
+                                    "Delete failed: $e",
+                                    isError: true,
+                                  );
                                 }
                               },
                             ),
@@ -3209,16 +3229,39 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
       );
     }
 
+    Future<void> quickUpdateStatus(
+      BuildContext dialogCtx,
+      String newStatus,
+    ) async {
+      if (reportId.isEmpty) return;
+      final token = await _getToken();
+      if (token == null) return;
+      try {
+        await getIt<ApiClient>().adminUpdateReportStatus(
+          accessToken: token,
+          reportId: reportId,
+          status: newStatus,
+        );
+        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+        _showAdminNotice(
+          "Report marked as ${newStatus.replaceAll('_', ' ').toUpperCase()}",
+        );
+        _loadSectionData();
+      } catch (e) {
+        _showAdminNotice("Status update failed: $e", isError: true);
+      }
+    }
+
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text(
           'Report Details',
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
         content: SizedBox(
-          width: 520,
+          width: 540,
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3319,13 +3362,126 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                       );
                     }).toList(),
                   ),
+                if (reportId.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const Divider(height: 1, color: Color(0xFFE5E7EB)),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Quick Moderation Actions',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: Color(0xFF374151),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: status == 'reviewed'
+                            ? null
+                            : () => quickUpdateStatus(dialogCtx, 'reviewed'),
+                        icon: const Icon(Icons.visibility_outlined, size: 15),
+                        label: const Text('Mark Reviewed',
+                            style: TextStyle(fontSize: 12)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF2563EB),
+                          side: const BorderSide(color: Color(0xFF93C5FD)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: status == 'action_taken'
+                            ? null
+                            : () =>
+                                quickUpdateStatus(dialogCtx, 'action_taken'),
+                        icon: const Icon(Icons.gavel_rounded, size: 15),
+                        label: const Text('Action Taken',
+                            style: TextStyle(fontSize: 12)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                      if (targetUser.id.isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(dialogCtx);
+                            _showQuickSuspendUserDialog(
+                              userId: targetUser.id,
+                              userName: targetUser.fullName.isNotEmpty
+                                  ? targetUser.fullName
+                                  : _shortReportId(targetUser.id),
+                              defaultReason: _formatReportReason(reason),
+                            );
+                          },
+                          icon: const Icon(Icons.block_rounded, size: 15),
+                          label: const Text('Suspend User',
+                              style: TextStyle(fontSize: 12)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFDC2626),
+                            side: const BorderSide(color: Color(0xFFFCA5A5)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: status == 'rejected'
+                            ? null
+                            : () => quickUpdateStatus(dialogCtx, 'rejected'),
+                        icon: const Icon(Icons.close_rounded, size: 15),
+                        label: const Text('Reject',
+                            style: TextStyle(fontSize: 12)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF6B7280),
+                          side: const BorderSide(color: Color(0xFFD1D5DB)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete report',
+                        icon: const Icon(Icons.delete_outline,
+                            color: Color(0xFFDC2626), size: 20),
+                        onPressed: () async {
+                          final token = await _getToken();
+                          if (token == null) return;
+                          try {
+                            await getIt<ApiClient>().adminDeleteReport(
+                              accessToken: token,
+                              reportId: reportId,
+                            );
+                            if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                            _showAdminNotice('Report deleted');
+                            _loadSectionData();
+                          } catch (e) {
+                            _showAdminNotice(
+                              'Delete failed: $e',
+                              isError: true,
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Close'),
           ),
         ],
@@ -3470,13 +3626,12 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                           ? null
                           : notesCtrl.text.trim(),
                     );
-                    Fluttertoast.showToast(
-                      msg:
-                          "Report marked as ${selectedStatus.replaceAll('_', ' ')}",
+                    _showAdminNotice(
+                      "Report marked as ${selectedStatus.replaceAll('_', ' ').toUpperCase()}",
                     );
                     _loadSectionData();
                   } catch (e) {
-                    Fluttertoast.showToast(msg: "Update failed: $e");
+                    _showAdminNotice("Update failed: $e", isError: true);
                   }
                 },
                 child: const Text("Update Status"),
@@ -3488,18 +3643,48 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     );
   }
 
+  void _showAdminNotice(String message, {bool isError = false}) {
+    try {
+      Fluttertoast.showToast(msg: message);
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor:
+              isError ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+  }
+
   void _showQuickSuspendUserDialog({
     required String userId,
     required String userName,
-    required String defaultReason,
+    String? defaultReason,
   }) {
-    final reasonCtrl = TextEditingController(
-      text: "Violation of community guidelines ($defaultReason)",
-    );
+    final reasonCtrl = TextEditingController();
     int selectedDays = 7;
+    bool isSubmitting = false;
+    String? inlineError;
+
+    final quickReasons = <String>[
+      if (defaultReason != null &&
+          defaultReason.trim().isNotEmpty &&
+          defaultReason.trim().toLowerCase() != 'policy violation')
+        defaultReason.trim(),
+      'Fake Profile',
+      'Spam or Scam',
+      'Harassment / Abuse',
+      'Inappropriate Content',
+    ];
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
           return AlertDialog(
@@ -3511,7 +3696,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
             ),
             content: SizedBox(
-              width: 420,
+              width: 440,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3524,11 +3709,42 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   TextField(
                     controller: reasonCtrl,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: "Suspension Reason",
-                      border: OutlineInputBorder(),
+                    autofocus: true,
+                    onChanged: (_) {
+                      if (inlineError != null) {
+                        setDialogState(() => inlineError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: "Suspension Reason *",
+                      hintText: "Write exact reason shown to this user...",
+                      errorText: inlineError,
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: quickReasons.map((preset) {
+                      return ActionChip(
+                        label: Text(
+                          preset,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        backgroundColor: const Color(0xFFF3F4F6),
+                        onPressed: isSubmitting
+                            ? null
+                            : () {
+                                reasonCtrl.text = preset;
+                                reasonCtrl.selection = TextSelection.collapsed(
+                                  offset: preset.length,
+                                );
+                                setDialogState(() => inlineError = null);
+                              },
+                      );
+                    }).toList(),
                   ),
                   const SizedBox(height: 12),
                   const Text(
@@ -3544,8 +3760,9 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                         label: Text('$days ${days == 1 ? "day" : "days"}'),
                         selected: active,
                         selectedColor: const Color(0xFFFEF2F2),
-                        onSelected: (_) =>
-                            setDialogState(() => selectedDays = days),
+                        onSelected: isSubmitting
+                            ? null
+                            : (_) => setDialogState(() => selectedDays = days),
                       );
                     }).toList(),
                   ),
@@ -3554,7 +3771,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx),
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
                 child: const Text("Cancel"),
               ),
               ElevatedButton(
@@ -3562,35 +3779,55 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                   backgroundColor: const Color(0xFFDC2626),
                   foregroundColor: Colors.white,
                 ),
-                onPressed: () async {
-                  final reason = reasonCtrl.text.trim();
-                  if (reason.isEmpty) {
-                    Fluttertoast.showToast(msg: "Please enter a reason");
-                    return;
-                  }
-                  Navigator.pop(ctx);
-                  final token = await _getToken();
-                  if (token == null) return;
-                  final until = DateTime.now()
-                      .toUtc()
-                      .add(Duration(days: selectedDays))
-                      .toIso8601String();
-                  try {
-                    await getIt<ApiClient>().adminSuspendUser(
-                      accessToken: token,
-                      userId: userId,
-                      suspendedReason: reason,
-                      suspendedUntil: until,
-                    );
-                    Fluttertoast.showToast(
-                      msg: "$userName suspended for $selectedDays days",
-                    );
-                    _loadSectionData();
-                  } catch (e) {
-                    Fluttertoast.showToast(msg: "Suspend failed: $e");
-                  }
-                },
-                child: const Text("Suspend User"),
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final reason = reasonCtrl.text.trim();
+                        if (reason.isEmpty) {
+                          setDialogState(
+                            () => inlineError = "Please enter a suspension reason",
+                          );
+                          return;
+                        }
+                        final token = await _getToken();
+                        if (token == null) return;
+                        setDialogState(() {
+                          isSubmitting = true;
+                          inlineError = null;
+                        });
+                        final until = DateTime.now()
+                            .toUtc()
+                            .add(Duration(days: selectedDays))
+                            .toIso8601String();
+                        try {
+                          await getIt<ApiClient>().adminSuspendUser(
+                            accessToken: token,
+                            userId: userId,
+                            suspendedReason: reason,
+                            suspendedUntil: until,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          _showAdminNotice(
+                            "$userName suspended for $selectedDays ${selectedDays == 1 ? 'day' : 'days'} (Reason: $reason)",
+                          );
+                          _loadSectionData();
+                        } catch (e) {
+                          setDialogState(() {
+                            isSubmitting = false;
+                            inlineError = "Suspend failed: $e";
+                          });
+                        }
+                      },
+                child: isSubmitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text("Suspend User"),
               ),
             ],
           );
@@ -3609,6 +3846,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     String email,
     String role,
     String profilePicture,
+    int? followerCount,
     bool isVerified,
     bool isActive,
     bool isSuspended,
@@ -3622,6 +3860,15 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
     final role = (raw['role'] ?? raw['Role'] ?? 'USER').toString().trim();
     final profilePicture =
         (raw['profile_picture'] ?? raw['ProfilePicture'] ?? '').toString().trim();
+    final dynamic rawFollowerCount = raw['follower_count'] ??
+        raw['followers_count'] ??
+        raw['FollowerCount'] ??
+        raw['total_followers'];
+    final int? parsedFollowerCount = rawFollowerCount is num
+        ? rawFollowerCount.toInt()
+        : int.tryParse((rawFollowerCount ?? '').toString());
+    final int? effectiveFollowerCount =
+        _userFollowerCountOverrides[id] ?? parsedFollowerCount;
     final isVerified = raw['is_verified'] == true || raw['IsVerified'] == true;
     final dynamic rawIsActive = raw.containsKey('is_active')
         ? raw['is_active']
@@ -3665,11 +3912,207 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
       email: email,
       role: role,
       profilePicture: profilePicture,
+      followerCount: effectiveFollowerCount,
       isVerified: isVerified,
       isActive: isActive,
       isSuspended: isSuspended,
       suspendedReason: suspendedReason,
       suspendedUntilFormatted: suspendedUntilFormatted,
+    );
+  }
+
+  void _showAddFollowersDialog({
+    required String userId,
+    required String userName,
+    int? currentFollowers,
+  }) {
+    final countCtrl = TextEditingController(text: '10');
+    bool autoFollowBack = false;
+    bool isSubmitting = false;
+    String? inlineError;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            title: Text(
+              "Add Followers to $userName",
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    currentFollowers != null
+                        ? "Current followers: $currentFollowers • User ID: ${_shortReportId(userId)}"
+                        : "User ID: ${_shortReportId(userId)}",
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: countCtrl,
+                    keyboardType: TextInputType.number,
+                    autofocus: true,
+                    onChanged: (_) {
+                      if (inlineError != null) {
+                        setDialogState(() => inlineError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: "Followers Count (1 – 10,000) *",
+                      hintText: "e.g. 10",
+                      errorText: inlineError,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [10, 50, 100, 500].map((preset) {
+                      return ActionChip(
+                        label: Text(
+                          '+$preset',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: const Color(0xFFEFF6FF),
+                        onPressed: isSubmitting
+                            ? null
+                            : () {
+                                countCtrl.text = '$preset';
+                                countCtrl.selection = TextSelection.collapsed(
+                                  offset: countCtrl.text.length,
+                                );
+                                setDialogState(() => inlineError = null);
+                              },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: isSubmitting
+                        ? null
+                        : () => setDialogState(
+                              () => autoFollowBack = !autoFollowBack,
+                            ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: autoFollowBack,
+                            activeColor: primaryColor,
+                            onChanged: isSubmitting
+                                ? null
+                                : (val) => setDialogState(
+                                      () => autoFollowBack = val ?? false,
+                                    ),
+                          ),
+                          const Expanded(
+                            child: Text(
+                              "Auto follow back (mutual follow)",
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2563EB),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final count = int.tryParse(countCtrl.text.trim()) ?? 0;
+                        if (count < 1 || count > 10000) {
+                          setDialogState(
+                            () => inlineError =
+                                "Enter a number between 1 and 10,000",
+                          );
+                          return;
+                        }
+                        final token = await _getToken();
+                        if (token == null) return;
+                        setDialogState(() {
+                          isSubmitting = true;
+                          inlineError = null;
+                        });
+                        try {
+                          final res = await getIt<ApiClient>().adminAddFollowers(
+                            accessToken: token,
+                            userId: userId,
+                            count: count,
+                            autoFollowBack: autoFollowBack,
+                          );
+                          final data = res is Map && res['data'] is Map
+                              ? Map<String, dynamic>.from(res['data'] as Map)
+                              : (res is Map
+                                  ? Map<String, dynamic>.from(res)
+                                  : <String, dynamic>{});
+                          final added = (data['added_followers'] as num?)
+                                  ?.toInt() ??
+                              count;
+                          final totalNow =
+                              (data['total_followers_now'] as num?)?.toInt();
+                          if (totalNow != null && mounted) {
+                            setState(() {
+                              _userFollowerCountOverrides[userId] = totalNow;
+                            });
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          _showAdminNotice(
+                            totalNow != null
+                                ? "Added $added followers to $userName • Total followers: $totalNow"
+                                : "Added $added followers to $userName",
+                          );
+                          _loadSectionData();
+                        } catch (e) {
+                          setDialogState(() {
+                            isSubmitting = false;
+                            inlineError = "Failed: $e";
+                          });
+                        }
+                      },
+                icon: isSubmitting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.person_add_alt_1_outlined, size: 16),
+                label: const Text("Add Followers"),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -3712,10 +4155,10 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
         accessToken: token,
         userId: userId,
       );
-      Fluttertoast.showToast(msg: "$userName unsuspended successfully");
+      _showAdminNotice("$userName unsuspended successfully");
       _loadSectionData();
     } catch (e) {
-      Fluttertoast.showToast(msg: "Unsuspend failed: $e");
+      _showAdminNotice("Unsuspend failed: $e", isError: true);
     }
   }
 
@@ -4073,6 +4516,27 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                                 color: Color(0xFF6B7280),
                                               ),
                                             ),
+                                          if (u.followerCount != null)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFEFF6FF),
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Text(
+                                                "${u.followerCount} followers",
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF1D4ED8),
+                                                ),
+                                              ),
+                                            ),
                                           if (u.id.isNotEmpty)
                                             InkWell(
                                               onTap: () {
@@ -4120,68 +4584,108 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
                                 ),
                                 const SizedBox(width: 10),
                                 if (u.id.isNotEmpty)
-                                  u.isSuspended
-                                      ? OutlinedButton.icon(
-                                          onPressed: () =>
-                                              _confirmUnsuspendUser(
-                                            userId: u.id,
-                                            userName: u.fullName,
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _showAddFollowersDialog(
+                                          userId: u.id,
+                                          userName: u.fullName,
+                                          currentFollowers: u.followerCount,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.person_add_alt_1_outlined,
+                                          size: 15,
+                                        ),
+                                        label: const Text(
+                                          "Add Followers",
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              const Color(0xFF2563EB),
+                                          side: const BorderSide(
+                                            color: Color(0xFF93C5FD),
                                           ),
-                                          icon: const Icon(
-                                            Icons.lock_open_rounded,
-                                            size: 15,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
                                           ),
-                                          label: const Text(
-                                            "Unsuspend",
-                                            style: TextStyle(fontSize: 12),
-                                          ),
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor:
-                                                const Color(0xFF15803D),
-                                            side: const BorderSide(
-                                              color: Color(0xFF86EFAC),
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 8,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
-                                          ),
-                                        )
-                                      : OutlinedButton.icon(
-                                          onPressed: () =>
-                                              _showQuickSuspendUserDialog(
-                                            userId: u.id,
-                                            userName: u.fullName,
-                                            defaultReason: 'Policy Violation',
-                                          ),
-                                          icon: const Icon(
-                                            Icons.block_rounded,
-                                            size: 15,
-                                          ),
-                                          label: const Text(
-                                            "Suspend",
-                                            style: TextStyle(fontSize: 12),
-                                          ),
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor:
-                                                const Color(0xFFDC2626),
-                                            side: const BorderSide(
-                                              color: Color(0xFFFCA5A5),
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 8,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
                                         ),
+                                      ),
+                                      u.isSuspended
+                                          ? OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  _confirmUnsuspendUser(
+                                                userId: u.id,
+                                                userName: u.fullName,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.lock_open_rounded,
+                                                size: 15,
+                                              ),
+                                              label: const Text(
+                                                "Unsuspend",
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor:
+                                                    const Color(0xFF15803D),
+                                                side: const BorderSide(
+                                                  color: Color(0xFF86EFAC),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                  vertical: 8,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                              ),
+                                            )
+                                          : OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  _showQuickSuspendUserDialog(
+                                                userId: u.id,
+                                                userName: u.fullName,
+                                                defaultReason:
+                                                    'Policy Violation',
+                                              ),
+                                              icon: const Icon(
+                                                Icons.block_rounded,
+                                                size: 15,
+                                              ),
+                                              label: const Text(
+                                                "Suspend",
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor:
+                                                    const Color(0xFFDC2626),
+                                                side: const BorderSide(
+                                                  color: Color(0xFFFCA5A5),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                  vertical: 8,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                              ),
+                                            ),
+                                    ],
+                                  ),
                               ],
                             ),
                             if (u.isSuspended &&
@@ -4256,7 +4760,7 @@ class _SupperAdminPageState extends State<SupperAdminPage> {
               title: "Add Followers to User",
               icon: Icons.person_add_alt_1_outlined,
               color: Colors.blue,
-              content: _AddFollowersForm(),
+              content: _AddFollowersForm(onSuccess: _loadSectionData),
             ),
             _buildActionCard(
               title: "Manual Add Profile Views",
@@ -4620,8 +5124,35 @@ class _SuspendUserForm extends StatefulWidget {
 
 class _SuspendUserFormState extends State<_SuspendUserForm> {
   final _userIdCtrl = TextEditingController();
-  final _reasonCtrl = TextEditingController(text: "Violation of rules");
-  final _untilCtrl = TextEditingController(text: "2026-12-31T23:59:59Z");
+  final _reasonCtrl = TextEditingController();
+  late final TextEditingController _untilCtrl = TextEditingController(
+    text: DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String(),
+  );
+
+  @override
+  void dispose() {
+    _userIdCtrl.dispose();
+    _reasonCtrl.dispose();
+    _untilCtrl.dispose();
+    super.dispose();
+  }
+
+  void _showFormNotice(String message, {bool isError = false}) {
+    try {
+      Fluttertoast.showToast(msg: message);
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor:
+              isError ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -4634,7 +5165,12 @@ class _SuspendUserFormState extends State<_SuspendUserForm> {
         const SizedBox(height: 8),
         TextField(
           controller: _reasonCtrl,
-          decoration: const InputDecoration(labelText: "Suspended Reason", border: OutlineInputBorder(), isDense: true),
+          decoration: const InputDecoration(
+            labelText: "Suspended Reason *",
+            hintText: "Write exact suspension reason...",
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
         ),
         const SizedBox(height: 8),
         TextField(
@@ -4648,8 +5184,15 @@ class _SuspendUserFormState extends State<_SuspendUserForm> {
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
                 onPressed: () async {
-                  if (_userIdCtrl.text.isEmpty) {
-                    Fluttertoast.showToast(msg: "Please enter user ID");
+                  final uid = _userIdCtrl.text.trim();
+                  final reason = _reasonCtrl.text.trim();
+                  final until = _untilCtrl.text.trim();
+                  if (uid.isEmpty) {
+                    _showFormNotice("Please enter user ID", isError: true);
+                    return;
+                  }
+                  if (reason.isEmpty) {
+                    _showFormNotice("Please enter a suspension reason", isError: true);
                     return;
                   }
                   final token = await getIt<AuthLocalDataSource>().getToken();
@@ -4657,14 +5200,15 @@ class _SuspendUserFormState extends State<_SuspendUserForm> {
                   try {
                     await getIt<ApiClient>().adminSuspendUser(
                       accessToken: token,
-                      userId: _userIdCtrl.text,
-                      suspendedReason: _reasonCtrl.text,
-                      suspendedUntil: _untilCtrl.text,
+                      userId: uid,
+                      suspendedReason: reason,
+                      suspendedUntil: until,
                     );
-                    Fluttertoast.showToast(msg: "User suspended successfully!");
+                    _reasonCtrl.clear();
+                    _showFormNotice("User suspended successfully (Reason: $reason)");
                     widget.onSuccess();
                   } catch (e) {
-                    Fluttertoast.showToast(msg: "Suspend failed: $e");
+                    _showFormNotice("Suspend failed: $e", isError: true);
                   }
                 },
                 child: const Text("Suspend", style: TextStyle(fontSize: 12)),
@@ -4673,8 +5217,9 @@ class _SuspendUserFormState extends State<_SuspendUserForm> {
             const SizedBox(width: 8),
             OutlinedButton(
               onPressed: () async {
-                if (_userIdCtrl.text.isEmpty) {
-                  Fluttertoast.showToast(msg: "Please enter user ID");
+                final uid = _userIdCtrl.text.trim();
+                if (uid.isEmpty) {
+                  _showFormNotice("Please enter user ID", isError: true);
                   return;
                 }
                 final token = await getIt<AuthLocalDataSource>().getToken();
@@ -4682,12 +5227,12 @@ class _SuspendUserFormState extends State<_SuspendUserForm> {
                 try {
                   await getIt<ApiClient>().adminUnsuspendUser(
                     accessToken: token,
-                    userId: _userIdCtrl.text,
+                    userId: uid,
                   );
-                  Fluttertoast.showToast(msg: "User unsuspended successfully!");
+                  _showFormNotice("User unsuspended successfully!");
                   widget.onSuccess();
                 } catch (e) {
-                  Fluttertoast.showToast(msg: "Unsuspend failed: $e");
+                  _showFormNotice("Unsuspend failed: $e", isError: true);
                 }
               },
               child: const Text("Unsuspend", style: TextStyle(fontSize: 12)),
@@ -4761,6 +5306,9 @@ class _UpdateCredentialsFormState extends State<_UpdateCredentialsForm> {
 }
 
 class _AddFollowersForm extends StatefulWidget {
+  final VoidCallback? onSuccess;
+  const _AddFollowersForm({this.onSuccess});
+
   @override
   State<_AddFollowersForm> createState() => _AddFollowersFormState();
 }
@@ -4768,6 +5316,31 @@ class _AddFollowersForm extends StatefulWidget {
 class _AddFollowersFormState extends State<_AddFollowersForm> {
   final _userIdCtrl = TextEditingController();
   final _countCtrl = TextEditingController(text: "10");
+  bool _autoFollowBack = false;
+
+  @override
+  void dispose() {
+    _userIdCtrl.dispose();
+    _countCtrl.dispose();
+    super.dispose();
+  }
+
+  void _notify(String msg, {bool isError = false}) {
+    try {
+      Fluttertoast.showToast(msg: msg);
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor:
+              isError ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -4775,40 +5348,84 @@ class _AddFollowersFormState extends State<_AddFollowersForm> {
       children: [
         TextField(
           controller: _userIdCtrl,
-          decoration: const InputDecoration(labelText: "Target User ID", hintText: "Enter user ID", border: OutlineInputBorder(), isDense: true),
+          decoration: const InputDecoration(
+            labelText: "Target User ID",
+            hintText: "Enter user ID",
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
         ),
         const SizedBox(height: 8),
         TextField(
           controller: _countCtrl,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: "Followers Count", border: OutlineInputBorder(), isDense: true),
+          decoration: const InputDecoration(
+            labelText: "Followers Count (1 – 10,000)",
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Checkbox(
+              value: _autoFollowBack,
+              onChanged: (v) => setState(() => _autoFollowBack = v ?? false),
+            ),
+            const Expanded(
+              child: Text(
+                "Auto follow back",
+                style: TextStyle(fontSize: 12.5),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blue,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () async {
-              if (_userIdCtrl.text.trim().isEmpty) {
-                Fluttertoast.showToast(msg: "User ID is required");
+              final uid = _userIdCtrl.text.trim();
+              if (uid.isEmpty) {
+                _notify("User ID is required", isError: true);
                 return;
               }
               final count = int.tryParse(_countCtrl.text.trim()) ?? 0;
-              if (count <= 0) {
-                Fluttertoast.showToast(msg: "Please enter a valid followers count");
+              if (count < 1 || count > 10000) {
+                _notify("Enter a followers count between 1 and 10,000",
+                    isError: true);
                 return;
               }
               final token = await getIt<AuthLocalDataSource>().getToken();
               if (token == null) return;
               try {
-                await getIt<ApiClient>().adminAddFollowers(
+                final res = await getIt<ApiClient>().adminAddFollowers(
                   accessToken: token,
-                  userId: _userIdCtrl.text.trim(),
+                  userId: uid,
                   count: count,
+                  autoFollowBack: _autoFollowBack,
                 );
-                Fluttertoast.showToast(msg: "Added $count followers successfully!");
+                final data = res is Map && res['data'] is Map
+                    ? Map<String, dynamic>.from(res['data'] as Map)
+                    : (res is Map
+                        ? Map<String, dynamic>.from(res)
+                        : <String, dynamic>{});
+                final added =
+                    (data['added_followers'] as num?)?.toInt() ?? count;
+                final totalNow =
+                    (data['total_followers_now'] as num?)?.toInt();
+                _notify(
+                  totalNow != null
+                      ? "Added $added followers • Total followers: $totalNow"
+                      : "Added $added followers successfully!",
+                );
+                widget.onSuccess?.call();
               } catch (e) {
-                Fluttertoast.showToast(msg: "Add Followers failed: $e");
+                _notify("Add Followers failed: $e", isError: true);
               }
             },
             child: const Text("Add Followers", style: TextStyle(fontSize: 12)),

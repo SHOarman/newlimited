@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 
@@ -124,10 +125,9 @@ class ForgotPasswordPage extends StatelessWidget {
               Fluttertoast.showToast(
                 msg: "Reset link sent! Please check your email.",
               );
-              Navigator.pushNamed(
-                context,
+              context.push(
                 '/email_verification',
-                arguments: {'email': _emailCtrl.text.trim()},
+                extra: {'email': _emailCtrl.text.trim()},
               );
             }
           },
@@ -154,10 +154,10 @@ class ForgotPasswordPage extends StatelessWidget {
               size: 28,
             ),
             onPressed: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
+              if (context.canPop()) {
+                context.pop();
               } else {
-                Navigator.pushReplacementNamed(context, '/login');
+                context.go('/login');
               }
             },
           ),
@@ -438,10 +438,10 @@ class ForgotPasswordPage extends StatelessWidget {
                       IconButton(
                         icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xfff50083), size: 22),
                         onPressed: () {
-                          if (Navigator.canPop(context)) {
-                            Navigator.pop(context);
+                          if (context.canPop()) {
+                            context.pop();
                           } else {
-                            Navigator.pushReplacementNamed(context, '/login');
+                            context.go('/login');
                           }
                         },
                       ),

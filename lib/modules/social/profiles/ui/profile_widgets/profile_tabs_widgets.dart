@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
-import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friends.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class ProfileDetailedAboutTab extends StatelessWidget {
@@ -97,10 +97,9 @@ class ProfileDetailedAboutTab extends StatelessWidget {
               if (isOwn)
                 TextButton.icon(
                   onPressed: () async {
-                    final updated = await Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => EditProfilePage(user: user),
-                      ),
+                    final updated = await context.push(
+                      AppRoutes.editProfile,
+                      extra: user,
                     );
                     if (context.mounted && (updated == true || updated == null)) {
                       context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
@@ -381,12 +380,7 @@ class ProfileFriendsTab extends StatelessWidget {
         onTap: targetUserId.isEmpty
             ? null
             : () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ProfilePage(userId: targetUserId),
-                  ),
-                );
+                context.push(AppRoutes.profilePath(targetUserId));
               },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 10.0),

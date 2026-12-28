@@ -1,8 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
-import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/highlight/domain/hightlight_repository.dart';
 import 'package:limlit_new/modules/social/stories/highlight/ui/widgets/create_highlight_popup.dart';
@@ -369,9 +370,7 @@ class _CreateHighlightPageState extends State<CreateHighlightPage> {
             const SizedBox(height: 20),
             ElevatedButton.icon(
               onPressed: () async {
-                await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const CreateStoryPage()),
-                );
+                await context.push(AppRoutes.createStory);
                 if (mounted) {
                   Navigator.of(context).pop(true);
                 }

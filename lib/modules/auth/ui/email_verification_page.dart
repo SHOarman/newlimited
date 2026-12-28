@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -154,17 +155,16 @@ class EmailVerificationPage extends StatelessWidget {
               final isForgotPassword = registrationToken == null || registrationToken!.isEmpty;
               if (isForgotPassword) {
                 String otp = _controllers.map((e) => e.text).join();
-                Navigator.pushReplacementNamed(
-                  context,
+                context.pushReplacement(
                   '/reset_password',
-                  arguments: {
+                  extra: {
                     'email': email,
                     'verificationCode': otp,
                   },
                 );
               } else {
                 context.read<AuthBloc>().add(ResetAuthStatus());
-                Navigator.pushReplacementNamed(context, '/login');
+                context.go('/login');
               }
             }
             if (state is AuthResendOtpSuccess) {
@@ -200,10 +200,10 @@ class EmailVerificationPage extends StatelessWidget {
               size: 28,
             ),
             onPressed: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
+              if (context.canPop()) {
+                context.pop();
               } else {
-                Navigator.pushReplacementNamed(context, '/login');
+                context.go('/login');
               }
             },
           ),
@@ -467,10 +467,10 @@ class EmailVerificationPage extends StatelessWidget {
                     IconButton(
                       icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xfff50083), size: 22),
                       onPressed: () {
-                        if (Navigator.canPop(context)) {
-                          Navigator.pop(context);
+                        if (context.canPop()) {
+                          context.pop();
                         } else {
-                          Navigator.pushReplacementNamed(context, '/login');
+                          context.go('/login');
                         }
                       },
                     ),

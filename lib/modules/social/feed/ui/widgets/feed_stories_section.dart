@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
@@ -8,7 +10,6 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
 import 'package:limlit_new/modules/social/feed/domain/feed_repository.dart';
-import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 import 'package:limlit_new/modules/social/stories/ui/story_player_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
@@ -129,9 +130,7 @@ class FeedStoriesSection extends StatelessWidget {
 
     return _buildCardContainer(
       onTap: () async {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const CreateStoryPage()),
-        ).then((_) {
+        context.push(AppRoutes.createStory).then((_) {
           if (context.mounted) {
             context.read<FeedBloc>().add(RefreshStoriesRequested());
           }
@@ -292,9 +291,7 @@ class FeedStoriesSection extends StatelessWidget {
                   right: -2,
                   child: GestureDetector(
                     onTap: () async {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const CreateStoryPage()),
-                      ).then((_) {
+                      context.push(AppRoutes.createStory).then((_) {
                         if (context.mounted) {
                           context.read<FeedBloc>().add(RefreshStoriesRequested());
                         }

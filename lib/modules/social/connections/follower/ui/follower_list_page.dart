@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:limlit_new/app/di.dart';
@@ -8,7 +10,6 @@ import 'package:limlit_new/modules/social/connections/follower/bloc/follower_blo
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_event.dart';
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_state.dart';
 import 'package:limlit_new/modules/social/connections/follower/data/model/follower.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -270,12 +271,7 @@ class _FollowerListPageState extends State<FollowerListPage> {
       onTap: itemData.id.isEmpty
           ? null
           : () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProfilePage(userId: itemData.id),
-                ),
-              );
+              await context.push(AppRoutes.profilePath(itemData.id));
               if (!mounted) return;
               final q = _searchController.text.trim();
               followerBloc.add(

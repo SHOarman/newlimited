@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_bloc.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
@@ -15,7 +17,6 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 
 class PostDetailsPage extends StatelessWidget {
   final PostModel post;
@@ -102,14 +103,9 @@ class PostDetailsPage extends StatelessWidget {
     return ListTile(
       onTap: hasAuthor
           ? () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => ProfilePage(
-                    userId: authorId,
-                    focusPostId: post.id,
-                    focusPost: post,
-                  ),
-                ),
+              context.push(
+                AppRoutes.profilePath(authorId, focusPostId: post.id),
+                extra: {'focusPostId': post.id, 'focusPost': post},
               );
             }
           : null,

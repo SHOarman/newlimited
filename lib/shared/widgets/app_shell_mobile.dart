@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/modules/social/feed/ui/feed_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/reels_page.dart';
 import 'package:limlit_new/modules/settings/menu/ui/menue_v2_page.dart';
@@ -63,7 +64,7 @@ class AppShellMobile extends StatelessWidget {
                       ),
                     ),
                     onPressed: () {
-                      Navigator.of(context).pushNamed('/friends');
+                      context.push('/friends');
                     },
                   ),
                   IconButton(

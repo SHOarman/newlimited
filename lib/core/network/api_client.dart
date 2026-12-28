@@ -340,7 +340,9 @@ class ApiClient {
       print("❌ Response body: ${response.body}");
       final suspendedInfo = _parseSuspendedResponse(response);
       if (suspendedInfo.isSuspended) {
-        throw ApiException(
+        throw AccountSuspendedException(
+          reason: suspendedInfo.reason,
+          suspendedUntil: suspendedInfo.suspendedUntil,
           message: _formatSuspendedMessage(suspendedInfo.reason),
           statusCode: response.statusCode,
         );
@@ -375,7 +377,9 @@ class ApiClient {
     } else {
       final suspendedInfo = _parseSuspendedResponse(response);
       if (suspendedInfo.isSuspended) {
-        throw ApiException(
+        throw AccountSuspendedException(
+          reason: suspendedInfo.reason,
+          suspendedUntil: suspendedInfo.suspendedUntil,
           message: _formatSuspendedMessage(suspendedInfo.reason),
           statusCode: response.statusCode,
         );
@@ -5951,12 +5955,15 @@ class ApiClient {
     required String suspendedReason,
     required String suspendedUntil,
   }) async {
-    final uri = Uri.parse("$baseUrl/admin/users/$userId/suspend");
+    final cleanUserId = userId.trim();
+    final cleanReason = suspendedReason.trim();
+    final cleanUntil = suspendedUntil.trim();
+    final uri = Uri.parse("$baseUrl/admin/users/$cleanUserId/suspend");
     final payload = {
-      "reason": suspendedReason,
-      "suspend_until": suspendedUntil,
-      "suspended_reason": suspendedReason,
-      "suspended_until": suspendedUntil,
+      "reason": cleanReason,
+      "suspend_until": cleanUntil,
+      "suspended_reason": cleanReason,
+      "suspended_until": cleanUntil,
     };
     final response = await http.put(
       uri,
@@ -6047,8 +6054,10 @@ class ApiClient {
     required String accessToken,
     required String userId,
     int count = 1,
+    bool autoFollowBack = false,
   }) async {
-    final uri = Uri.parse("$baseUrl/admin/users/$userId/followers");
+    final cleanUserId = userId.trim();
+    final uri = Uri.parse("$baseUrl/admin/users/$cleanUserId/followers");
     final response = await http.post(
       uri,
       headers: {
@@ -6056,13 +6065,16 @@ class ApiClient {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $accessToken',
       },
-      body: jsonEncode({"count": count}),
+      body: jsonEncode({
+        "count": count,
+        "auto_follow_back": autoFollowBack,
+      }),
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
         return jsonDecode(response.body);
       } catch (_) {
-        return {"status": "success"};
+        return {"status": response.statusCode};
       }
     }
     throw ApiException(
@@ -6434,6 +6446,18 @@ class ApiException implements Exception {
 
   @override
   String toString() => "ApiException($statusCode): $message";
+}
+
+class AccountSuspendedException extends ApiException {
+  final String reason;
+  final String? suspendedUntil;
+
+  AccountSuspendedException({
+    required this.reason,
+    this.suspendedUntil,
+    required super.message,
+    super.statusCode = 403,
+  });
 }
 
 class UserAlreadyExistsException implements Exception {

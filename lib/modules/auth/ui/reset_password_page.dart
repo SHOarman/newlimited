@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
@@ -115,11 +116,7 @@ class ResetPasswordPage extends StatelessWidget {
             if (state is AuthResetPasswordSuccess) {
               Fluttertoast.showToast(msg: "Password reset successful!");
               context.read<AuthBloc>().add(ResetAuthStatus());
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                '/login',
-                (route) => false,
-              );
+              context.go('/login');
             }
           },
           child: SafeArea(

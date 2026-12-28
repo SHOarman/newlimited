@@ -34,7 +34,16 @@ class AuthUserExists extends AuthState {
 // this is showing error messge
 class AuthFailure extends AuthState {
   final String message;
-  AuthFailure(this.message);
+  final bool isSuspended;
+  final String? suspendedReason;
+  final String? suspendedUntil;
+
+  AuthFailure(
+    this.message, {
+    this.isSuspended = false,
+    this.suspendedReason,
+    this.suspendedUntil,
+  });
 }
 
 class UsernameSuggestionsLoaded extends AuthState {

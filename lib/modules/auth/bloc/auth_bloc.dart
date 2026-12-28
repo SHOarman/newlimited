@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_state.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/core/utils/error_handler.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 
@@ -45,6 +46,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       await repository.login(email: event.email, password: event.password);
       emit(AuthSuccess());
+    } on AccountSuspendedException catch (e) {
+      emit(
+        AuthFailure(
+          e.message,
+          isSuspended: true,
+          suspendedReason: e.reason,
+          suspendedUntil: e.suspendedUntil,
+        ),
+      );
     } catch (e) {
       emit(AuthFailure(getCleanErrorMessage(e)));
     }

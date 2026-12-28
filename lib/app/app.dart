@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/onboarding/splash/bloc/splash_bloc.dart';
 import 'package:limlit_new/modules/onboarding/splash/bloc/splash_event.dart';
-import 'package:limlit_new/modules/onboarding/splash/ui/splash_page.dart';
 
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
@@ -43,8 +41,7 @@ class MyApp extends StatelessWidget {
           create: (_) => getIt<GroupBloc>(),
         ),
       ],
-      child: GetMaterialApp(
-        navigatorKey: appNavigatorKey,
+      child: MaterialApp.router(
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           fontFamily: 'Inter',
@@ -55,9 +52,7 @@ class MyApp extends StatelessWidget {
             iconTheme: IconThemeData(color: Color(0xfff50083)),
           ),
         ),
-        home: const SplashPage(),
-        routes: AppRoutes.routes,
-        getPages: AppRoutes.getPages,
+        routerConfig: AppRoutes.router,
       ),
     );
   }

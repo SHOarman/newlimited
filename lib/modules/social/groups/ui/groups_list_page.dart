@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get/get.dart';
 import 'package:limlit_new/app/di.dart';
@@ -9,8 +11,6 @@ import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_state.dart';
 import 'package:limlit_new/modules/social/groups/controllers/groups_list_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
-import 'package:limlit_new/modules/social/groups/ui/create_group_page.dart';
-import 'package:limlit_new/modules/social/groups/ui/group_detail_page.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/groups_web_layout.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -67,14 +67,9 @@ class GroupsListPage extends StatelessWidget {
             TextButton.icon(
               onPressed: () {
                 final groupBloc = context.read<GroupBloc>();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => BlocProvider.value(
-                      value: groupBloc,
-                      child:  CreateGroupPage(),
-                    ),
-                  ),
+                context.push(
+                  AppRoutes.createGroup,
+                  extra: {'groupBloc': groupBloc},
                 ).then((value) {
                   if (value == true) {
                     groupBloc.add(FetchGroupsListEvent());
@@ -154,14 +149,9 @@ class GroupsListPage extends StatelessWidget {
         floatingActionButton: FloatingActionButton(
           onPressed: () {
             final groupBloc = context.read<GroupBloc>();
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => BlocProvider.value(
-                  value: groupBloc,
-                  child: CreateGroupPage(),
-                ),
-              ),
+            context.push(
+              AppRoutes.createGroup,
+              extra: {'groupBloc': groupBloc},
             ).then((value) {
               if (value == true) {
                 groupBloc.add(FetchGroupsListEvent());
@@ -250,14 +240,9 @@ class GroupsListPage extends StatelessWidget {
       child: InkWell(
         onTap: () {
           final groupBloc = context.read<GroupBloc>();
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => BlocProvider.value(
-                value: groupBloc,
-                child: GroupDetailPage(group: group),
-              ),
-            ),
+          context.push(
+            AppRoutes.groupPath(group.id),
+            extra: {'group': group, 'groupBloc': groupBloc},
           ).then((_) {
             groupBloc.add(FetchGroupsListEvent());
           });

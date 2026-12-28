@@ -1,10 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_member_posts_controller.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_post_card.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -75,10 +76,7 @@ class GroupMemberPostsPage extends StatelessWidget {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => ProfilePage(userId: userId)),
-                ),
+                onPressed: () => context.push(AppRoutes.profilePath(userId)),
                 child: const Text(
                   'View Profile',
                   style: TextStyle(color: primaryColor, fontWeight: FontWeight.w600, fontSize: 13),

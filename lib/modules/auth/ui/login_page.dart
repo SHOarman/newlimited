@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fluttertoast/fluttertoast.dart';
-import 'package:limlit_new/shared/widgets/app_shell.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_state.dart';
@@ -56,12 +57,117 @@ class LoginPage extends StatelessWidget {
           listener: (context, state) {
             if (state is AuthSuccess) {
               Fluttertoast.showToast(msg: 'Login successful');
-              // Navigator.pushReplacementNamed(context, '/home');
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => AppShell()),
-              );
+              context.go('/home');
             } else if (state is AuthFailure) {
+              if (state.isSuspended) {
+                final reason = (state.suspendedReason ?? '').trim();
+                final parsedUntil = state.suspendedUntil != null
+                    ? DateTime.tryParse(state.suspendedUntil!.trim())
+                    : null;
+                final formattedUntil =
+                    parsedUntil != null && parsedUntil.year > 1
+                        ? DateFormat('MMM dd, yyyy • hh:mm a')
+                            .format(parsedUntil.toLocal())
+                        : '';
+                showDialog(
+                  context: context,
+                  builder: (dialogCtx) => AlertDialog(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    contentPadding: const EdgeInsets.all(22),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFDC2626),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.block_rounded,
+                            color: Colors.white,
+                            size: 30,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Account Suspended',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 17,
+                            color: Color(0xFF111827),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFFECACA),
+                            ),
+                          ),
+                          child: Text(
+                            reason.isNotEmpty
+                                ? 'Reason: $reason'
+                                : 'Your account has been suspended by an administrator.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              color: Color(0xFF991B1B),
+                              fontWeight: FontWeight.w600,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                        if (formattedUntil.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            'Suspended until: $formattedUntil',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF6B7280),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.pop(dialogCtx),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xfff50083),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(30),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text(
+                              'Close',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                return;
+              }
               showDialog(
                 context: context,
                 builder: (context) {
@@ -342,8 +448,7 @@ class LoginPage extends StatelessWidget {
                 ],
               ),
               TextButton(
-                onPressed: () =>
-                    Navigator.pushNamed(context, '/forgot_password'),
+                onPressed: () => context.push('/forgot_password'),
                 child:  Text(
                   'Forgot password?',
                   style: TextStyle(
@@ -417,10 +522,7 @@ class LoginPage extends StatelessWidget {
 
           Center(
             child: GestureDetector(
-              onTap: () => Navigator.pushReplacementNamed(
-                context,
-                '/register',
-              ),
+              onTap: () => context.pushReplacement('/register'),
               behavior: HitTestBehavior.opaque,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
@@ -654,7 +756,7 @@ class LoginPage extends StatelessWidget {
                                     // Create Account button
                                     OutlinedButton.icon(
                                       onPressed: () {
-                                        Navigator.pushReplacementNamed(context, '/register');
+                                        context.pushReplacement('/register');
                                       },
                                       icon: const Icon(Icons.person_add_outlined, size: 18, color: Colors.white),
                                       label: const Text('Create Account', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -811,7 +913,7 @@ class LoginPage extends StatelessWidget {
                                           ],
                                         ),
                                         TextButton(
-                                          onPressed: () => Navigator.pushNamed(context, '/forgot_password'),
+                                          onPressed: () => context.push('/forgot_password'),
                                           child: const Text('Forgot Password?', style: TextStyle(color: Color(0xfff50083), fontWeight: FontWeight.w600)),
                                         ),
                                       ],
@@ -889,7 +991,7 @@ class LoginPage extends StatelessWidget {
                   MouseRegion(
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
-                      onTap: () => Navigator.pushNamed(context, '/privacy'),
+                      onTap: () => context.push('/privacy'),
                       child: Text('Privacy', style: TextStyle(color: Colors.grey[600], fontSize: 13, fontWeight: FontWeight.w600)),
                     ),
                   ),
@@ -899,7 +1001,7 @@ class LoginPage extends StatelessWidget {
                   MouseRegion(
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
-                      onTap: () => Navigator.pushNamed(context, '/terms'),
+                      onTap: () => context.push('/terms'),
                       child: Text('Terms', style: TextStyle(color: Colors.grey[600], fontSize: 13, fontWeight: FontWeight.w600)),
                     ),
                   ),
@@ -909,7 +1011,7 @@ class LoginPage extends StatelessWidget {
                   MouseRegion(
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
-                      onTap: () => Navigator.pushNamed(context, '/support'),
+                      onTap: () => context.push('/support'),
                       child: Text('Support', style: TextStyle(color: Colors.grey[600], fontSize: 13, fontWeight: FontWeight.w600)),
                     ),
                   ),

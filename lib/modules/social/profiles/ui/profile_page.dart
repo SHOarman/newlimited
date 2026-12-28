@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
@@ -13,7 +15,6 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
@@ -27,10 +28,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_ta
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_header.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_actions.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_highlights.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_reviews_page.dart';
 import 'package:limlit_new/modules/social/profiles/domain/profile_repository.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
-import 'package:limlit_new/modules/social/profiles/ui/edit/edit_profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_album_tab.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_photo_viewer_page.dart';
 import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
@@ -39,7 +37,6 @@ import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
 
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
-import '../../../../shared/widgets/app_shell_view.dart';
 
 class ProfilePage extends StatelessWidget {
   final String userId;
@@ -357,14 +354,11 @@ class ProfilePage extends StatelessWidget {
     String reportedUserId, {
     String? reportedUserName,
   }) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ReportUserPage(
-          reportedProfileId: reportedUserId,
-          reportedUserName: reportedUserName,
-        ),
-      ),
+    context.push(
+      AppRoutes.reportUserPath(reportedUserId),
+      extra: {
+        'reportedUserName': reportedUserName,
+      },
     );
   }
 
@@ -1045,11 +1039,9 @@ class ProfilePage extends StatelessWidget {
         return RepaintBoundary(
           child: GestureDetector(
             onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => PostDetailsPage(post: entry.post),
-                ),
+              context.push(
+                AppRoutes.postPath(entry.post.id),
+                extra: {'post': entry.post},
               );
             },
             child: Stack(
@@ -1225,11 +1217,7 @@ class ProfilePage extends StatelessWidget {
           children: [
             ListTile(
               onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => ProfilePage(userId: user.id),
-                  ),
-                );
+                context.push(AppRoutes.profilePath(user.id));
               },
               leading: CircleAvatar(
                 backgroundImage: user.profilePicture.isNotEmpty
@@ -1320,10 +1308,9 @@ class ProfilePage extends StatelessWidget {
             if (post.type == 'share' && post.sharedPost != null)
               GestureDetector(
                 onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => PostDetailsPage(post: post.sharedPost!),
-                    ),
+                  context.push(
+                    AppRoutes.postPath(post.sharedPost!.id),
+                    extra: {'post': post.sharedPost!},
                   );
                 },
                 child: Container(
@@ -1340,11 +1327,7 @@ class ProfilePage extends StatelessWidget {
                         onTap: () {
                           final origUser = post.sharedPost!.user;
                           if (origUser != null) {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ProfilePage(userId: origUser.id),
-                              ),
-                            );
+                            context.push(AppRoutes.profilePath(origUser.id));
                           }
                         },
                         leading: CircleAvatar(
@@ -1627,11 +1610,9 @@ class ProfilePage extends StatelessWidget {
                 ),
                 GestureDetector(
                   onTap: () async {
-                    final changed = await Navigator.push<bool>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProfileReviewsPage(user: user),
-                      ),
+                    final changed = await context.push<bool>(
+                      AppRoutes.profileReviews,
+                      extra: user,
                     );
                     if (changed == true && context.mounted) {
                       if (_currentUserId == user.id) {
@@ -1731,8 +1712,9 @@ class ProfilePage extends StatelessWidget {
                 const SizedBox(height: 14),
                 ElevatedButton.icon(
                   onPressed: () async {
-                    final updated = await Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => EditProfilePage(user: user)),
+                    final updated = await context.push(
+                      AppRoutes.editProfile,
+                      extra: user,
                     );
                     if (context.mounted && (updated == true || updated == null)) {
                       context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
@@ -1768,8 +1750,9 @@ class ProfilePage extends StatelessWidget {
             if (isOwn)
               TextButton.icon(
                 onPressed: () async {
-                  final updated = await Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => EditProfilePage(user: user)),
+                  final updated = await context.push(
+                    AppRoutes.editProfile,
+                    extra: user,
                   );
                   if (context.mounted && (updated == true || updated == null)) {
                     context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
@@ -1918,10 +1901,7 @@ class _WebShellWithLoggedInUserState extends State<_WebShellWithLoggedInUser> {
                   user: loggedInUser,
                   primaryColor: ProfilePage.primaryColor,
                   onHomePressed: () {
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => AppShellView()),
-                      (route) => false,
-                    );
+                    context.go(AppRoutes.home);
                   },
                 ),
                 const Divider(height: 1, color: Color(0xFFE5E7EB)),
@@ -2176,20 +2156,19 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
 
               void openAuthorProfile({bool focusOnPost = false}) {
                 if (hasAuthor) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ProfilePage(
-                        userId: authorId,
-                        focusPostId: focusOnPost ? post.id : null,
-                        focusPost: focusOnPost ? post : null,
-                      ),
+                  context.push(
+                    AppRoutes.profilePath(
+                      authorId,
+                      focusPostId: focusOnPost ? post.id : null,
                     ),
+                    extra: focusOnPost
+                        ? {'focusPostId': post.id, 'focusPost': post}
+                        : null,
                   );
                 } else {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => PostDetailsPage(post: post),
-                    ),
+                  context.push(
+                    AppRoutes.postPath(post.id),
+                    extra: {'post': post},
                   );
                 }
               }

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_state.dart';
@@ -17,8 +18,6 @@ import 'package:limlit_new/modules/settings/menu/ui/menue_v2_page.dart';
 import 'package:limlit_new/modules/social/groups/ui/groups_list_page.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/saved/ui/saved_posts_page.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
@@ -139,7 +138,13 @@ class AppShellWeb extends StatelessWidget {
           // Branding Logo
           Padding(
             padding: const EdgeInsets.only(left: 12.0, bottom: 28.0),
-            child: Image.asset('assets/images/Logo.png', height: 42),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => onTabSelected(0),
+                child: Image.asset('assets/images/Logo.png', height: 42),
+              ),
+            ),
           ),
   // Menu items
           Expanded(
@@ -228,6 +233,7 @@ class AppShellWeb extends StatelessWidget {
           child: InkWell(
             onTap: () {
               SuperAdminState.activeSection.value = sectionKey;
+              context.go(AppRoutes.superAdminSectionPath(sectionKey));
             },
             borderRadius: BorderRadius.circular(8),
             child: Container(
@@ -320,10 +326,7 @@ class AppShellWeb extends StatelessWidget {
           final user = state.user;
           return InkWell(
             onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-              );
+              context.push(AppRoutes.profilePath(user.id));
             },
             borderRadius: BorderRadius.circular(12),
             child: Padding(
@@ -503,7 +506,7 @@ class AppShellWeb extends StatelessWidget {
           ),
           IconButton(
             icon: Icon(Icons.people_outline, color: textGreyColor, size: 22),
-            onPressed: () => Navigator.of(context).pushNamed('/friends'),
+            onPressed: () => context.push('/friends'),
           ),
           IconButton(
             icon: Icon(Icons.chat_bubble_outline, color: textGreyColor, size: 22),
@@ -669,7 +672,7 @@ class AppShellWeb extends StatelessWidget {
               ),
               TextButton(
                 onPressed: () {
-                  Navigator.of(context).pushNamed('/suggestions');
+                  context.push('/suggestions');
                 },
                 child: const Text("View All", style: TextStyle(color: Color(0xfff50083), fontSize: 12, fontWeight: FontWeight.bold)),
               ),
@@ -713,7 +716,7 @@ class AppShellWeb extends StatelessWidget {
           Center(
             child: TextButton(
               onPressed: () {
-                Navigator.of(context).pushNamed('/suggestions');
+                context.push('/suggestions');
               },
               child: const Text("See More", style: TextStyle(color: Color(0xfff50083), fontWeight: FontWeight.bold, fontSize: 13)),
             ),
@@ -734,12 +737,7 @@ class AppShellWeb extends StatelessWidget {
     Future<void> openSuggestedProfile() async {
       if (suggestion.id.trim().isEmpty) return;
       final friendsBloc = context.read<FriendsBloc>();
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ProfilePage(userId: suggestion.id),
-        ),
-      );
+      await context.push(AppRoutes.profilePath(suggestion.id));
       if (context.mounted) {
         friendsBloc.add(FetchFriendsData());
       }
@@ -800,13 +798,7 @@ class AppShellWeb extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            suggestion.totalScore > 0
-                                ? "${suggestion.totalScore} mutual connections"
-                                : (suggestion.username.isNotEmpty
-                                    ? "@${suggestion.username}"
-                                    : [suggestion.city, suggestion.country]
-                                        .where((e) => e.trim().isNotEmpty)
-                                        .join(', ')),
+                            suggestion.displaySubtitle,
                             style: const TextStyle(color: Colors.grey, fontSize: 11),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -974,12 +966,7 @@ class _TrendingHashtagsWidgetState extends State<TrendingHashtagsWidget> {
   Widget _buildHashtagRow(String hashtag, String posts) {
     return InkWell(
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => HashtagPostsPage(hashtag: hashtag),
-          ),
-        );
+        context.push(AppRoutes.hashtagPath(hashtag));
       },
       borderRadius: BorderRadius.circular(8),
       child: Padding(

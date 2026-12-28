@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/data/models/mydetails_model.dart';
@@ -12,8 +14,6 @@ import 'package:limlit_new/modules/social/groups/bloc/group_state.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_detail_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_member_model.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
-import 'package:limlit_new/modules/social/groups/ui/edit_group_page.dart';
-import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_info_tabs.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_pending_requests_tab.dart';
 import 'package:limlit_new/modules/social/groups/ui/widgets/group_post_card.dart';
@@ -1228,14 +1228,12 @@ class GroupDetailPage extends StatelessWidget {
                 title: const Text("Group Settings"),
                 onTap: () {
                   Navigator.pop(bottomSheetCtx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => BlocProvider.value(
-                        value: context.read<GroupBloc>(),
-                        child: EditGroupPage(group: currentGroup),
-                      ),
-                    ),
+                  context.push(
+                    AppRoutes.editGroupPath(currentGroup.id),
+                    extra: {
+                      'group': currentGroup,
+                      'groupBloc': context.read<GroupBloc>(),
+                    },
                   ).then((updated) {
                     if (updated == true && context.mounted) {
                       context.read<GroupBloc>().add(FetchGroupDetailsEvent(currentGroup.id));
@@ -1305,17 +1303,16 @@ class GroupDetailPage extends StatelessWidget {
     final userName = userDetails?.fullName.isNotEmpty == true ? userDetails!.fullName : "User";
     final userAvatar = userDetails?.profilePicture ?? '';
 
-    final result = await Navigator.of(context).push<dynamic>(
-      MaterialPageRoute(
-        builder: (_) => CreatePostPage(
-          userName: userName,
-          userAvatarUrl: userAvatar,
-          initialAudience: 'group',
-          initialVisibilityIds: [currentGroup.id],
-          groupName: currentGroup.name,
-          groupPrivacy: currentGroup.privacyLevel,
-        ),
-      ),
+    final result = await context.push<dynamic>(
+      AppRoutes.createPost,
+      extra: {
+        'userName': userName,
+        'userAvatarUrl': userAvatar,
+        'initialAudience': 'group',
+        'initialVisibilityIds': [currentGroup.id],
+        'groupName': currentGroup.name,
+        'groupPrivacy': currentGroup.privacyLevel,
+      },
     );
     controller.handleCreatedPostResult(result);
   }

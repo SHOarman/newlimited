@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_state.dart';
 import 'package:limlit_new/modules/social/connections/friend/data/model/friend_request.dart';
-import 'package:limlit_new/modules/social/profiles/ui/profile_page.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -26,10 +27,7 @@ class FriendRequestPage extends StatelessWidget {
     final trimmed = userId.trim();
     if (trimmed.isEmpty) return;
     final bloc = context.read<FriendsBloc>();
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => ProfilePage(userId: trimmed)),
-    );
+    await context.push(AppRoutes.profilePath(trimmed));
     if (context.mounted) {
       bloc.add(FetchFriendsData());
     }

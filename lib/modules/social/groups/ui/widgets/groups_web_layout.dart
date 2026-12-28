@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
@@ -13,7 +15,6 @@ import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_state.dart';
 import 'package:limlit_new/modules/social/groups/controllers/groups_list_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
-import 'package:limlit_new/modules/social/groups/ui/create_group_page.dart';
 import 'package:limlit_new/modules/social/groups/ui/group_detail_page.dart';
 
 enum _GroupsWebSection { feed, discover, yourGroups }
@@ -96,14 +97,9 @@ class _GroupsWebLayoutState extends State<GroupsWebLayout> {
 
   Future<void> _openCreateGroup() async {
     final groupBloc = context.read<GroupBloc>();
-    final created = await Navigator.push<dynamic>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => BlocProvider.value(
-          value: groupBloc,
-          child: CreateGroupPage(),
-        ),
-      ),
+    final created = await context.push<dynamic>(
+      AppRoutes.createGroup,
+      extra: {'groupBloc': groupBloc},
     );
     if (created == true && mounted) {
       groupBloc.add(FetchGroupsListEvent());

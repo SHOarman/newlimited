@@ -1,12 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/core/utils/base_bloc.dart';
-import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart' deferred as comments;
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
@@ -16,19 +17,13 @@ import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart'
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
-import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
-import 'package:limlit_new/modules/social/groups/ui/group_detail_page.dart';
-import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/hashtag_posts_page.dart';
-import 'package:limlit_new/modules/social/feed/ui/widgets/post_details_page.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 
-import '../../../profiles/ui/profile_page.dart';
 
 class PostCard extends StatelessWidget {
   final PostModel post;
@@ -94,9 +89,7 @@ class PostCard extends StatelessWidget {
             ListTile(
               onTap: () {
                 FeedMediaView.pauseAll();
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => ProfilePage(userId: user.id)),
-                );
+                context.push(AppRoutes.profilePath(user.id));
               },
                   leading: Container(
                     width: 40,
@@ -207,13 +200,8 @@ class PostCard extends StatelessWidget {
                                 .map(
                                   (h) => GestureDetector(
                                     onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => HashtagPostsPage(
-                                            hashtag: h.name,
-                                          ),
-                                        ),
+                                      context.push(
+                                        AppRoutes.hashtagPath(h.name),
                                       );
                                     },
                                     child: Text(
@@ -436,16 +424,11 @@ class PostCard extends StatelessWidget {
               isDestructive: true,
               onTap: () {
                 Navigator.pop(sheetContext); // Close the menu
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ReportUserPage(
-                      reportedProfileId: state is FeedLoaded
-                          ? state.userId!
-                          : "",
-                      accessToken: "", // Get this from your Auth/Feed state
-                    ),
+                context.push(
+                  AppRoutes.reportUserPath(
+                    state is FeedLoaded ? state.userId! : "",
                   ),
+                  extra: {'accessToken': ''},
                 );
               },
             ),
@@ -722,8 +705,9 @@ class PostCard extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         FeedMediaView.pauseAll();
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => PostDetailsPage(post: innerPost)),
+        context.push(
+          AppRoutes.postPath(innerPost.id),
+          extra: {'post': innerPost},
         );
       },
       child: Container(
@@ -745,26 +729,20 @@ class PostCard extends StatelessWidget {
                       onTap: () {
                         FeedMediaView.pauseAll();
                         final g = innerPost.group!;
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => BlocProvider<GroupBloc>(
-                              create: (_) => getIt<GroupBloc>(),
-                              child: GroupDetailPage(
-                                group: GroupModel(
-                                  id: g.id,
-                                  name: g.name,
-                                  coverPhotoUrl: g.coverUrl,
-                                  privacyLevel: g.privacyLevel,
-                                  membersCount: g.membersCount,
-                                  allowPostApproval: g.allowPostApproval,
-                                  isOwner: g.isOwner,
-                                  isMember: g.isMember,
-                                  myRole: g.myRole,
-                                  canJoin: g.canJoin,
-                                  canLeave: g.canLeave,
-                                ),
-                              ),
-                            ),
+                        context.push(
+                          AppRoutes.groupPath(g.id),
+                          extra: GroupModel(
+                            id: g.id,
+                            name: g.name,
+                            coverPhotoUrl: g.coverUrl,
+                            privacyLevel: g.privacyLevel,
+                            membersCount: g.membersCount,
+                            allowPostApproval: g.allowPostApproval,
+                            isOwner: g.isOwner,
+                            isMember: g.isMember,
+                            myRole: g.myRole,
+                            canJoin: g.canJoin,
+                            canLeave: g.canLeave,
                           ),
                         );
                       },
@@ -825,26 +803,20 @@ class PostCard extends StatelessWidget {
                             onTap: () {
                               FeedMediaView.pauseAll();
                               final g = innerPost.group!;
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => BlocProvider<GroupBloc>(
-                                    create: (_) => getIt<GroupBloc>(),
-                                    child: GroupDetailPage(
-                                      group: GroupModel(
-                                        id: g.id,
-                                        name: g.name,
-                                        coverPhotoUrl: g.coverUrl,
-                                        privacyLevel: g.privacyLevel,
-                                        membersCount: g.membersCount,
-                                        allowPostApproval: g.allowPostApproval,
-                                        isOwner: g.isOwner,
-                                        isMember: g.isMember,
-                                        myRole: g.myRole,
-                                        canJoin: g.canJoin,
-                                        canLeave: g.canLeave,
-                                      ),
-                                    ),
-                                  ),
+                              context.push(
+                                AppRoutes.groupPath(g.id),
+                                extra: GroupModel(
+                                  id: g.id,
+                                  name: g.name,
+                                  coverPhotoUrl: g.coverUrl,
+                                  privacyLevel: g.privacyLevel,
+                                  membersCount: g.membersCount,
+                                  allowPostApproval: g.allowPostApproval,
+                                  isOwner: g.isOwner,
+                                  isMember: g.isMember,
+                                  myRole: g.myRole,
+                                  canJoin: g.canJoin,
+                                  canLeave: g.canLeave,
                                 ),
                               );
                             },
@@ -859,8 +831,8 @@ class PostCard extends StatelessWidget {
                             onTap: () {
                               if (innerPost.user != null) {
                                 FeedMediaView.pauseAll();
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
+                                context.push(
+                                  AppRoutes.profilePath(innerPost.user!.id),
                                 );
                               }
                             },
@@ -883,9 +855,7 @@ class PostCard extends StatelessWidget {
                 onTap: () {
                   if (innerPost.user != null) {
                     FeedMediaView.pauseAll();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => ProfilePage(userId: innerPost.user!.id)),
-                    );
+                    context.push(AppRoutes.profilePath(innerPost.user!.id));
                   }
                 },
                 leading: CircleAvatar(
@@ -1233,21 +1203,12 @@ class _GroupFeedPostHeaderState extends State<_GroupFeedPostHeader> {
       canJoin: _canJoin,
       canLeave: g.canLeave,
     );
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => BlocProvider<GroupBloc>(
-          create: (_) => getIt<GroupBloc>(),
-          child: GroupDetailPage(group: groupModel),
-        ),
-      ),
-    );
+    context.push(AppRoutes.groupPath(g.id), extra: groupModel);
   }
 
   void _openAuthorProfile() {
     FeedMediaView.pauseAll();
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ProfilePage(userId: widget.user.id)),
-    );
+    context.push(AppRoutes.profilePath(widget.user.id));
   }
 
   @override

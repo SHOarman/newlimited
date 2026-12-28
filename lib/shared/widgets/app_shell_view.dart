@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/modules/admin/ui/supper_admin_page.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_bloc.dart';
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
@@ -18,15 +21,49 @@ extension BuildContextExt on BuildContext {
 }
 
 class AppShellView extends StatefulWidget {
-  const AppShellView({super.key});
+  final int initialIndex;
+  final String? adminSection;
+  const AppShellView({
+    super.key,
+    this.initialIndex = 0,
+    this.adminSection,
+  });
 
   @override
   State<AppShellView> createState() => _AppShellViewState();
 }
 
 class _AppShellViewState extends State<AppShellView> {
-  // Always land on Home (Feed/Community) first after login; admin tabs are opened on click.
-  final ValueNotifier<int> _index = ValueNotifier<int>(0);
+  // Always land on initialIndex (Home/Feed by default); admin tabs open on click.
+  late final ValueNotifier<int> _index = ValueNotifier<int>(widget.initialIndex);
+
+  @override
+  void initState() {
+    super.initState();
+    _syncAdminSection(widget.adminSection);
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShellView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialIndex != oldWidget.initialIndex &&
+        _index.value != widget.initialIndex) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      FeedMediaView.pauseAll();
+      _index.value = widget.initialIndex;
+    }
+    if (widget.adminSection != oldWidget.adminSection) {
+      _syncAdminSection(widget.adminSection);
+    }
+  }
+
+  void _syncAdminSection(String? section) {
+    if (section != null &&
+        section.isNotEmpty &&
+        SuperAdminState.activeSection.value != section) {
+      SuperAdminState.activeSection.value = section;
+    }
+  }
 
   @override
   void dispose() {
@@ -97,6 +134,12 @@ class _AppShellViewState extends State<AppShellView> {
                       FeedMediaView.pauseAll();
                       _index.value = val;
                     }
+                    final targetPath = val == 8
+                        ? AppRoutes.superAdminSectionPath(
+                            SuperAdminState.activeSection.value,
+                          )
+                        : AppRoutes.webTabPath(val);
+                    context.go(targetPath);
                   },
                 );
               }

@@ -67,6 +67,7 @@ import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
 
 final getIt = GetIt.instance;
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+void Function(String location)? appGoToRoute;
 
 String _formatSuspensionDate(String? raw) {
   if (raw == null || raw.trim().isEmpty) return '';
@@ -160,14 +161,18 @@ Future<void> setupDI() async {
       );
     } catch (_) {}
 
-    appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
-      '/login',
-      (route) => false,
-    );
+    if (appGoToRoute != null) {
+      appGoToRoute!('/login');
+    } else {
+      appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+        '/login',
+        (route) => false,
+      );
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final dialogContext = appNavigatorKey.currentContext;
-      if (dialogContext == null) return;
+      final dialogContext = appNavigatorKey.currentState?.overlay?.context;
+      if (dialogContext == null || !dialogContext.mounted) return;
       showDialog<void>(
         context: dialogContext,
         barrierDismissible: true,
@@ -201,18 +206,33 @@ Future<void> setupDI() async {
                   color: Color(0xFF111827),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF374151),
-                  height: 1.4,
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Text(
+                  trimmedReason.isNotEmpty
+                      ? 'Reason: $trimmedReason'
+                      : 'Your account has been suspended by an administrator.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: Color(0xFF991B1B),
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
                 ),
               ),
               if (formattedUntil.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(
                   'Suspended until: $formattedUntil',
                   textAlign: TextAlign.center,
@@ -236,7 +256,7 @@ Future<void> setupDI() async {
                     ),
                   ),
                   child: const Text(
-                    'OK',
+                    'Close',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
