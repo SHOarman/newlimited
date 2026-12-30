@@ -17,6 +17,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
@@ -177,47 +178,60 @@ class PostCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 15,
-                      vertical: 5,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (post.caption.isNotEmpty)
-                          Text(
-                            post.caption,
-                            style: const TextStyle(
-                              color: Colors.black87,
-                              fontSize: 15,
-                            ),
-                          ),
-                        if (post.hashtags.isNotEmpty) const SizedBox(height: 4),
-                        if (post.hashtags.isNotEmpty)
-                          Wrap(
-                            spacing: 4,
-                            children: post.hashtags
-                                .map(
-                                  (h) => GestureDetector(
-                                    onTap: () {
-                                      context.push(
-                                        AppRoutes.hashtagPath(h.name),
-                                      );
-                                    },
-                                    child: Text(
-                                      "#${h.name}",
-                                      style: const TextStyle(
-                                        color: Color(0xFFE0316E),
-                                        fontWeight: FontWeight.w600,
+                  Builder(
+                    builder: (context) {
+                      final extraHashtags = filterExtraHashtags(
+                        post.caption,
+                        post.hashtags,
+                        (h) => h.name,
+                      );
+                      if (post.caption.isEmpty && extraHashtags.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 5,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (post.caption.isNotEmpty)
+                              HashtagText(
+                                post.caption,
+                                style: const TextStyle(
+                                  color: Colors.black87,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            if (extraHashtags.isNotEmpty)
+                              const SizedBox(height: 4),
+                            if (extraHashtags.isNotEmpty)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: extraHashtags
+                                    .map(
+                                      (h) => GestureDetector(
+                                        onTap: () => openHashtagSearch(
+                                          context,
+                                          h.name,
+                                        ),
+                                        child: Text(
+                                          "#${normalizeHashtag(h.name)}",
+                                          style: const TextStyle(
+                                            color: kDefaultHashtagColor,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                      ],
-                    ),
+                                    )
+                                    .toList(),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   if (post.type == 'share' && post.sharedPost != null)
                     _buildNestedSharedPost(context, post.sharedPost!)
@@ -894,7 +908,7 @@ class PostCard extends StatelessWidget {
             if (innerPost.caption.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-                child: Text(
+                child: HashtagText(
                   innerPost.caption,
                   style: const TextStyle(color: Colors.black87, fontSize: 14),
                 ),
@@ -912,7 +926,8 @@ class PostCard extends StatelessWidget {
     final userDetails = currentState.userDetails;
     if (userDetails == null) return;
     
-    final TextEditingController captionController = TextEditingController();
+    final HashtagTextEditingController captionController =
+        HashtagTextEditingController();
     
     // Visibility options map nicely to icons
     final List<Map<String, dynamic>> visibilityOptions = [
@@ -1119,7 +1134,11 @@ class PostCard extends StatelessWidget {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        captionController.dispose();
+      });
+    });
   }
 }
 

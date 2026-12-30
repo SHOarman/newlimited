@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 
 class ContentText extends StatelessWidget {
   final PostModel post;
@@ -17,7 +18,7 @@ class ContentText extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
       ),
-      child: Text(
+      child: HashtagText(
         post.caption,
         textAlign: TextAlign.center,
         style: const TextStyle(

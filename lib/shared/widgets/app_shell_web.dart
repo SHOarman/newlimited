@@ -52,7 +52,10 @@ class AppShellWeb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     try {
-      context.read<FriendsBloc>().add(FetchFriendsData());
+      final friendsBloc = context.read<FriendsBloc>();
+      if (friendsBloc.state is FriendsInitial) {
+        friendsBloc.add(FetchFriendsData());
+      }
     } catch (_) {}
 
     ProfileBloc? parentProfileBloc;
@@ -136,13 +139,16 @@ class AppShellWeb extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Branding Logo
+          // Branding Logo — Facebook Web style: go to Home Feed, scroll to top & refresh
           Padding(
             padding: const EdgeInsets.only(left: 12.0, bottom: 28.0),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
-                onTap: () => onTabSelected(0),
+                onTap: () {
+                  onTabSelected(0);
+                  FeedPage.triggerHomeRefresh(context);
+                },
                 child: Image.asset('assets/images/Logo.png', height: 42),
               ),
             ),

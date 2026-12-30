@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_detail_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 
 class GroupPendingRequestsTab extends StatelessWidget {
   final GroupDetailController controller;
@@ -235,7 +236,14 @@ class GroupPendingRequestsTab extends StatelessWidget {
                           ),
                           if (post.caption.isNotEmpty) ...[
                             const SizedBox(height: 10),
-                            Text(post.caption, style: const TextStyle(fontSize: 14, height: 1.4)),
+                            HashtagText(
+                              post.caption,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Colors.black87,
+                                height: 1.4,
+                              ),
+                            ),
                           ],
                           if (post.media.isNotEmpty && post.media.first.url.isNotEmpty) ...[
                             const SizedBox(height: 10),

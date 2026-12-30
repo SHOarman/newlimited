@@ -18,6 +18,7 @@ import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_event.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/search/data/models/search_models.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
@@ -2164,10 +2165,12 @@ class _UnifiedSearchPageState extends State<UnifiedSearchPage>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (post.caption.isNotEmpty) ...[
-                    Text(
+                    HashtagText(
                       post.caption,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      enableTap: false,
+                      hashtagColor: kDarkBgHashtagColor,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,

@@ -6,6 +6,7 @@ import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 
 class HashtagPostsPage extends StatefulWidget {
   final String hashtag;
@@ -162,9 +163,12 @@ class _HashtagPostsPageState extends State<HashtagPostsPage> {
                             horizontal: 16,
                             vertical: 6,
                           ),
-                          child: Text(
+                          child: HashtagText(
                             post.caption,
-                            style: const TextStyle(fontSize: 14),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.black87,
+                            ),
                           ),
                         ),
                       if (post.media.isNotEmpty)

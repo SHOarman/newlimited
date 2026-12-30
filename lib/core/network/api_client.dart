@@ -5615,45 +5615,23 @@ class ApiClient {
     }, token);
   }
 
-  // Endpoint: /hashtags/:hashtag/posts | Method: GET
+  // Endpoint: GET /api/search?q=#<tag>&type=posts&page=1&limit=15
   Future<List<PostModel>> getPostsByHashtag({
     required String accessToken,
     required String hashtag,
     int page = 1,
-    int limit = 20,
+    int limit = 15,
   }) async {
-    final cleanTag = hashtag.startsWith('#') ? hashtag.substring(1) : hashtag;
-    final uri =
-        Uri.parse("$baseUrl/hashtags/$cleanTag/posts?page=$page&limit=$limit");
-    print("ðŸš€ Outgoing Get Posts By Hashtag API Call -> GET: $uri");
-
-    final response = await http.get(
-      uri,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Authorization': 'Bearer $accessToken',
-      },
+    final cleanTag = hashtag.trim().replaceFirst(RegExp(r'^#+'), '');
+    if (cleanTag.isEmpty) return const [];
+    final result = await searchPosts(
+      accessToken: accessToken,
+      query: '#$cleanTag',
+      type: 'posts',
+      page: page,
+      limit: limit,
     );
-
-    Map<String, dynamic> body = {};
-    try {
-      body = jsonDecode(response.body);
-    } catch (_) {}
-
-    print(
-      "ðŸ“¥ Incoming Hashtag Posts Response: Status ${response.statusCode} -> Count: ${(body['data'] as List?)?.length}",
-    );
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      final List data = body['data'] ?? [];
-      return data.map((item) => PostModel.fromJson(item)).toList();
-    } else {
-      throw ApiException(
-        message: body['message'] ?? 'Failed to fetch posts for #$cleanTag',
-        statusCode: response.statusCode,
-      );
-    }
+    return result.items;
   }
 
   // ================= ALBUMS APIS =================

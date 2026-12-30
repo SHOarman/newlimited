@@ -10,6 +10,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
@@ -493,7 +494,6 @@ class ReelItem extends StatelessWidget {
       fullName: 'Limlat User',
       profilePicture: '',
     );
-    final Color primaryColor = const Color(0xfff50083);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -561,30 +561,43 @@ class ReelItem extends StatelessWidget {
         const SizedBox(height: 12),
 
         if (post.caption.isNotEmpty)
-          Text(
+          HashtagText(
             post.caption,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
+            hashtagColor: kDarkBgHashtagColor,
             style: const TextStyle(color: Colors.white, fontSize: 13),
           ),
-        if (post.hashtags.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 4,
-            children: post.hashtags
-                .map(
-                  (h) => Text(
-                    "#${h.name}",
-                    style: TextStyle(
-                      color: primaryColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+        ...() {
+          final extraHashtags = filterExtraHashtags(
+            post.caption,
+            post.hashtags,
+            (h) => h.name,
+          );
+          if (extraHashtags.isEmpty) return const <Widget>[];
+          return <Widget>[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              children: extraHashtags
+                  .map(
+                    (h) => GestureDetector(
+                      onTap: () => openHashtagSearch(context, h.name),
+                      child: Text(
+                        "#${normalizeHashtag(h.name)}",
+                        style: const TextStyle(
+                          color: kDarkBgHashtagColor,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
+                  )
+                  .toList(),
+            ),
+          ];
+        }(),
         const SizedBox(height: 10),
 
         Row(

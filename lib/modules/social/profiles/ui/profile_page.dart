@@ -38,6 +38,7 @@ import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_state.dart';
 import 'package:limlit_new/modules/social/moderation/block/ui/block_user_dialog.dart';
 
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -1325,38 +1326,51 @@ class ProfilePage extends StatelessWidget {
               trailing: const Icon(Icons.more_horiz),
             ),
             if (post.caption.isNotEmpty || hashtags.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (post.caption.isNotEmpty)
-                      Text(
-                        post.caption,
-                        style: const TextStyle(
-                          color: Colors.black,
-                          fontSize: 15,
-                        ),
-                      ),
-                    if (hashtags.isNotEmpty) const SizedBox(height: 6),
-                    if (hashtags.isNotEmpty)
-                      Wrap(
-                        spacing: 8,
-                        children: hashtags
-                            .map(
-                              (h) => Text(
-                                "#${h.name}",
-                                style: TextStyle(
-                                  color: color,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    const SizedBox(height: 10),
-                  ],
-                ),
+              Builder(
+                builder: (context) {
+                  final extraHashtags = filterExtraHashtags(
+                    post.caption,
+                    hashtags,
+                    (h) => h.name,
+                  );
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (post.caption.isNotEmpty)
+                          HashtagText(
+                            post.caption,
+                            style: const TextStyle(
+                              color: Colors.black,
+                              fontSize: 15,
+                            ),
+                          ),
+                        if (extraHashtags.isNotEmpty) const SizedBox(height: 6),
+                        if (extraHashtags.isNotEmpty)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: extraHashtags
+                                .map(
+                                  (h) => GestureDetector(
+                                    onTap: () => openHashtagSearch(context, h.name),
+                                    child: Text(
+                                      "#${normalizeHashtag(h.name)}",
+                                      style: const TextStyle(
+                                        color: kDefaultHashtagColor,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        const SizedBox(height: 10),
+                      ],
+                    ),
+                  );
+                },
               ),
             if (post.type == 'share' && post.sharedPost != null)
               GestureDetector(
@@ -1423,7 +1437,7 @@ class ProfilePage extends StatelessWidget {
                       if (post.sharedPost!.caption.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-                          child: Text(
+                          child: HashtagText(
                             post.sharedPost!.caption,
                             style: const TextStyle(color: Colors.black87, fontSize: 14),
                           ),
@@ -2346,7 +2360,7 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
                         onTap: () => openAuthorProfile(focusOnPost: true),
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                          child: Text(
+                          child: HashtagText(
                             post.caption,
                             style: const TextStyle(
                               fontSize: 14,

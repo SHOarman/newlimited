@@ -11,6 +11,7 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/core/utils/base_bloc.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
@@ -119,7 +120,7 @@ class GroupPostCard extends StatelessWidget {
   }
 
   void _openShareSheet(BuildContext context) {
-    final captionController = TextEditingController();
+    final captionController = HashtagTextEditingController();
     String selectedVisibility = 'public';
 
     showModalBottomSheet(
@@ -328,13 +329,60 @@ class GroupPostCard extends StatelessWidget {
                     )
                   : null,
             ),
-            if (post.caption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-                child: Text(
-                  post.caption,
-                  style: const TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
-                ),
+            if (post.caption.isNotEmpty || post.hashtags.isNotEmpty)
+              Builder(
+                builder: (context) {
+                  final extraHashtags = filterExtraHashtags(
+                    post.caption,
+                    post.hashtags,
+                    (h) => h.name,
+                  );
+                  if (post.caption.isEmpty && extraHashtags.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 5,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (post.caption.isNotEmpty)
+                          HashtagText(
+                            post.caption,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.black87,
+                              height: 1.4,
+                            ),
+                          ),
+                        if (extraHashtags.isNotEmpty) const SizedBox(height: 4),
+                        if (extraHashtags.isNotEmpty)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: extraHashtags
+                                .map(
+                                  (h) => GestureDetector(
+                                    onTap: () =>
+                                        openHashtagSearch(context, h.name),
+                                    child: Text(
+                                      "#${normalizeHashtag(h.name)}",
+                                      style: const TextStyle(
+                                        color: kDefaultHashtagColor,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             if (post.media.isNotEmpty || post.poll != null)
               _buildMedia(),

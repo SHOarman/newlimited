@@ -11,13 +11,15 @@ import 'package:limlit_new/modules/social/groups/controllers/group_detail_contro
 import 'package:limlit_new/modules/social/groups/data/group_posts_storage.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/posts/create/data/models/create_post_request.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 
 class CreateGroupPostController extends GetxController {
   final GroupModel group;
   final String initialUserName;
   final String? initialAvatarUrl;
 
-  final TextEditingController textController = TextEditingController();
+  final HashtagTextEditingController textController =
+      HashtagTextEditingController();
   final ImagePicker _picker = ImagePicker();
 
   final RxString text = ''.obs;
@@ -131,7 +133,7 @@ class CreateGroupPostController extends GetxController {
       final request = CreatePostRequest(
         title: title,
         content: content,
-        hashtags: [],
+        hashtags: extractInlineHashtags(content),
         type: postType,
         audience: 'group',
         visibilityIds: [group.id],

@@ -11,6 +11,7 @@ import 'package:limlit_new/core/utils/time_ago.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
@@ -691,10 +692,11 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
                                     () => _isCaptionExpanded =
                                         !_isCaptionExpanded,
                                   ),
-                                  child: Text(
+                                  child: HashtagText(
                                     current.caption,
                                     maxLines: _isCaptionExpanded ? 8 : 2,
                                     overflow: TextOverflow.ellipsis,
+                                    hashtagColor: kDarkBgHashtagColor,
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 13.5,

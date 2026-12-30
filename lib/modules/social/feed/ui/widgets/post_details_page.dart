@@ -11,6 +11,7 @@ import 'package:limlit_new/modules/social/comments/bloc/comment_event.dart';
 import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
 import 'package:limlit_new/modules/social/comments/ui/comment_bottom_sheet.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
@@ -237,18 +238,15 @@ class PostDetailsPage extends StatelessWidget {
           Text("${formatCompactCount(post.totalLikeCount)} likes", style: const TextStyle(fontWeight: FontWeight.bold)),
           if (post.caption.isNotEmpty) ...[
             const SizedBox(height: 6),
-            RichText(
-              text: TextSpan(
-                style: const TextStyle(color: Colors.black, fontSize: 14),
-                children: [
-                  if (displayName.isNotEmpty)
-                    TextSpan(
-                      text: "$displayName ",
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  TextSpan(text: post.caption),
-                ],
+            HashtagText(
+              post.caption,
+              prefixText: displayName.isNotEmpty ? "$displayName " : null,
+              prefixStyle: const TextStyle(
+                color: Colors.black,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
               ),
+              style: const TextStyle(color: Colors.black, fontSize: 14),
             ),
           ],
         ],

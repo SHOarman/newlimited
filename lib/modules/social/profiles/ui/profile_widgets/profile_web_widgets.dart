@@ -24,6 +24,7 @@ import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_ta
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_highlights.dart';
 import 'package:limlit_new/modules/social/moderation/block/ui/block_user_dialog.dart';
 import 'package:limlit_new/modules/social/notifications/ui/widgets/notification_bell_button.dart';
+import 'package:limlit_new/modules/social/feed/ui/feed_page.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class ProfileWebSidebar extends StatelessWidget {
@@ -45,15 +46,24 @@ class ProfileWebSidebar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Branding Logo
+          // Branding Logo — click navigates to Home Feed & refreshes (Facebook Web style)
           Padding(
             padding: const EdgeInsets.only(left: 12.0, bottom: 28.0),
-            child: Image.asset(
-              'assets/images/Logo.png',
-              height: 42,
-              errorBuilder: (_, __, ___) => const Text(
-                'Limlat',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.pink),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () {
+                  FeedPage.triggerHomeRefresh(context);
+                  context.go(AppRoutes.home);
+                },
+                child: Image.asset(
+                  'assets/images/Logo.png',
+                  height: 42,
+                  errorBuilder: (_, __, ___) => const Text(
+                    'Limlat',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.pink),
+                  ),
+                ),
               ),
             ),
           ),

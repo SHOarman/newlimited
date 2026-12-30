@@ -13,9 +13,26 @@ import 'package:limlit_new/modules/social/feed/ui/widgets/create_post_section.da
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_stories_section.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_card.dart';
 import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
+import 'package:limlit_new/modules/social/notifications/notification_badge_controller.dart';
 
 class FeedPage extends StatefulWidget {
   const FeedPage({super.key});
+
+  /// Signal incremented when clicking the Web brand logo to return to the top
+  /// of the Community feed and force-refresh content (Facebook Web style).
+  static final ValueNotifier<int> homeRefreshSignal = ValueNotifier<int>(0);
+  static final ValueNotifier<bool> isHomeRefreshing = ValueNotifier<bool>(false);
+
+  static void triggerHomeRefresh(BuildContext context) {
+    isHomeRefreshing.value = true;
+    try {
+      context.read<FeedBloc>().add(FeedRequested(forceRefresh: true));
+    } catch (_) {
+      isHomeRefreshing.value = false;
+    }
+    NotificationBadgeController.instance.refreshUnreadCount(force: true);
+    homeRefreshSignal.value = homeRefreshSignal.value + 1;
+  }
 
   @override
   State<FeedPage> createState() => _FeedPageState();
@@ -39,6 +56,8 @@ class _FeedPageState extends State<FeedPage>
 
   late final TabController _tabController;
   final ScrollController _outerScrollController = ScrollController();
+  final GlobalKey<NestedScrollViewState> _nestedScrollKey =
+      GlobalKey<NestedScrollViewState>();
 
   @override
   void initState() {
@@ -50,14 +69,38 @@ class _FeedPageState extends State<FeedPage>
       animationDuration: const Duration(milliseconds: 420),
     );
     _tabController.addListener(_handleTabSettled);
+    FeedPage.homeRefreshSignal.addListener(_handleHomeRefreshSignal);
   }
 
   @override
   void dispose() {
+    FeedPage.homeRefreshSignal.removeListener(_handleHomeRefreshSignal);
     _tabController.removeListener(_handleTabSettled);
     _tabController.dispose();
     _outerScrollController.dispose();
     super.dispose();
+  }
+
+  void _handleHomeRefreshSignal() {
+    if (!mounted) return;
+    if (_tabController.index != 0) {
+      _tabController.animateTo(0);
+    }
+    final inner = _nestedScrollKey.currentState?.innerController;
+    if (inner != null && inner.hasClients && inner.offset > 0) {
+      inner.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (_outerScrollController.hasClients && _outerScrollController.offset > 0) {
+      _outerScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   void _handleTabSettled() {
@@ -107,6 +150,11 @@ class _FeedPageState extends State<FeedPage>
       create: (_) => getIt<GroupBloc>(),
       child: BlocConsumer<FeedBloc, FeedState>(
         listener: (context, state) {
+          if (state is FeedLoaded || state is FeedFailure) {
+            if (FeedPage.isHomeRefreshing.value) {
+              FeedPage.isHomeRefreshing.value = false;
+            }
+          }
           if (state is FeedFailure) {
             final lowerError = state.error.toLowerCase();
             final isUnauthorized = lowerError.contains("unauthorized") ||
@@ -137,51 +185,91 @@ class _FeedPageState extends State<FeedPage>
 
           final bool isMobileWidth = MediaQuery.of(context).size.width < 900;
 
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: NotificationListener<ScrollEndNotification>(
-                onNotification: (notification) {
-                  if (notification.depth == 0 &&
-                      notification.metrics.axis == Axis.vertical) {
-                    _restoreHeaderIfEmptyTab(state, _tabController.index);
-                  }
-                  return false;
-                },
-                child: NestedScrollView(
-                  controller: _outerScrollController,
-                  headerSliverBuilder: (context, innerBoxIsScrolled) {
-                    return [
-                      if (isMobileWidth)
+          return ValueListenableBuilder<bool>(
+            valueListenable: FeedPage.isHomeRefreshing,
+            builder: (context, isLogoRefreshing, child) {
+              return Stack(
+                children: [
+                  child!,
+                  if (isLogoRefreshing)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Container(
+                          color: Colors.white.withValues(alpha: 0.45),
+                          alignment: Alignment.center,
+                          child: Container(
+                            width: 54,
+                            height: 54,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.12),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: _primaryColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: (notification) {
+                    if (notification.depth == 0 &&
+                        notification.metrics.axis == Axis.vertical) {
+                      _restoreHeaderIfEmptyTab(state, _tabController.index);
+                    }
+                    return false;
+                  },
+                  child: NestedScrollView(
+                    key: _nestedScrollKey,
+                    controller: _outerScrollController,
+                    headerSliverBuilder: (context, innerBoxIsScrolled) {
+                      return [
+                        if (isMobileWidth)
+                          SliverToBoxAdapter(
+                            child: CreatePostSection(
+                              state: state,
+                              primaryColor: _primaryColor,
+                            ),
+                          ),
                         SliverToBoxAdapter(
-                          child: CreatePostSection(
+                          child: FeedStoriesSection(
                             state: state,
                             primaryColor: _primaryColor,
                           ),
                         ),
-                      SliverToBoxAdapter(
-                        child: FeedStoriesSection(
-                          state: state,
-                          primaryColor: _primaryColor,
+                        SliverPersistentHeader(
+                          pinned: true,
+                          delegate: _SliverAppBarDelegate(
+                            child: _buildFeedTabs(),
+                          ),
                         ),
-                      ),
-                      SliverPersistentHeader(
-                        pinned: true,
-                        delegate: _SliverAppBarDelegate(
-                          child: _buildFeedTabs(),
+                      ];
+                    },
+                    body: TabBarView(
+                      controller: _tabController,
+                      children: List.generate(
+                        _tabTitles.length,
+                        (i) => _buildTabPostList(
+                          context,
+                          _tabTitles[i],
+                          _apiTabs[i],
+                          state,
                         ),
-                      ),
-                    ];
-                  },
-                  body: TabBarView(
-                    controller: _tabController,
-                    children: List.generate(
-                      _tabTitles.length,
-                      (i) => _buildTabPostList(
-                        context,
-                        _tabTitles[i],
-                        _apiTabs[i],
-                        state,
                       ),
                     ),
                   ),

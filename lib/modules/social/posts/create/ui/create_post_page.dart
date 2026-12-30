@@ -9,13 +9,14 @@ import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/modules/social/posts/create/bloc/create_post_bloc.dart';
 import 'package:limlit_new/modules/social/posts/create/bloc/create_post_event.dart';
 import 'package:limlit_new/modules/social/posts/create/bloc/create_post_state.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'widgets/option_chip.dart';
 import 'widgets/static_bottom_sheet.dart';
 import 'widgets/facebook_grid_preview.dart';
 
 const Color primaryColor = Color(0xfff50083);
 
-class CreatePostPage extends StatelessWidget {
+class CreatePostPage extends StatefulWidget {
   final String userName;
   final String? userAvatarUrl;
   final String? initialAudience;
@@ -23,9 +24,7 @@ class CreatePostPage extends StatelessWidget {
   final String? groupName;
   final String? groupPrivacy;
 
-  final TextEditingController _textController = TextEditingController();
-
-  CreatePostPage({
+  const CreatePostPage({
     super.key,
     required this.userName,
     this.userAvatarUrl,
@@ -34,6 +33,32 @@ class CreatePostPage extends StatelessWidget {
     this.groupName,
     this.groupPrivacy,
   });
+
+  @override
+  State<CreatePostPage> createState() => _CreatePostPageState();
+}
+
+class _CreatePostPageState extends State<CreatePostPage> {
+  late final HashtagTextEditingController _textController;
+
+  String get userName => widget.userName;
+  String? get userAvatarUrl => widget.userAvatarUrl;
+  String? get initialAudience => widget.initialAudience;
+  List<String>? get initialVisibilityIds => widget.initialVisibilityIds;
+  String? get groupName => widget.groupName;
+  String? get groupPrivacy => widget.groupPrivacy;
+
+  @override
+  void initState() {
+    super.initState();
+    _textController = HashtagTextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

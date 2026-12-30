@@ -9,6 +9,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
@@ -327,7 +328,7 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
                             onTap: () => openAuthorProfile(focusOnPost: true),
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                              child: Text(
+                              child: HashtagText(
                                 post.caption,
                                 style: const TextStyle(
                                   fontSize: 14.5,

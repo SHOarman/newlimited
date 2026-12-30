@@ -10,6 +10,7 @@ import 'package:limlit_new/modules/social/posts/create/domain/create_post_reposi
 
 import 'package:limlit_new/modules/social/posts/create/bloc/create_post_event.dart';
 import 'package:limlit_new/modules/social/posts/create/bloc/create_post_state.dart';
+import 'package:limlit_new/shared/widgets/hashtag_text.dart';
 
 class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
   final CreatePostRepository repository;
@@ -36,9 +37,7 @@ class CreatePostBloc extends Bloc<CreatePostEvent, CreatePostState> {
     add(LoadUserDetails());
 
     on<ContentChanged>((event, emit) {
-      final hashtagRegex = RegExp(r'#([a-zA-Z0-9_]+)');
-      final matches = hashtagRegex.allMatches(event.content);
-      final hashtags = matches.map((m) => m.group(1)!).toList();
+      final hashtags = extractInlineHashtags(event.content);
 
       String title = state.title;
       if (event.content.trim().isNotEmpty) {
