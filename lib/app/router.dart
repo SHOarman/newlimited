@@ -7,10 +7,13 @@ import 'package:limlit_new/core/utils/deferred_widget.dart';
 import 'package:limlit_new/modules/admin/ui/school_admin_page.dart' deferred as school_admin;
 import 'package:limlit_new/modules/admin/ui/supper_admin_page.dart' deferred as supper_admin;
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/auth/data/models/auth_2fa_models.dart';
 import 'package:limlit_new/modules/auth/ui/email_verification_page.dart';
 import 'package:limlit_new/modules/auth/ui/forgot_password_page.dart';
+import 'package:limlit_new/modules/auth/ui/google_auth_callback_page.dart';
 import 'package:limlit_new/modules/auth/ui/legal_pages.dart';
 import 'package:limlit_new/modules/auth/ui/login_page.dart';
+import 'package:limlit_new/modules/auth/ui/login_two_factor_page.dart';
 import 'package:limlit_new/modules/auth/ui/registration_page.dart';
 import 'package:limlit_new/modules/auth/ui/reset_password_page.dart';
 import 'package:limlit_new/modules/auth/ui/welcome_page.dart';
@@ -43,7 +46,9 @@ import 'package:limlit_new/modules/social/profiles/ui/verification/profile_verif
 import 'package:limlit_new/modules/social/reports/ui/report_list_page.dart';
 import 'package:limlit_new/modules/social/reports/ui/report_user_page.dart';
 import 'package:limlit_new/modules/social/moderation/block/ui/blocked_users_page.dart';
+import 'package:limlit_new/modules/social/notifications/ui/notifications_page.dart';
 import 'package:limlit_new/modules/social/saved/ui/saved_posts_page.dart';
+import 'package:limlit_new/modules/social/search/ui/search_page.dart';
 import 'package:limlit_new/modules/social/stories/create_stories_page.dart';
 import 'package:limlit_new/shared/widgets/app_shell.dart';
 
@@ -53,6 +58,8 @@ class AppRoutes {
   static const String splash = '/';
   static const String welcome = '/welcome';
   static const String login = '/login';
+  static const String loginTwoFactor = '/login/two-factor';
+  static const String googleAuthCallback = '/auth/google/callback';
   static const String logout = '/logout';
   static const String register = '/register';
   static const String emailVerification = '/email_verification';
@@ -71,6 +78,8 @@ class AppRoutes {
   static const String groups = '/groups';
   static const String createGroup = '/groups/create';
   static const String saved = '/saved';
+  static const String search = '/search';
+  static const String notifications = '/notifications';
   static const String settings = '/settings';
   static const String friends = '/friends';
   static const String suggestions = '/suggestions';
@@ -237,6 +246,19 @@ class AppRoutes {
   static String savedPath(String userId) =>
       userId.trim().isEmpty ? saved : '$saved/${Uri.encodeComponent(userId.trim())}';
 
+  static String searchPath({String? query, String? type}) {
+    final cleanQuery = (query ?? '').trim();
+    final cleanType = (type ?? '').trim().toLowerCase();
+    final params = <String, String>{
+      if (cleanQuery.isNotEmpty) 'q': cleanQuery,
+      if (cleanType.isNotEmpty && cleanType != 'all') 'type': cleanType,
+    };
+    return Uri(
+      path: search,
+      queryParameters: params.isEmpty ? null : params,
+    ).toString();
+  }
+
   static String hashtagPath(String tag) {
     final clean = tag.trim().replaceFirst(RegExp(r'^#+'), '');
     return '/hashtag/${Uri.encodeComponent(clean)}';
@@ -252,6 +274,8 @@ class AppRoutes {
     splash,
     welcome,
     login,
+    loginTwoFactor,
+    googleAuthCallback,
     logout,
     register,
     emailVerification,
@@ -306,6 +330,24 @@ class AppRoutes {
       final token = getIt<AuthLocalDataSource>().cachedToken;
       final isLoggedIn = token != null && token.isNotEmpty;
 
+      // Support Google OAuth Web callback landed on path URL (without `#`)
+      if (kIsWeb &&
+          loc != googleAuthCallback &&
+          Uri.base.path == googleAuthCallback) {
+        final code = Uri.base.queryParameters['code']?.trim() ?? '';
+        final error = Uri.base.queryParameters['error']?.trim() ?? '';
+        if ((code.isNotEmpty && !GoogleAuthCallbackPage.hasHandledCode(code)) ||
+            error.isNotEmpty) {
+          return Uri(
+            path: googleAuthCallback,
+            queryParameters: {
+              if (code.isNotEmpty) 'code': code,
+              if (error.isNotEmpty) 'error': error,
+            },
+          ).toString();
+        }
+      }
+
       if (loc == logout) {
         return login;
       }
@@ -337,6 +379,47 @@ class AppRoutes {
       GoRoute(
         path: login,
         builder: (context, state) => LoginPage(),
+      ),
+      GoRoute(
+        path: loginTwoFactor,
+        builder: (context, state) {
+          if (state.extra is TwoFactorChallenge) {
+            return LoginTwoFactorPage(
+              challenge: state.extra as TwoFactorChallenge,
+            );
+          }
+          final extraMap = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
+          final challenge = TwoFactorChallenge(
+            challengeToken: (extraMap['challenge_token'] ??
+                    state.uri.queryParameters['challenge_token'] ??
+                    '')
+                .toString(),
+            email: (extraMap['email'] ??
+                    state.uri.queryParameters['email'] ??
+                    '')
+                .toString(),
+            maskedEmail: (extraMap['masked_email'] ??
+                    state.uri.queryParameters['masked_email'] ??
+                    '')
+                .toString(),
+          );
+          if (!challenge.isValid) {
+            return LoginPage();
+          }
+          return LoginTwoFactorPage(challenge: challenge);
+        },
+      ),
+      GoRoute(
+        path: googleAuthCallback,
+        builder: (context, state) {
+          final code = state.uri.queryParameters['code'] ??
+              (kIsWeb ? (Uri.base.queryParameters['code'] ?? '') : '');
+          final error = state.uri.queryParameters['error'] ??
+              (kIsWeb ? Uri.base.queryParameters['error'] : null);
+          return GoogleAuthCallbackPage(code: code, error: error);
+        },
       ),
       GoRoute(
         path: logout,
@@ -722,6 +805,21 @@ class AppRoutes {
               focusPostId: focusPostId,
               focusPost: focusPost,
             ),
+          );
+        },
+      ),
+      GoRoute(
+        path: notifications,
+        builder: (context, state) => const NotificationsPage(),
+      ),
+      GoRoute(
+        path: search,
+        builder: (context, state) {
+          final q = state.uri.queryParameters['q'] ?? '';
+          final type = state.uri.queryParameters['type'] ?? 'all';
+          return UnifiedSearchPage(
+            initialQuery: q,
+            initialType: type,
           );
         },
       ),

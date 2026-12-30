@@ -36,6 +36,9 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
   final ScrollController _scrollController = ScrollController();
   bool _alreadyReviewedConflict = false;
   bool? _serverHasReviewed;
+  bool? _serverCanReview;
+  String _serverCanReviewReason = '';
+  bool _lockedForbidden = false;
   final Set<String> _likingReviewIds = {};
   final Set<String> _reportedReviewIds = {};
   String _currentUserId = '';
@@ -43,11 +46,29 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
   bool get _isOwnProfile =>
       _currentUserId.isNotEmpty && _currentUserId == widget.user.id;
 
+  bool get _isLockedForViewer =>
+      widget.user.isProfileLocked &&
+      !_isOwnProfile &&
+      widget.user.friendshipStatus.toLowerCase() != 'accepted';
+
+  bool get _isReviewLocked =>
+      _lockedForbidden ||
+      _isLockedForViewer ||
+      (_serverCanReview == false &&
+          _serverCanReviewReason.toLowerCase() ==
+              'profile_locked_friends_only');
+
   bool get _hasAlreadyReviewed =>
       _alreadyReviewedConflict ||
       _serverHasReviewed == true ||
       (_currentUserId.isNotEmpty &&
           _reviews.any((r) => r.author.id == _currentUserId));
+
+  bool get _canWriteReview =>
+      !_isOwnProfile &&
+      !_hasAlreadyReviewed &&
+      !_isReviewLocked &&
+      _serverCanReview != false;
 
   @override
   void initState() {
@@ -204,6 +225,12 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
           _overallRating = response.overallRating;
           if (response.hasReviewed != null) {
             _serverHasReviewed = response.hasReviewed;
+          }
+          if (response.canReview != null) {
+            _serverCanReview = response.canReview;
+          }
+          if (response.canReviewReason.isNotEmpty) {
+            _serverCanReviewReason = response.canReviewReason;
           }
           if (isLoadMore) {
             _reviews.addAll(response.data);
@@ -638,6 +665,15 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
             });
           }
         },
+        onLockedProfile: () {
+          if (mounted) {
+            setState(() {
+              _lockedForbidden = true;
+              _serverCanReview = false;
+              _serverCanReviewReason = 'profile_locked_friends_only';
+            });
+          }
+        },
       ),
     );
   }
@@ -719,7 +755,9 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
                               16,
                               0,
                               16,
-                              (!_isOwnProfile && !_hasAlreadyReviewed) ? 180 : 24,
+                              _canWriteReview
+                                  ? 180
+                                  : (_isReviewLocked ? 100 : 24),
                             ),
                             itemCount: _reviews.length + (_hasMore ? 1 : 0),
                             itemBuilder: (context, index) {
@@ -774,7 +812,9 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
             ),
           ],
         ),
-        bottomSheet: (_isOwnProfile || _hasAlreadyReviewed) ? null : _buildBottomActions(),
+        bottomSheet: _canWriteReview
+            ? _buildBottomActions()
+            : (_isReviewLocked ? _buildLockedReviewNotice() : null),
       ),
     );
   }
@@ -1178,6 +1218,50 @@ class _ProfileReviewsPageState extends State<ProfileReviewsPage> {
     );
   }
 
+  Widget _buildLockedReviewNotice() {
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF5F8),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: primaryColor.withValues(alpha: 0.2)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: primaryColor.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.lock_outline_rounded,
+                color: primaryColor,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Only friends can review a locked profile',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF374151),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomActions() {
     return Container(
       color: Colors.white,
@@ -1246,11 +1330,13 @@ class _WriteReviewModal extends StatefulWidget {
   final String entityId;
   final Function(ReviewModel) onReviewSubmitted;
   final VoidCallback? onAlreadyReviewed;
+  final VoidCallback? onLockedProfile;
 
   const _WriteReviewModal({
     required this.entityId,
     required this.onReviewSubmitted,
     this.onAlreadyReviewed,
+    this.onLockedProfile,
   });
 
   @override
@@ -1304,22 +1390,33 @@ class _WriteReviewModalState extends State<_WriteReviewModal> {
       debugPrint('Error submitting review (${e.statusCode}): ${e.message}');
       if (mounted) {
         final isConflict = e.statusCode == 409;
+        final isForbidden = e.statusCode == 403;
         if (isConflict) {
           widget.onAlreadyReviewed?.call();
+          Navigator.pop(context);
+        } else if (isForbidden) {
+          widget.onLockedProfile?.call();
           Navigator.pop(context);
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
+            behavior: SnackBarBehavior.floating,
             content: Text(
               isConflict
                   ? (e.message.isNotEmpty
                       ? e.message
                       : 'You have already reviewed this profile')
-                  : (e.message.isNotEmpty
-                      ? e.message
-                      : 'Failed to submit review. Please try again.'),
+                  : isForbidden
+                      ? (e.message.isNotEmpty
+                          ? e.message
+                          : 'Only friends can review a locked profile')
+                      : (e.message.isNotEmpty
+                          ? e.message
+                          : 'Failed to submit review. Please try again.'),
             ),
-            backgroundColor: isConflict ? Colors.orange : Colors.red,
+            backgroundColor: isConflict
+                ? Colors.orange
+                : (isForbidden ? const Color(0xFF1F2937) : Colors.red),
           ),
         );
       }

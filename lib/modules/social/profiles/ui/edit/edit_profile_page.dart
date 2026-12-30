@@ -141,17 +141,33 @@ class EditProfilePage extends StatelessWidget {
 
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: isWebLayout ? 32.0 : 20.0, vertical: isWebLayout ? 16.0 : 0.0),
-                child: Column(
+                child: AutofillGroup(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildTextField("Full Name", _nameController),
-                    _buildTextField("Username", _usernameController),
+                    _buildTextField(
+                      "Full Name",
+                      _nameController,
+                      autofillHints: const [AutofillHints.name],
+                    ),
+                    _buildTextField(
+                      "Username",
+                      _usernameController,
+                      autofillHints: const [AutofillHints.username],
+                    ),
                     _buildTextField(
                       "Email",
                       _emailController,
                       enabled: false,
+                      keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
                     ),
-                    _buildTextField("Phone Number", _phoneController),
+                    _buildTextField(
+                      "Phone Number",
+                      _phoneController,
+                      keyboardType: TextInputType.phone,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                    ),
                     _buildTextField("Bio", _bioController, maxLines: 3, maxLength: 200),
                     _buildTextField(
                       "About",
@@ -249,12 +265,18 @@ class EditProfilePage extends StatelessWidget {
 
                     Row(
                       children: [
-                        _buildTextField("City", _cityController, flex: 1),
+                        _buildTextField(
+                          "City",
+                          _cityController,
+                          flex: 1,
+                          autofillHints: const [AutofillHints.addressCity],
+                        ),
                         const SizedBox(width: 15),
                         _buildTextField(
                           "Country",
                           _countryController,
                           flex: 1,
+                          autofillHints: const [AutofillHints.countryName],
                         ),
                       ],
                     ),
@@ -312,6 +334,7 @@ class EditProfilePage extends StatelessWidget {
                     _buildUpdateProfileButton(context, state),
                     const SizedBox(height: 40),
                   ],
+                  ),
                 ),
               ),
             ],
@@ -1228,6 +1251,8 @@ class EditProfilePage extends StatelessWidget {
     int flex = 0,
     bool enabled = true,
     int? maxLength,
+    TextInputType? keyboardType,
+    Iterable<String>? autofillHints,
   }) {
     Widget field = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1239,6 +1264,8 @@ class EditProfilePage extends StatelessWidget {
           enabled: enabled,
           maxLines: maxLines,
           maxLength: maxLength,
+          keyboardType: keyboardType,
+          autofillHints: autofillHints,
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w500,

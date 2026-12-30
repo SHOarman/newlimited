@@ -7,6 +7,20 @@ class LoginRequested extends AuthEvent {
   LoginRequested({required this.email, required this.password});
 }
 
+class GoogleLoginRequested extends AuthEvent {
+  final String? idToken;
+  final String? code;
+  final String? accessToken;
+  final String? redirectUri;
+
+  GoogleLoginRequested({
+    this.idToken,
+    this.code,
+    this.accessToken,
+    this.redirectUri,
+  });
+}
+
 // now i need to add logout eventclass LogoutRequested extends AuthEvent {}
 class LogoutRequested extends AuthEvent {}
 

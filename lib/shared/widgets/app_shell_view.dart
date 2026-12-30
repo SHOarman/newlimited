@@ -10,6 +10,7 @@ import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart' hide FetchFriendsData;
 import 'package:limlit_new/modules/social/feed/ui/widgets/feed_media_view.dart';
+import 'package:limlit_new/modules/social/notifications/notification_badge_controller.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_state.dart';
@@ -45,6 +46,10 @@ class _AppShellViewState extends State<AppShellView> {
   void initState() {
     super.initState();
     _syncAdminSection(widget.adminSection);
+    final token = getIt<AuthLocalDataSource>().cachedToken;
+    if (token != null && token.isNotEmpty) {
+      NotificationBadgeController.instance.startPolling();
+    }
   }
 
   @override
@@ -71,6 +76,7 @@ class _AppShellViewState extends State<AppShellView> {
 
   @override
   void dispose() {
+    NotificationBadgeController.instance.stopPolling();
     _index.dispose();
     super.dispose();
   }

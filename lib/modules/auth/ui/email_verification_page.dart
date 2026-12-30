@@ -13,11 +13,8 @@ class EmailVerificationPage extends StatelessWidget {
   final String email;
   final String? registrationToken;
 
-  final List<TextEditingController> _controllers = List.generate(
-    6,
-    (_) => TextEditingController(),
-  );
-  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
+  final TextEditingController _otpController = TextEditingController();
+  final FocusNode _otpFocusNode = FocusNode();
   final ValueNotifier<int> _secondsRemainingNotifier = ValueNotifier<int>(60);
   static Timer? _timer;
 
@@ -49,7 +46,7 @@ class EmailVerificationPage extends StatelessWidget {
   }
 
   void _submitWithContext(BuildContext context) {
-    String otp = _controllers.map((e) => e.text).join();
+    final otp = _otpController.text.replaceAll(RegExp(r'\D'), '');
     if (otp.length < 6) {
       Fluttertoast.showToast(msg: "Please enter the full 6-digit code");
       return;
@@ -57,7 +54,7 @@ class EmailVerificationPage extends StatelessWidget {
     context.read<AuthBloc>().add(
       SendEmailVerificationRequest(
         email: email,
-        verificationCode: otp,
+        verificationCode: otp.substring(0, 6),
         registrationToken: registrationToken,
       ),
     );
@@ -154,7 +151,7 @@ class EmailVerificationPage extends StatelessWidget {
               Fluttertoast.showToast(msg: 'Verification successful');
               final isForgotPassword = registrationToken == null || registrationToken!.isEmpty;
               if (isForgotPassword) {
-                String otp = _controllers.map((e) => e.text).join();
+                final otp = _otpController.text.replaceAll(RegExp(r'\D'), '');
                 context.pushReplacement(
                   '/reset_password',
                   extra: {
@@ -269,10 +266,7 @@ class EmailVerificationPage extends StatelessWidget {
                   const SizedBox(height: 20),
 
                   // 6-Digit OTP Input Row
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: List.generate(6, (index) => _buildOtpBox(context, index)),
-                  ),
+                  _buildOtpInputRow(context),
                   const SizedBox(height: 20),
 
                   // Verify Button
@@ -543,10 +537,7 @@ class EmailVerificationPage extends StatelessWidget {
                 const SizedBox(height: 30),
 
                 // OTP digits input row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: List.generate(6, (index) => _buildOtpBox(context, index)),
-                ),
+                _buildOtpInputRow(context),
                 const SizedBox(height: 24),
 
                 // Verify Button
@@ -685,43 +676,109 @@ class EmailVerificationPage extends StatelessWidget {
     );
   }
 
-  Widget _buildOtpBox(BuildContext context, int index) {
-    return SizedBox(
-      width: 45,
-      child: TextFormField(
-        controller: _controllers[index],
-        focusNode: _focusNodes[index],
-        textAlign: TextAlign.center,
-        keyboardType: TextInputType.number,
-        maxLength: 1,
-        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-        decoration: InputDecoration(
-          counterText: '',
-          contentPadding: EdgeInsets.zero,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: Colors.grey.shade300),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xfff50083), width: 2),
-          ),
+  Widget _buildOtpInputRow(BuildContext context) {
+    return AutofillGroup(
+      child: SizedBox(
+        height: 56,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Visual 6-digit boxes
+            IgnorePointer(
+              child: AnimatedBuilder(
+                animation: Listenable.merge([_otpController, _otpFocusNode]),
+                builder: (context, _) {
+                  final digits = _otpController.text.replaceAll(RegExp(r'\D'), '');
+                  final isFocused = _otpFocusNode.hasFocus;
+                  final activeIndex = digits.length.clamp(0, 5);
+
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(6, (index) {
+                      final hasChar = index < digits.length;
+                      final isActive = isFocused && index == activeIndex;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        width: 45,
+                        height: 54,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: hasChar
+                              ? const Color(0xFFFFF5F9)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isActive
+                                ? const Color(0xfff50083)
+                                : (hasChar
+                                    ? const Color(0xfff50083).withValues(alpha: 0.45)
+                                    : Colors.grey.shade300),
+                            width: isActive ? 2 : 1.2,
+                          ),
+                        ),
+                        child: Text(
+                          hasChar ? digits[index] : '',
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      );
+                    }),
+                  );
+                },
+              ),
+            ),
+            // Single real 6-digit TextField overlaid with real hit bounds so
+            // Android/iOS/Web Autofill (oneTimeCode) & Paste work natively.
+            Positioned.fill(
+              child: TextField(
+                controller: _otpController,
+                focusNode: _otpFocusNode,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                maxLength: 6,
+                showCursor: false,
+                enableInteractiveSelection: true,
+                style: const TextStyle(
+                  color: Colors.transparent,
+                  fontSize: 24,
+                  letterSpacing: 32,
+                ),
+                cursorColor: Colors.transparent,
+                decoration: const InputDecoration(
+                  counterText: '',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  fillColor: Colors.transparent,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                onChanged: (value) {
+                  final digits = value.replaceAll(RegExp(r'\D'), '');
+                  if (digits != value) {
+                    _otpController.value = TextEditingValue(
+                      text: digits,
+                      selection: TextSelection.collapsed(offset: digits.length),
+                    );
+                  }
+                  if (digits.length == 6) {
+                    TextInput.finishAutofillContext(shouldSave: false);
+                    _otpFocusNode.unfocus();
+                    _submitWithContext(context);
+                  }
+                },
+              ),
+            ),
+          ],
         ),
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        onChanged: (value) {
-          if (value.isNotEmpty) {
-            if (index < 5) {
-              _focusNodes[index + 1].requestFocus();
-            } else {
-              _focusNodes[index].unfocus();
-              _submitWithContext(context);
-            }
-          } else {
-            if (index > 0) {
-              _focusNodes[index - 1].requestFocus();
-            }
-          }
-        },
       ),
     );
   }

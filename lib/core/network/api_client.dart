@@ -16,6 +16,10 @@ import 'package:limlit_new/modules/social/connections/friend/data/model/friends.
 import 'package:limlit_new/modules/social/profiles/data/model/profile_model.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_photo_item.dart';
 import 'package:limlit_new/modules/social/profiles/data/model/profile_post_response.dart';
+import 'package:limlit_new/modules/auth/data/models/auth_2fa_models.dart';
+import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
+import 'package:limlit_new/modules/social/notifications/data/models/notification_model.dart';
+import 'package:limlit_new/modules/social/search/data/models/search_models.dart';
 import 'package:limlit_new/modules/social/sound/data/model/sound_model.dart';
 import 'package:limlit_new/modules/social/stories/data/model/story_model.dart';
 
@@ -394,6 +398,215 @@ class ApiClient {
         statusCode: response.statusCode,
       );
     }
+  }
+
+  /// `GET /api/auth/google/login?mode=json` -> returns `data.auth_url`
+  Future<String> getGoogleAuthUrl() async {
+    final uri = Uri.parse("$baseUrl/auth/google/login").replace(
+      queryParameters: const {'mode': 'json'},
+    );
+    final response = await http.get(
+      uri,
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final data = body['data'];
+      final url = (data is Map ? (data['auth_url'] ?? data['url']) : null) ??
+          body['auth_url'] ??
+          body['url'] ??
+          '';
+      return url.toString().trim();
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to initialize Google login',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `POST /api/auth/google` (accepts `id_token`, `code` + `redirect_uri`, or `access_token`)
+  Future<Map<String, dynamic>> loginWithGoogle({
+    String? idToken,
+    String? code,
+    String? accessToken,
+    String? redirectUri,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/google");
+    final payload = <String, dynamic>{
+      if (idToken != null && idToken.trim().isNotEmpty)
+        'id_token': idToken.trim(),
+      if (code != null && code.trim().isNotEmpty) 'code': code.trim(),
+      if (accessToken != null && accessToken.trim().isNotEmpty)
+        'access_token': accessToken.trim(),
+      if (redirectUri != null && redirectUri.trim().isNotEmpty)
+        'redirect_uri': redirectUri.trim(),
+    };
+
+    final response = await http.post(
+      uri,
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(payload),
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return const <String, dynamic>{};
+    }
+
+    final suspendedInfo = _parseSuspendedResponse(response);
+    if (suspendedInfo.isSuspended) {
+      throw AccountSuspendedException(
+        reason: suspendedInfo.reason,
+        suspendedUntil: suspendedInfo.suspendedUntil,
+        message: _formatSuspendedMessage(suspendedInfo.reason),
+        statusCode: response.statusCode,
+      );
+    }
+
+    Map<String, dynamic> error = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) error = decoded;
+    } catch (_) {}
+    throw ApiException(
+      message: error['message']?.toString() ??
+          error['error']?.toString() ??
+          'Google login failed',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `POST /api/auth/user/login/verify-otp`
+  Future<Map<String, dynamic>> verifyLoginOtp({
+    required String challengeToken,
+    required String email,
+    required String otp,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/login/verify-otp");
+    final payload = {
+      'challenge_token': challengeToken.trim(),
+      'email': email.trim(),
+      'otp': otp.trim(),
+    };
+
+    final response = await http.post(
+      uri,
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(payload),
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    }
+
+    final suspendedInfo = _parseSuspendedResponse(response);
+    if (suspendedInfo.isSuspended) {
+      throw AccountSuspendedException(
+        reason: suspendedInfo.reason,
+        suspendedUntil: suspendedInfo.suspendedUntil,
+        message: _formatSuspendedMessage(suspendedInfo.reason),
+        statusCode: response.statusCode,
+      );
+    }
+
+    final data = body['data'] is Map ? body['data'] as Map : null;
+    final attemptsRemaining = _parseOptionalInt(
+      body['attempts_remaining'] ?? data?['attempts_remaining'],
+    );
+    final retryAfter = _parseOptionalInt(
+      body['retry_after_seconds'] ?? data?['retry_after_seconds'],
+    );
+    final msg = (body['message'] ?? body['error'] ?? 'Invalid verification code')
+        .toString()
+        .trim();
+
+    throw TwoFactorOtpException(
+      message: msg.isNotEmpty ? msg : 'Invalid verification code',
+      statusCode: response.statusCode,
+      attemptsRemaining: attemptsRemaining,
+      retryAfterSeconds: retryAfter,
+    );
+  }
+
+  /// `POST /api/auth/user/login/resend-otp`
+  Future<TwoFactorResendResult> resendLoginOtp({
+    required String challengeToken,
+    required String email,
+  }) async {
+    final uri = Uri.parse("$baseUrl/auth/user/login/resend-otp");
+    final payload = {
+      'challenge_token': challengeToken.trim(),
+      'email': email.trim(),
+    };
+
+    final response = await http.post(
+      uri,
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(payload),
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } catch (_) {}
+
+    final data = body['data'] is Map ? body['data'] as Map : null;
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final newToken = (data?['challenge_token'] ??
+              body['challenge_token'] ??
+              challengeToken)
+          .toString()
+          .trim();
+      final retryAfter = _parseOptionalInt(
+            data?['retry_after_seconds'] ?? body['retry_after_seconds'],
+          ) ??
+          30;
+      return TwoFactorResendResult(
+        challengeToken: newToken,
+        message: body['message']?.toString() ?? 'Verification code resent.',
+        retryAfterSeconds: retryAfter > 0 ? retryAfter : 30,
+      );
+    }
+
+    final retryAfter = _parseOptionalInt(
+      body['retry_after_seconds'] ?? data?['retry_after_seconds'],
+    );
+    final msg = (body['message'] ?? body['error'] ?? 'Could not resend OTP')
+        .toString()
+        .trim();
+
+    throw TwoFactorOtpException(
+      message: msg.isNotEmpty ? msg : 'Could not resend OTP',
+      statusCode: response.statusCode,
+      retryAfterSeconds: retryAfter,
+    );
   }
 
   Future<Map<String, dynamic>> registerUser({
@@ -1511,15 +1724,27 @@ class ApiClient {
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         String errMsg = response.body;
+        bool isProfileLocked = false;
         try {
           final parsed = jsonDecode(response.body);
-          if (parsed is Map && parsed['message'] != null) {
-            errMsg = parsed['message'].toString();
+          if (parsed is Map) {
+            if (parsed['message'] != null &&
+                parsed['message'].toString().trim().isNotEmpty) {
+              errMsg = parsed['message'].toString().trim();
+            }
+            isProfileLocked = parsed['is_profile_locked'] == true ||
+                (response.statusCode == 403 &&
+                    errMsg.toLowerCase().contains('locked'));
           }
         } catch (_) {}
+        if (response.statusCode == 403 &&
+            errMsg.toLowerCase().contains('locked')) {
+          isProfileLocked = true;
+        }
         throw ApiException(
           message: errMsg,
           statusCode: response.statusCode,
+          isProfileLocked: isProfileLocked,
         );
       }
 
@@ -6588,13 +6813,604 @@ class ApiClient {
       statusCode: response.statusCode,
     );
   }
+
+  // ================= UNIFIED SEARCH APIS =================
+
+  Uri _buildSearchUri({
+    required String query,
+    required String type,
+    int? page,
+    int limit = 15,
+    String? mediaType,
+  }) {
+    final base = Uri.parse("$baseUrl/search");
+    final params = <String, String>{
+      'q': query.trim(),
+      'type': type,
+      'limit': limit.toString(),
+      if (page != null) 'page': page.toString(),
+      if (mediaType != null && mediaType.trim().isNotEmpty)
+        'media_type': mediaType.trim(),
+    };
+    return base.replace(queryParameters: params);
+  }
+
+  List<Map<String, dynamic>> _extractSearchList(
+    Map<String, dynamic> body,
+    List<String> preferredKeys,
+  ) {
+    final rawData = body['data'];
+    if (rawData is List) {
+      return rawData.whereType<Map<String, dynamic>>().toList();
+    }
+    if (rawData is Map<String, dynamic>) {
+      for (final key in [...preferredKeys, 'items', 'results', 'data']) {
+        final v = rawData[key];
+        if (v is List) {
+          return v.whereType<Map<String, dynamic>>().toList();
+        }
+      }
+    }
+    for (final key in [...preferredKeys, 'items', 'results']) {
+      final v = body[key];
+      if (v is List) {
+        return v.whereType<Map<String, dynamic>>().toList();
+      }
+    }
+    return const [];
+  }
+
+  ({int total, bool hasMore, SearchCounts? counts}) _extractSearchPagination(
+    Map<String, dynamic> body, {
+    required int page,
+    required int limit,
+    required int receivedCount,
+  }) {
+    final paging = body['pagination'] is Map<String, dynamic>
+        ? body['pagination'] as Map<String, dynamic>
+        : (body['meta'] is Map<String, dynamic>
+            ? body['meta'] as Map<String, dynamic>
+            : (body['paging'] is Map<String, dynamic>
+                ? body['paging'] as Map<String, dynamic>
+                : null));
+    final countsMap = body['counts'] is Map<String, dynamic>
+        ? body['counts'] as Map<String, dynamic>
+        : null;
+    final counts = countsMap != null ? SearchCounts.fromJson(countsMap) : null;
+
+    int total = 0;
+    for (final raw in [
+      body['total'],
+      body['total_count'],
+      paging?['total'],
+      paging?['total_count'],
+      paging?['total_items'],
+    ]) {
+      if (raw is num) {
+        total = raw.toInt();
+        break;
+      }
+    }
+
+    bool? explicitHasMore;
+    for (final raw in [
+      body['has_next_page'],
+      body['has_more'],
+      paging?['has_next_page'],
+      paging?['has_more'],
+    ]) {
+      if (raw is bool) {
+        explicitHasMore = raw;
+        break;
+      }
+    }
+
+    if (explicitHasMore == null) {
+      final nextPage = body['next_page'] ?? paging?['next_page'];
+      if (nextPage is num) {
+        explicitHasMore = nextPage.toInt() > page;
+      } else if (nextPage is String && nextPage.trim().isNotEmpty) {
+        final parsed = int.tryParse(nextPage.trim());
+        explicitHasMore = parsed != null ? parsed > page : true;
+      }
+    }
+
+    if (explicitHasMore == null) {
+      final totalPages = body['total_pages'] ?? paging?['total_pages'];
+      if (totalPages is num && totalPages.toInt() > 0) {
+        explicitHasMore = page < totalPages.toInt();
+      }
+    }
+
+    final hasMore = explicitHasMore ??
+        (total > 0 ? (page * limit) < total : receivedCount >= limit);
+
+    return (total: total, hasMore: hasMore, counts: counts);
+  }
+
+  /// `GET /api/search?q=<keyword>&type=all&limit=10`
+  Future<UnifiedSearchResponse> searchUnified({
+    required String accessToken,
+    required String query,
+    int limit = 10,
+  }) async {
+    final uri = _buildSearchUri(query: query, type: 'all', limit: limit);
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return UnifiedSearchResponse.fromJson(body);
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to search',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `GET /api/search?q=<keyword>&type=users&page=1&limit=15`
+  Future<PaginatedSearchResult<SearchUserItem>> searchUsers({
+    required String accessToken,
+    required String query,
+    int page = 1,
+    int limit = 15,
+  }) async {
+    final uri = _buildSearchUri(
+      query: query,
+      type: 'users',
+      page: page,
+      limit: limit,
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final rawList = _extractSearchList(body, const ['users']);
+      final items = rawList
+          .map(SearchUserItem.fromJson)
+          .where((u) => u.id.isNotEmpty)
+          .toList();
+      final meta = _extractSearchPagination(
+        body,
+        page: page,
+        limit: limit,
+        receivedCount: items.length,
+      );
+      return PaginatedSearchResult<SearchUserItem>(
+        items: items,
+        page: page,
+        limit: limit,
+        total: meta.total > 0 ? meta.total : items.length,
+        hasMore: meta.hasMore,
+        counts: meta.counts,
+      );
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to search people',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `GET /api/search?q=<keyword>&type=posts|reels|photos&page=1&limit=15`
+  Future<PaginatedSearchResult<PostModel>> searchPosts({
+    required String accessToken,
+    required String query,
+    String type = 'posts',
+    String? mediaType,
+    int page = 1,
+    int limit = 15,
+  }) async {
+    final uri = _buildSearchUri(
+      query: query,
+      type: type,
+      mediaType: mediaType,
+      page: page,
+      limit: limit,
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final rawList = _extractSearchList(
+        body,
+        [type, 'posts', 'reels', 'photos'],
+      );
+      final items = rawList
+          .map(PostModel.fromJson)
+          .where((p) => p.id.isNotEmpty)
+          .toList();
+      final meta = _extractSearchPagination(
+        body,
+        page: page,
+        limit: limit,
+        receivedCount: items.length,
+      );
+      return PaginatedSearchResult<PostModel>(
+        items: items,
+        page: page,
+        limit: limit,
+        total: meta.total > 0 ? meta.total : items.length,
+        hasMore: meta.hasMore,
+        counts: meta.counts,
+      );
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to search posts',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `GET /api/search?q=<keyword>&type=groups&page=1&limit=15`
+  Future<PaginatedSearchResult<GroupModel>> searchGroups({
+    required String accessToken,
+    required String query,
+    int page = 1,
+    int limit = 15,
+  }) async {
+    final uri = _buildSearchUri(
+      query: query,
+      type: 'groups',
+      page: page,
+      limit: limit,
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final rawList = _extractSearchList(body, const ['groups']);
+      final items = rawList
+          .map(GroupModel.fromJson)
+          .where((g) => g.id.isNotEmpty)
+          .toList();
+      final meta = _extractSearchPagination(
+        body,
+        page: page,
+        limit: limit,
+        receivedCount: items.length,
+      );
+      return PaginatedSearchResult<GroupModel>(
+        items: items,
+        page: page,
+        limit: limit,
+        total: meta.total > 0 ? meta.total : items.length,
+        hasMore: meta.hasMore,
+        counts: meta.counts,
+      );
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to search groups',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `GET /api/search?q=<keyword>&type=hashtags&page=1&limit=15`
+  Future<PaginatedSearchResult<SearchHashtagItem>> searchHashtags({
+    required String accessToken,
+    required String query,
+    int page = 1,
+    int limit = 15,
+  }) async {
+    final uri = _buildSearchUri(
+      query: query,
+      type: 'hashtags',
+      page: page,
+      limit: limit,
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final rawList = _extractSearchList(body, const ['hashtags']);
+      final items = rawList
+          .map(SearchHashtagItem.fromJson)
+          .where((h) => h.cleanName.isNotEmpty)
+          .toList();
+      final meta = _extractSearchPagination(
+        body,
+        page: page,
+        limit: limit,
+        receivedCount: items.length,
+      );
+      return PaginatedSearchResult<SearchHashtagItem>(
+        items: items,
+        page: page,
+        limit: limit,
+        total: meta.total > 0 ? meta.total : items.length,
+        hasMore: meta.hasMore,
+        counts: meta.counts,
+      );
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to search hashtags',
+      statusCode: response.statusCode,
+    );
+  }
+
+  // ================= NOTIFICATIONS APIS =================
+
+  /// `GET /api/notifications/unread-count`
+  Future<int> getNotificationUnreadCount(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/notifications/unread-count");
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final data = body['data'];
+      final raw = body['unread_count'] ??
+          body['count'] ??
+          (data is Map ? (data['unread_count'] ?? data['count']) : data);
+      if (raw is num) return raw.toInt();
+      if (raw is String) return int.tryParse(raw.trim()) ?? 0;
+      return 0;
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to load unread count',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `GET /api/notifications?page=1&limit=20`
+  Future<NotificationsPageResult> getNotifications({
+    required String accessToken,
+    int page = 1,
+    int limit = 20,
+  }) async {
+    final uri = Uri.parse("$baseUrl/notifications").replace(
+      queryParameters: {
+        'page': page.toString(),
+        'limit': limit.toString(),
+      },
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return NotificationsPageResult.fromJson(
+        body,
+        page: page,
+        limit: limit,
+      );
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to load notifications',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `PUT /api/notifications/{id}/read`
+  Future<int?> markNotificationAsRead(
+    String accessToken,
+    String notificationId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/notifications/$notificationId/read");
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        body = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final data = body['data'];
+      final raw = body['unread_count'] ??
+          (data is Map ? data['unread_count'] : null);
+      if (raw is num) return raw.toInt();
+      if (raw is String) return int.tryParse(raw.trim());
+      return null;
+    }
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to mark as read',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `PUT /api/notifications/read-all`
+  Future<bool> markAllNotificationsAsRead(String accessToken) async {
+    final uri = Uri.parse("$baseUrl/notifications/read-all");
+    final response = await http.put(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return true;
+    }
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } catch (_) {}
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to mark all as read',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// `DELETE /api/notifications/{id}`
+  Future<bool> deleteNotification(
+    String accessToken,
+    String notificationId,
+  ) async {
+    final uri = Uri.parse("$baseUrl/notifications/$notificationId");
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      },
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return true;
+    }
+    Map<String, dynamic> body = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } catch (_) {}
+    throw ApiException(
+      message: body['message']?.toString() ?? 'Failed to delete notification',
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// Attempts to fetch a single post by ID (`GET /api/posts/{id}` with
+  /// fallback to `GET /api/post/{id}`), returning null if unavailable.
+  Future<PostModel?> getPostById(String accessToken, String postId) async {
+    final cleanId = postId.trim();
+    if (cleanId.isEmpty) return null;
+    final candidates = [
+      Uri.parse("$baseUrl/posts/$cleanId"),
+      Uri.parse("$baseUrl/post/$cleanId"),
+    ];
+    for (final uri in candidates) {
+      try {
+        final response = await http.get(
+          uri,
+          headers: {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $accessToken',
+          },
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            final raw = decoded['data'] is Map<String, dynamic>
+                ? decoded['data'] as Map<String, dynamic>
+                : (decoded['post'] is Map<String, dynamic>
+                    ? decoded['post'] as Map<String, dynamic>
+                    : decoded);
+            final post = PostModel.fromJson(raw);
+            if (post.id.isNotEmpty) return post;
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
 }
 
 class ApiException implements Exception {
   final String message;
   final int statusCode;
+  final bool isProfileLocked;
 
-  ApiException({required this.message, required this.statusCode});
+  ApiException({
+    required this.message,
+    required this.statusCode,
+    this.isProfileLocked = false,
+  });
 
   @override
   String toString() => "ApiException($statusCode): $message";

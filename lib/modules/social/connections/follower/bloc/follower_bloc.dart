@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_event.dart';
 import 'package:limlit_new/modules/social/connections/follower/bloc/follower_state.dart';
@@ -14,7 +15,13 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
 
   FollowerBloc(this.repository) : super(FollowerState()) {
     on<FetchFollowers>((event, emit) async {
-      emit(state.copyWith(isLoadingFollowers: true, errorMessage: null));
+      emit(
+        state.copyWith(
+          isLoadingFollowers: true,
+          isProfileLocked: false,
+          errorMessage: null,
+        ),
+      );
       try {
         final result = await repository.getFollowersSummary(
           event.userId,
@@ -26,6 +33,20 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
             followers: resolved,
             otherFollowersCount: result.otherCount,
             isLoadingFollowers: false,
+            isProfileLocked: false,
+          ),
+        );
+      } on ApiException catch (e) {
+        final locked = e.isProfileLocked || e.statusCode == 403;
+        emit(
+          state.copyWith(
+            isLoadingFollowers: false,
+            isProfileLocked: locked,
+            errorMessage: locked
+                ? (e.message.trim().isNotEmpty
+                    ? e.message.trim()
+                    : 'This profile is locked. Only friends can view this list.')
+                : e.message,
           ),
         );
       } catch (e) {
@@ -36,7 +57,13 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
     });
 
     on<FetchFollowings>((event, emit) async {
-      emit(state.copyWith(isLoadingFollowings: true, errorMessage: null));
+      emit(
+        state.copyWith(
+          isLoadingFollowings: true,
+          isProfileLocked: false,
+          errorMessage: null,
+        ),
+      );
       try {
         final data = await repository.getFollowingsOfUser(
           event.userId,
@@ -46,7 +73,26 @@ class FollowerBloc extends Bloc<FollowerEvent, FollowerState> {
         final resolved = (currentUserId != null && currentUserId == event.userId)
             ? data
             : await _applyViewerFollowState(data);
-        emit(state.copyWith(followings: resolved, isLoadingFollowings: false));
+        emit(
+          state.copyWith(
+            followings: resolved,
+            isLoadingFollowings: false,
+            isProfileLocked: false,
+          ),
+        );
+      } on ApiException catch (e) {
+        final locked = e.isProfileLocked || e.statusCode == 403;
+        emit(
+          state.copyWith(
+            isLoadingFollowings: false,
+            isProfileLocked: locked,
+            errorMessage: locked
+                ? (e.message.trim().isNotEmpty
+                    ? e.message.trim()
+                    : 'This profile is locked. Only friends can view this list.')
+                : e.message,
+          ),
+        );
       } catch (e) {
         emit(
           state.copyWith(

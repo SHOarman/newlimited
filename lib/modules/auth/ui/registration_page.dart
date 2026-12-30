@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -276,6 +277,7 @@ class RegisterPage extends StatelessWidget {
         listener: (context, state) {
           print('AuthState changed: $state');
           if (state is AuthRegistrationSuccess) {
+            TextInput.finishAutofillContext();
             Fluttertoast.showToast(msg: 'Registration successful');
             context.push(
               '/email_verification',
@@ -343,9 +345,10 @@ class RegisterPage extends StatelessWidget {
               horizontal: 30.0,
               vertical: 10.0,
             ),
-            child: Form(
-              key: _formKey,
-              child: GestureDetector(
+            child: AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: GestureDetector(
                 onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
                 behavior: HitTestBehavior.opaque,
                 child: Column(
@@ -387,6 +390,8 @@ class RegisterPage extends StatelessWidget {
                       controller: _fullNameCtrl,
                       hint: 'Type Your Full Name',
                       icon: Icons.person_outline,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
                       validator: (value) => value!.isEmpty ? 'Full name required' : null,
                     ),
                     const SizedBox(height: 15),
@@ -412,6 +417,10 @@ class RegisterPage extends StatelessWidget {
                                       _countryCodeNotifier.value = value;
                                     },
                                     keyboardType: TextInputType.phone,
+                                    textInputAction: TextInputAction.next,
+                                    autofillHints: const [
+                                      AutofillHints.telephoneNumberCountryCode,
+                                    ],
                                     style: const TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.bold,
@@ -484,6 +493,11 @@ class RegisterPage extends StatelessWidget {
                             hint: 'Phone Number',
                             icon: Icons.phone_android_outlined,
                             keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const [
+                              AutofillHints.telephoneNumber,
+                              AutofillHints.telephoneNumberNational,
+                            ],
                             validator: (value) => value!.isEmpty ? 'Phone required' : null,
                           ),
                         ),
@@ -496,6 +510,8 @@ class RegisterPage extends StatelessWidget {
                       hint: 'Email',
                       icon: Icons.email_outlined,
                       keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
                       validator: (value) => !value!.contains('@') ? 'Invalid email' : null,
                     ),
                     const SizedBox(height: 15),
@@ -631,6 +647,7 @@ class RegisterPage extends StatelessWidget {
                     const SizedBox(height: 20),
                   ],
                 ),
+              ),
               ),
             ),
           ),
@@ -785,9 +802,10 @@ class RegisterPage extends StatelessWidget {
                           color: Colors.white,
                           child: SingleChildScrollView(
                             padding: const EdgeInsets.symmetric(horizontal: 55.0, vertical: 30.0),
-                            child: Form(
-                              key: _formKey,
-                              child: Column(
+                            child: AutofillGroup(
+                              child: Form(
+                                key: _formKey,
+                                child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   // Back button
@@ -838,6 +856,8 @@ class RegisterPage extends StatelessWidget {
                                     controller: _fullNameCtrl,
                                     hint: 'Type Your Full Name',
                                     icon: Icons.person_outline,
+                                    textInputAction: TextInputAction.next,
+                                    autofillHints: const [AutofillHints.name],
                                     validator: (value) => value!.isEmpty ? 'Full name required' : null,
                                   ),
                                   const SizedBox(height: 16),
@@ -860,6 +880,10 @@ class RegisterPage extends StatelessWidget {
                                                  _countryCodeNotifier.value = value;
                                                },
                                                keyboardType: TextInputType.phone,
+                                               textInputAction: TextInputAction.next,
+                                               autofillHints: const [
+                                                 AutofillHints.telephoneNumberCountryCode,
+                                               ],
                                                style: const TextStyle(
                                                  fontSize: 14,
                                                  fontWeight: FontWeight.bold,
@@ -912,6 +936,11 @@ class RegisterPage extends StatelessWidget {
                                            hint: 'Phone Number',
                                            icon: Icons.phone_android_outlined,
                                            keyboardType: TextInputType.phone,
+                                           textInputAction: TextInputAction.next,
+                                           autofillHints: const [
+                                             AutofillHints.telephoneNumber,
+                                             AutofillHints.telephoneNumberNational,
+                                           ],
                                            validator: (value) => value!.isEmpty ? 'Phone required' : null,
                                          ),
                                        ),
@@ -924,6 +953,8 @@ class RegisterPage extends StatelessWidget {
                                     hint: 'Email',
                                     icon: Icons.email_outlined,
                                     keyboardType: TextInputType.emailAddress,
+                                    textInputAction: TextInputAction.next,
+                                    autofillHints: const [AutofillHints.email],
                                     validator: (value) => !value!.contains('@') ? 'Invalid email' : null,
                                   ),
                                   const SizedBox(height: 16),
@@ -1028,6 +1059,7 @@ class RegisterPage extends StatelessWidget {
                                   ),
                                 ],
                               ),
+                              ),
                             ),
                           ),
                         ),
@@ -1091,6 +1123,8 @@ class RegisterPage extends StatelessWidget {
               return TextFormField(
                 controller: _passwordCtrl,
                 obscureText: isObscured,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.newPassword],
                 validator: (value) {
                   if (value == null || value.isEmpty) {
                     return 'Password is required';
@@ -1254,6 +1288,8 @@ class RegisterPage extends StatelessWidget {
               return TextFormField(
                 controller: _confirmPasswordCtrl,
                 obscureText: isObscured,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.newPassword],
                 validator: (value) {
                   if (value == null || value.isEmpty) {
                     return 'Confirm Password is required';
@@ -1407,6 +1443,8 @@ class RegisterPage extends StatelessWidget {
     required IconData icon,
     bool isPassword = false,
     TextInputType keyboardType = TextInputType.text,
+    TextInputAction? textInputAction,
+    Iterable<String>? autofillHints,
     String? Function(String?)? validator,
     void Function(String)? onChanged,
   }) {
@@ -1420,6 +1458,8 @@ class RegisterPage extends StatelessWidget {
         controller: controller,
         obscureText: isPassword,
         keyboardType: keyboardType,
+        textInputAction: textInputAction,
+        autofillHints: autofillHints,
         validator: validator,
         style: const TextStyle(fontSize: 14),
         decoration: InputDecoration(

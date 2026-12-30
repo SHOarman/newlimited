@@ -1,4 +1,5 @@
 import 'package:limlit_new/core/network/api_client.dart';
+import 'package:limlit_new/modules/auth/data/models/auth_2fa_models.dart';
 
 class AuthRemoteDataSource {
   final ApiClient apiClient;
@@ -7,6 +8,42 @@ class AuthRemoteDataSource {
 
   Future<Map<String, dynamic>> login(String email, String password) async {
     return apiClient.login(identifier: email, password: password);
+  }
+
+  Future<Map<String, dynamic>> loginWithGoogle({
+    String? idToken,
+    String? code,
+    String? accessToken,
+    String? redirectUri,
+  }) async {
+    return apiClient.loginWithGoogle(
+      idToken: idToken,
+      code: code,
+      accessToken: accessToken,
+      redirectUri: redirectUri,
+    );
+  }
+
+  Future<Map<String, dynamic>> verifyLoginOtp({
+    required String challengeToken,
+    required String email,
+    required String otp,
+  }) async {
+    return apiClient.verifyLoginOtp(
+      challengeToken: challengeToken,
+      email: email,
+      otp: otp,
+    );
+  }
+
+  Future<TwoFactorResendResult> resendLoginOtp({
+    required String challengeToken,
+    required String email,
+  }) async {
+    return apiClient.resendLoginOtp(
+      challengeToken: challengeToken,
+      email: email,
+    );
   }
 
   Future<void> logout({

@@ -1,3 +1,5 @@
+import 'package:limlit_new/modules/auth/data/models/auth_2fa_models.dart';
+
 abstract class AuthState {}
 
 // this is for showing form
@@ -8,6 +10,12 @@ class AuthLoading extends AuthState {}
 
 // this is for navigating to login (after verify)
 class AuthSuccess extends AuthState {}
+
+// Step 1 of 2FA login completed -> navigate to 2FA OTP screen
+class AuthTwoFactorRequired extends AuthState {
+  final TwoFactorChallenge challenge;
+  AuthTwoFactorRequired(this.challenge);
+}
 
 // registration done — carry token to email verification page
 class AuthRegistrationSuccess extends AuthState {

@@ -113,76 +113,154 @@ class _FollowerListPageState extends State<FollowerListPage> {
                 ],
               ),
             ),
-            body: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0,
-                    vertical: 10.0,
-                  ),
-                  child: ValueListenableBuilder<String>(
-                    valueListenable: _searchQueryNotifier,
-                    builder: (context, searchQuery, _) {
-                      return TextField(
-                        controller: _searchController,
-                        onChanged: (value) =>
-                            _onSearchChanged(blocContext, value),
-                        decoration: InputDecoration(
-                          hintText: "Search connections...",
-                          hintStyle: const TextStyle(
-                            color: Colors.grey,
-                            fontSize: 14,
-                          ),
-                          prefixIcon: const Icon(
-                            Icons.search,
-                            color: FollowerListPage.primaryColor,
-                          ),
-                          suffixIcon: searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(
-                                    Icons.clear,
-                                    color: Colors.grey,
-                                  ),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _onSearchChanged(blocContext, "");
-                                  },
-                                )
-                              : null,
-                          filled: true,
-                          fillColor: const Color(0xFFF3F3F3),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 0,
-                            horizontal: 16,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(30),
-                            borderSide: BorderSide.none,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(30),
-                            borderSide: BorderSide.none,
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(30),
-                            borderSide: const BorderSide(
-                              color: FollowerListPage.primaryColor,
-                              width: 1.5,
+            body: BlocBuilder<FollowerBloc, FollowerState>(
+              builder: (context, state) {
+                if (state.isProfileLocked) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28.0),
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 380),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 28,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF5F8),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: FollowerListPage.primaryColor.withValues(
+                              alpha: 0.18,
                             ),
                           ),
                         ),
-                      );
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: ValueListenableBuilder<String>(
-                    valueListenable: _searchQueryNotifier,
-                    builder: (context, searchQuery, _) {
-                      return BlocBuilder<FollowerBloc, FollowerState>(
-                        builder: (context, state) {
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 60,
+                              height: 60,
+                              decoration: BoxDecoration(
+                                color: FollowerListPage.primaryColor.withValues(
+                                  alpha: 0.12,
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 30,
+                                color: FollowerListPage.primaryColor,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'This profile is locked',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              (state.errorMessage != null &&
+                                      state.errorMessage!.trim().isNotEmpty)
+                                  ? state.errorMessage!.trim()
+                                  : 'Only friends can view this list.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                height: 1.45,
+                                color: Color(0xFF4B5563),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16.0,
+                        vertical: 10.0,
+                      ),
+                      child: ValueListenableBuilder<String>(
+                        valueListenable: _searchQueryNotifier,
+                        builder: (context, searchQuery, _) {
+                          return TextField(
+                            controller: _searchController,
+                            onChanged: (value) =>
+                                _onSearchChanged(blocContext, value),
+                            decoration: InputDecoration(
+                              hintText: "Search connections...",
+                              hintStyle: const TextStyle(
+                                color: Colors.grey,
+                                fontSize: 14,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search,
+                                color: FollowerListPage.primaryColor,
+                              ),
+                              suffixIcon: searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(
+                                        Icons.clear,
+                                        color: Colors.grey,
+                                      ),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        _onSearchChanged(blocContext, "");
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: const Color(0xFFF3F3F3),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 0,
+                                horizontal: 16,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(30),
+                                borderSide: BorderSide.none,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(30),
+                                borderSide: BorderSide.none,
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(30),
+                                borderSide: const BorderSide(
+                                  color: FollowerListPage.primaryColor,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: ValueListenableBuilder<String>(
+                        valueListenable: _searchQueryNotifier,
+                        builder: (context, searchQuery, _) {
                           if (state.errorMessage != null) {
-                            return Center(child: Text(state.errorMessage!));
+                            return Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24.0),
+                                child: Text(
+                                  state.errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFF4B5563),
+                                  ),
+                                ),
+                              ),
+                            );
                           }
 
                           return TabBarView(
@@ -205,11 +283,11 @@ class _FollowerListPageState extends State<FollowerListPage> {
                             ],
                           );
                         },
-                      );
-                    },
-                  ),
-                ),
-              ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
           ),

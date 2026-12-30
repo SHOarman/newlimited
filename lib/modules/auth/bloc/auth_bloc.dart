@@ -12,6 +12,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
   AuthBloc(this.repository) : super(AuthInitial()) {
     on<LoginRequested>(_onLogin);
+    on<GoogleLoginRequested>(_onGoogleLogin);
     on<LogoutRequested>(_onLogout);
     on<RegistrationRequested>(_onRegistration);
     on<SendEmailVerificationRequest>(_onSendEmailVerification);
@@ -44,8 +45,47 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthLoading());
 
     try {
-      await repository.login(email: event.email, password: event.password);
-      emit(AuthSuccess());
+      final result = await repository.login(
+        email: event.email,
+        password: event.password,
+      );
+      if (result.requires2fa && result.challenge != null) {
+        emit(AuthTwoFactorRequired(result.challenge!));
+      } else {
+        emit(AuthSuccess());
+      }
+    } on AccountSuspendedException catch (e) {
+      emit(
+        AuthFailure(
+          e.message,
+          isSuspended: true,
+          suspendedReason: e.reason,
+          suspendedUntil: e.suspendedUntil,
+        ),
+      );
+    } catch (e) {
+      emit(AuthFailure(getCleanErrorMessage(e)));
+    }
+  }
+
+  Future<void> _onGoogleLogin(
+    GoogleLoginRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+
+    try {
+      final result = await repository.loginWithGoogle(
+        idToken: event.idToken,
+        code: event.code,
+        accessToken: event.accessToken,
+        redirectUri: event.redirectUri,
+      );
+      if (result.requires2fa && result.challenge != null) {
+        emit(AuthTwoFactorRequired(result.challenge!));
+      } else {
+        emit(AuthSuccess());
+      }
     } on AccountSuspendedException catch (e) {
       emit(
         AuthFailure(

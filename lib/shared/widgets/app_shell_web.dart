@@ -26,6 +26,7 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart' hide FetchF
 import 'package:limlit_new/modules/social/posts/create/ui/create_post_page.dart' deferred as create_post;
 import 'package:limlit_new/modules/admin/ui/supper_admin_page.dart';
 import 'package:limlit_new/modules/admin/ui/school_admin_page.dart';
+import 'package:limlit_new/modules/social/notifications/ui/widgets/notification_bell_button.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
 class AppShellWeb extends StatelessWidget {
@@ -501,8 +502,9 @@ class AppShellWeb extends StatelessWidget {
 
           // Topbar actions
           IconButton(
+            tooltip: 'Search Limlat',
             icon: Icon(Icons.search, color: textGreyColor, size: 22),
-            onPressed: () {},
+            onPressed: () => context.push(AppRoutes.search),
           ),
           IconButton(
             icon: Icon(Icons.people_outline, color: textGreyColor, size: 22),
@@ -514,27 +516,9 @@ class AppShellWeb extends StatelessWidget {
               Fluttertoast.showToast(msg: "Messaging will be added soon!");
             },
           ),
-          Stack(
-            alignment: Alignment.topRight,
-            children: [
-              IconButton(
-                icon: Icon(Icons.notifications_none, color: textGreyColor, size: 22),
-                onPressed: () {
-                  Fluttertoast.showToast(msg: "Notifications will be added soon!");
-                },
-              ),
-              Container(
-                margin: const EdgeInsets.only(top: 6, right: 6),
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(color: primaryColor, shape: BoxShape.circle),
-                constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-                child: const Text(
-                  '2',
-                  style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ],
+          NotificationBellButton(
+            iconColor: textGreyColor,
+            badgeColor: primaryColor,
           ),
           const SizedBox(width: 8),
 

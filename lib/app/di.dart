@@ -65,6 +65,7 @@ import 'package:limlit_new/modules/social/groups/bloc/group_bloc.dart';
 import 'package:limlit_new/modules/social/groups/data/group_remote_datasource.dart';
 import 'package:limlit_new/modules/social/groups/data/group_repository_impl.dart';
 import 'package:limlit_new/modules/social/groups/domain/group_repository.dart';
+import 'package:limlit_new/modules/social/notifications/notification_badge_controller.dart';
 
 final getIt = GetIt.instance;
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -78,6 +79,10 @@ void resetUserSessionState(
   bool loadFreshData = false,
 }) {
   ProfileBloc.clearCache();
+  NotificationBadgeController.instance.reset();
+  if (loadFreshData) {
+    NotificationBadgeController.instance.startPolling();
+  }
   final targetContext = context ?? appNavigatorKey.currentContext;
   if (targetContext == null || !targetContext.mounted) return;
 

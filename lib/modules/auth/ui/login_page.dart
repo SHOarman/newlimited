@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_state.dart';
+import 'package:limlit_new/modules/auth/data/google_auth_helper.dart';
 
 class LoginPage extends StatelessWidget {
   LoginPage({super.key});
@@ -56,7 +59,14 @@ class LoginPage extends StatelessWidget {
       child: Scaffold(
         body: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
+            if (state is AuthTwoFactorRequired) {
+              TextInput.finishAutofillContext();
+              context.read<AuthBloc>().add(ResetAuthStatus());
+              context.push(AppRoutes.loginTwoFactor, extra: state.challenge);
+              return;
+            }
             if (state is AuthSuccess) {
+              TextInput.finishAutofillContext();
               resetUserSessionState(context, loadFreshData: true);
               Fluttertoast.showToast(msg: 'Login successful');
               context.go('/home');
@@ -320,7 +330,11 @@ class LoginPage extends StatelessWidget {
                   TextFormField(
                     controller: _emailController,
                     validator: validateIdentifier,
-                    autofillHints: const [AutofillHints.username],
+                    autofillHints: const [
+                      AutofillHints.email,
+                      AutofillHints.username,
+                    ],
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
                       enabledBorder: OutlineInputBorder(
@@ -347,7 +361,7 @@ class LoginPage extends StatelessWidget {
                       prefixIcon: const Icon(Icons.person_outline, color: Color(0xffF50083), size: 20),
                       
                     ),
-                    keyboardType: TextInputType.text,
+                    keyboardType: TextInputType.emailAddress,
                     style: const TextStyle(fontSize: 14),
                   ),
                   const SizedBox(height: 15),
@@ -366,6 +380,7 @@ class LoginPage extends StatelessWidget {
                           return null;
                         },
                         autofillHints: const [AutofillHints.password],
+                        textInputAction: TextInputAction.done,
                         decoration: InputDecoration(
                           contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
                           labelText: 'Password',
@@ -519,6 +534,69 @@ class LoginPage extends StatelessWidget {
             },
           ),
 
+
+          const SizedBox(height: 16),
+
+          Row(
+            children: [
+              Expanded(child: Divider(color: Colors.grey.shade300)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                child: Text(
+                  'or',
+                  style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                ),
+              ),
+              Expanded(child: Divider(color: Colors.grey.shade300)),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          OutlinedButton.icon(
+            onPressed: () => SocialAuthHelper.signInWithGoogle(context),
+            icon: SvgPicture.asset(
+              'assets/icons/google-icon-logo.svg',
+              width: 18,
+              height: 18,
+            ),
+            label: const Text(
+              'Continue with Google',
+              style: TextStyle(
+                color: Colors.black87,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: Colors.grey.shade300),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          OutlinedButton.icon(
+            onPressed: () =>
+                SocialAuthHelper.showAppleNotAuthorizedDialog(context),
+            icon: const Icon(Icons.apple, size: 20, color: Colors.black),
+            label: const Text(
+              'Continue with Apple',
+              style: TextStyle(
+                color: Colors.black87,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: Colors.grey.shade300),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
 
           const SizedBox(height: 16),
 
@@ -775,7 +853,8 @@ class LoginPage extends StatelessWidget {
                                     
                                     // Apple Button
                                     OutlinedButton.icon(
-                                      onPressed: () {},
+                                      onPressed: () => SocialAuthHelper
+                                          .showAppleNotAuthorizedDialog(context),
                                       icon: const Icon(Icons.apple, size: 20, color: Colors.black),
                                       label: const Text('Continue with Apple', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.w600)),
                                       style: OutlinedButton.styleFrom(
@@ -790,7 +869,8 @@ class LoginPage extends StatelessWidget {
                                     
 
                                     OutlinedButton.icon(
-                                      onPressed: () {},
+                                      onPressed: () => SocialAuthHelper
+                                          .signInWithGoogle(context),
                                       icon: SvgPicture.asset("assets/icons/Google (1).svg"),
 
                                       label: const Text('Continue with Google', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.w600)),
@@ -827,6 +907,12 @@ class LoginPage extends StatelessWidget {
                                             TextFormField(
                                               controller: _emailController,
                                               validator: validateIdentifier,
+                                              keyboardType: TextInputType.emailAddress,
+                                              textInputAction: TextInputAction.next,
+                                              autofillHints: const [
+                                                AutofillHints.email,
+                                                AutofillHints.username,
+                                              ],
                                               decoration: InputDecoration(
                                                 labelText: 'Enter you Email',
                                                 prefixIcon: const Icon(Icons.mail_outline),
@@ -856,6 +942,10 @@ class LoginPage extends StatelessWidget {
                                                 return TextFormField(
                                                   controller: _passController,
                                                   obscureText: !isVisible,
+                                                  textInputAction: TextInputAction.done,
+                                                  autofillHints: const [
+                                                    AutofillHints.password,
+                                                  ],
                                                   validator: (value) {
                                                     if (value == null || value.trim().isEmpty) {
                                                       return 'Enter your password';

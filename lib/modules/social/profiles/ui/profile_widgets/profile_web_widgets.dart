@@ -21,7 +21,9 @@ import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_tabs_widgets.dart';
+import 'package:limlit_new/modules/social/profiles/ui/profile_widgets/profile_highlights.dart';
 import 'package:limlit_new/modules/social/moderation/block/ui/block_user_dialog.dart';
+import 'package:limlit_new/modules/social/notifications/ui/widgets/notification_bell_button.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class ProfileWebSidebar extends StatelessWidget {
@@ -227,33 +229,7 @@ class ProfileWebTopBar extends StatelessWidget {
       child: Row(
         children: [
           // Search input field with search icon on the right
-          Container(
-            width: 320,
-            height: 38,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFAFA),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: "Search Limlat",
-                      hintStyle: TextStyle(color: Colors.grey, fontSize: 13),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    onSubmitted: (value) {},
-                  ),
-                ),
-                const Icon(Icons.search, color: Colors.grey, size: 18),
-              ],
-            ),
-          ),
+          const _ProfileWebSearchInput(),
           const Spacer(),
           // Top bar actions
           IconButton(
@@ -268,25 +244,9 @@ class ProfileWebTopBar extends StatelessWidget {
             icon: Icon(Icons.chat_bubble_outline, color: Colors.grey[600], size: 22),
             onPressed: () {},
           ),
-          Stack(
-            alignment: Alignment.topRight,
-            children: [
-              IconButton(
-                icon: Icon(Icons.notifications_none, color: Colors.grey[600], size: 22),
-                onPressed: () {},
-              ),
-              Container(
-                margin: const EdgeInsets.only(top: 6, right: 6),
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(color: primaryColor, shape: BoxShape.circle),
-                constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-                child: const Text(
-                  '4',
-                  style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ],
+          NotificationBellButton(
+            iconColor: Colors.grey[600]!,
+            badgeColor: primaryColor,
           ),
           const SizedBox(width: 8),
           InkWell(
@@ -301,6 +261,67 @@ class ProfileWebTopBar extends StatelessWidget {
               child: user.profilePicture.isEmpty
                   ? const Icon(Icons.person, size: 16, color: Colors.grey)
                   : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileWebSearchInput extends StatefulWidget {
+  const _ProfileWebSearchInput();
+
+  @override
+  State<_ProfileWebSearchInput> createState() => _ProfileWebSearchInputState();
+}
+
+class _ProfileWebSearchInputState extends State<_ProfileWebSearchInput> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    context.push(AppRoutes.searchPath(query: _controller.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 320,
+      height: 38,
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAFAFA),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      padding: const EdgeInsets.only(left: 16.0, right: 6.0),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: "Search Limlat",
+                hintStyle: TextStyle(color: Colors.grey, fontSize: 13),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              onSubmitted: (_) => _openSearch(),
+            ),
+          ),
+          InkWell(
+            onTap: _openSearch,
+            borderRadius: BorderRadius.circular(16),
+            child: const Padding(
+              padding: EdgeInsets.all(6.0),
+              child: Icon(Icons.search, color: Colors.grey, size: 18),
             ),
           ),
         ],
@@ -629,143 +650,193 @@ class ProfileWebCoverAndHeader extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       // Stats: views, followers, following
-                      Wrap(
-                        spacing: 16.0,
-                        runSpacing: 4.0,
-                        children: [
-                          Builder(
-                            builder: (context) {
-                              final isOwnProfile = userId.isEmpty ||
-                                  (currentUserId != null &&
-                                      currentUserId!.isNotEmpty &&
-                                      (userId == currentUserId ||
-                                          user.id == currentUserId));
-                              final content = Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    "Profile Views: ",
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontSize: 13,
-                                    ),
+                      Builder(
+                        builder: (context) {
+                          final isOwnProfile = userId.isEmpty ||
+                              (currentUserId != null &&
+                                  currentUserId!.isNotEmpty &&
+                                  (userId == currentUserId ||
+                                      user.id == currentUserId));
+                          final bool isLockedForViewer =
+                              user.isProfileLocked &&
+                              !isOwnProfile &&
+                              user.friendshipStatus.toLowerCase() != 'accepted';
+
+                          Future<void> onFollowStatTap(int initialIndex) async {
+                            if (isLockedForViewer) {
+                              final messenger = ScaffoldMessenger.of(context);
+                              messenger.hideCurrentSnackBar();
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  behavior: SnackBarBehavior.floating,
+                                  backgroundColor: const Color(0xFF1F2937),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
-                                  Text(
-                                    formatCompactCount(user.profileViews),
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                      color: isOwnProfile
-                                          ? Colors.pinkAccent
-                                          : Colors.black87,
-                                    ),
+                                  content: const Row(
+                                    children: [
+                                      Icon(
+                                        Icons.lock_outline_rounded,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                      SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          'This profile is locked. Only friends can view this list.',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              );
-                              if (!isOwnProfile) return content;
-                              return InkWell(
-                                onTap: () {
-                                  context.push(
-                                    AppRoutes.profileViewersPath(
-                                      user.id,
-                                      userName: user.fullName,
-                                    ),
-                                  );
-                                },
-                                child: content,
-                              );
-                            },
-                          ),
-                          InkWell(
-                            onTap: () async {
-                              await context.push(
-                                AppRoutes.followersPath(
-                                  user.id,
-                                  fullName: user.fullName,
-                                  username: user.username,
-                                  initialIndex: 0,
                                 ),
                               );
-                              if (context.mounted) {
-                                final isOwn = userId.isEmpty ||
-                                    userId == currentUserId ||
-                                    user.id == currentUserId;
-                                context.read<ProfileBloc>().add(
-                                      isOwn
-                                          ? FetchProfileData(forceRefresh: true)
-                                          : FetchProfileDataById(
-                                              user.id,
-                                              forceRefresh: true,
-                                            ),
-                                    );
-                              }
-                            },
+                              return;
+                            }
+                            await context.push(
+                              AppRoutes.followersPath(
+                                user.id,
+                                fullName: user.fullName,
+                                username: user.username,
+                                initialIndex: initialIndex,
+                              ),
+                            );
+                            if (context.mounted) {
+                              context.read<ProfileBloc>().add(
+                                isOwnProfile
+                                    ? FetchProfileData(forceRefresh: true)
+                                    : FetchProfileDataById(
+                                        user.id,
+                                        forceRefresh: true,
+                                      ),
+                              );
+                            }
+                          }
+
+                          final viewsContent = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                "Profile Views: ",
+                                style: TextStyle(
+                                  color: Colors.grey[600],
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                formatCompactCount(user.profileViews),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: isOwnProfile
+                                      ? Colors.pinkAccent
+                                      : Colors.black87,
+                                ),
+                              ),
+                            ],
+                          );
+
+                          final followersStat = InkWell(
+                            onTap: () => onFollowStatTap(0),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
                                   "${formatCompactCount(user.followerCount)} ",
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: Colors.pinkAccent,
+                                  ),
                                 ),
                                 Text(
                                   "Followers",
-                                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                  style: TextStyle(
+                                    color: Colors.grey[600],
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                          InkWell(
-                            onTap: () async {
-                              await context.push(
-                                AppRoutes.followersPath(
-                                  user.id,
-                                  fullName: user.fullName,
-                                  username: user.username,
-                                  initialIndex: 1,
-                                ),
-                              );
-                              if (context.mounted) {
-                                final isOwn = userId.isEmpty ||
-                                    userId == currentUserId ||
-                                    user.id == currentUserId;
-                                context.read<ProfileBloc>().add(
-                                      isOwn
-                                          ? FetchProfileData(forceRefresh: true)
-                                          : FetchProfileDataById(
-                                              user.id,
-                                              forceRefresh: true,
-                                            ),
-                                    );
-                              }
-                            },
+                          );
+
+                          final followingStat = InkWell(
+                            onTap: () => onFollowStatTap(1),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
                                   "${formatCompactCount(user.followingCount)} ",
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: Colors.pinkAccent,
+                                  ),
                                 ),
                                 Text(
                                   "Following",
-                                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                  style: TextStyle(
+                                    color: Colors.grey[600],
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                          );
+
+                          return Wrap(
+                            spacing: 16.0,
+                            runSpacing: 4.0,
                             children: [
-                              Text(
-                                "${formatCompactCount(user.friendsCount > 0 ? user.friendsCount : (state.friends?.length ?? 0))} ",
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
-                              ),
-                              Text(
-                                "Connections",
-                                style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                              if (!isOwnProfile)
+                                viewsContent
+                              else
+                                InkWell(
+                                  onTap: () {
+                                    context.push(
+                                      AppRoutes.profileViewersPath(
+                                        user.id,
+                                        userName: user.fullName,
+                                      ),
+                                    );
+                                  },
+                                  child: viewsContent,
+                                ),
+                              if (isLockedForViewer)
+                                Tooltip(
+                                  message:
+                                      'This profile is locked. Only friends can view this list.',
+                                  child: followersStat,
+                                )
+                              else
+                                followersStat,
+                              if (isLockedForViewer)
+                                Tooltip(
+                                  message:
+                                      'This profile is locked. Only friends can view this list.',
+                                  child: followingStat,
+                                )
+                              else
+                                followingStat,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    "${formatCompactCount(user.friendsCount > 0 ? user.friendsCount : (state.friends?.length ?? 0))} ",
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.pinkAccent),
+                                  ),
+                                  Text(
+                                    "Connections",
+                                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                  ),
+                                ],
                               ),
                             ],
-                          ),
-                        ],
+                          );
+                        },
                       ),
                       if (user.bio.trim().isNotEmpty) ...[
                         const SizedBox(height: 12),
@@ -1099,85 +1170,107 @@ class ProfileWebHighlights extends StatelessWidget {
                   ),
                 ...highlights.map((highlight) {
                   final hasCover = highlight.coverMedia != null && highlight.coverMedia!.isNotEmpty;
-                  return _buildHighlightCircleItem(
+
+                  Future<void> playHighlight() async {
+                    try {
+                      Fluttertoast.showToast(msg: "Loading highlight...");
+                      final details = await getIt<HighlightRepository>().fetchHighlightDetails(highlight.id);
+                      if (details.stories.isEmpty) {
+                        Fluttertoast.showToast(msg: "This highlight is empty");
+                        return;
+                      }
+
+                      final List<StoryModel> storiesToPlay = details.stories.map((s) {
+                        return StoryModel(
+                          id: s.id,
+                          type: s.type,
+                          mediaUrl: s.media,
+                          thumbnailUrl: s.thumbnail,
+                          textMetadata: '',
+                          isViewed: true,
+                          allowComments: true,
+                          allowReactions: true,
+                          hasReacted: false,
+                          totalComments: 0,
+                          totalReactions: 0,
+                          totalViews: 0,
+                          videoDuration: 5,
+                          createdAt: s.createdAt,
+                          expiredAt: s.createdAt.add(const Duration(hours: 24)),
+                        );
+                      }).toList();
+
+                      if (context.mounted) {
+                        final group = UserStoryGroup(
+                          user: StoryUser(
+                            id: user.id,
+                            username: user.username,
+                            fullName: user.fullName,
+                            avatarUrl: user.profilePicture,
+                            isVerified: user.isVerified,
+                          ),
+                          latestStory: Story(
+                            id: storiesToPlay.first.id,
+                            isViewed: storiesToPlay.first.isViewed,
+                            thumbnailUrl: storiesToPlay.first.thumbnailUrl,
+                            type: storiesToPlay.first.type,
+                          ),
+                        );
+
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => StoryPlayerPage(
+                              stories: storiesToPlay,
+                              group: group,
+                              isHighlight: true,
+                            ),
+                          ),
+                        );
+                      }
+                    } on ApiException catch (e) {
+                      if (!context.mounted) return;
+                      if (e.statusCode == 404) {
+                        ProfileBloc.clearCache();
+                        context.read<ProfileBloc>().add(RemoveProfileHighlight(highlight.id));
+                        context.read<ProfileBloc>().add(
+                          isOwnProfile
+                              ? FetchProfileData(forceRefresh: true)
+                              : FetchProfileDataById(userId, forceRefresh: true),
+                        );
+                        Fluttertoast.showToast(msg: "Highlight was already deleted");
+                      } else if (e.statusCode == 403) {
+                        Fluttertoast.showToast(msg: "You do not have permission to view this highlight");
+                      } else {
+                        Fluttertoast.showToast(msg: e.message);
+                      }
+                    } catch (e) {
+                      Fluttertoast.showToast(msg: "Error opening highlight");
+                    }
+                  }
+
+                  return _WebHighlightCircleItem(
                     title: highlight.title,
                     imageUrl: hasCover ? highlight.coverMedia : null,
-                    onTap: () async {
-                      try {
-                        Fluttertoast.showToast(msg: "Loading highlight...");
-                        final details = await getIt<HighlightRepository>().fetchHighlightDetails(highlight.id);
-                        if (details.stories.isEmpty) {
-                          Fluttertoast.showToast(msg: "This highlight is empty");
-                          return;
-                        }
-                        
-                        final List<StoryModel> storiesToPlay = details.stories.map((s) {
-                          return StoryModel(
-                            id: s.id,
-                            type: s.type,
-                            mediaUrl: s.media,
-                            thumbnailUrl: s.thumbnail,
-                            textMetadata: '',
-                            isViewed: true,
-                            allowComments: true,
-                            allowReactions: true,
-                            hasReacted: false,
-                            totalComments: 0,
-                            totalReactions: 0,
-                            totalViews: 0,
-                            videoDuration: 5,
-                            createdAt: s.createdAt,
-                            expiredAt: s.createdAt.add(const Duration(hours: 24)),
-                          );
-                        }).toList();
-                        
-                        if (context.mounted) {
-                          final group = UserStoryGroup(
-                            user: StoryUser(
-                              id: user.id,
-                              username: user.username,
-                              fullName: user.fullName,
-                              avatarUrl: user.profilePicture,
-                              isVerified: user.isVerified,
-                            ),
-                            latestStory: Story(
-                              id: storiesToPlay.first.id,
-                              isViewed: storiesToPlay.first.isViewed,
-                              thumbnailUrl: storiesToPlay.first.thumbnailUrl,
-                              type: storiesToPlay.first.type,
-                            ),
-                          );
-                          
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => StoryPlayerPage(
-                                stories: storiesToPlay,
-                                group: group,
-                                isHighlight: true,
+                    primaryColor: primaryColor,
+                    isOwnProfile: isOwnProfile,
+                    onTap: playHighlight,
+                    onOptionsTap: isOwnProfile
+                        ? () => showHighlightOptionsModal(
+                              context: context,
+                              highlight: highlight,
+                              onPlay: playHighlight,
+                              onEdit: () => _showEditHighlightDialog(
+                                context,
+                                highlight,
+                                isOwnProfile: isOwnProfile,
                               ),
-                            ),
-                          );
-                        }
-                      } on ApiException catch (e) {
-                        if (!context.mounted) return;
-                        if (e.statusCode == 404) {
-                          ProfileBloc.clearCache();
-                          context.read<ProfileBloc>().add(RemoveProfileHighlight(highlight.id));
-                          context.read<ProfileBloc>().add(
-                            isOwnProfile
-                                ? FetchProfileData(forceRefresh: true)
-                                : FetchProfileDataById(userId, forceRefresh: true),
-                          );
-                          Fluttertoast.showToast(msg: "Highlight was already deleted");
-                        } else if (e.statusCode == 403) {
-                          Fluttertoast.showToast(msg: "You do not have permission to view this highlight");
-                        } else {
-                          Fluttertoast.showToast(msg: e.message);
-                        }
-                      } catch (e) {
-                        Fluttertoast.showToast(msg: "Error opening highlight");
-                      }
-                    },
+                              onDelete: () => _confirmDeleteHighlight(
+                                context,
+                                highlight,
+                                isOwnProfile: isOwnProfile,
+                              ),
+                            )
+                        : null,
                   );
                 }),
               ],
@@ -1188,45 +1281,273 @@ class ProfileWebHighlights extends StatelessWidget {
     );
   }
 
+  Future<void> _refreshProfileAfterMutation(
+    BuildContext context, {
+    required bool isOwnProfile,
+  }) async {
+    ProfileBloc.clearCache();
+    if (!context.mounted) return;
+    context.read<ProfileBloc>().add(
+      isOwnProfile
+          ? FetchProfileData(forceRefresh: true)
+          : FetchProfileDataById(userId, forceRefresh: true),
+    );
+  }
+
+  void _handleHighlightNotFound(
+    BuildContext context,
+    String highlightId, {
+    required bool isOwnProfile,
+  }) {
+    if (context.mounted) {
+      context.read<ProfileBloc>().add(RemoveProfileHighlight(highlightId));
+      _refreshProfileAfterMutation(context, isOwnProfile: isOwnProfile);
+    }
+    Fluttertoast.showToast(msg: 'Highlight was already deleted');
+  }
+
+  Future<void> _showEditHighlightDialog(
+    BuildContext context,
+    HighlightData highlight, {
+    required bool isOwnProfile,
+  }) async {
+    await showRichEditHighlightDialog(
+      context: context,
+      highlight: highlight,
+      onUpdated: (newTitle) async {
+        if (context.mounted) {
+          context.read<ProfileBloc>().add(
+            UpdateProfileHighlightTitle(highlightId: highlight.id, title: newTitle),
+          );
+          await _refreshProfileAfterMutation(context, isOwnProfile: isOwnProfile);
+        }
+      },
+      onNotFound: () => _handleHighlightNotFound(
+        context,
+        highlight.id,
+        isOwnProfile: isOwnProfile,
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteHighlight(
+    BuildContext context,
+    HighlightData highlight, {
+    required bool isOwnProfile,
+  }) async {
+    await showRichDeleteHighlightDialog(
+      context: context,
+      highlight: highlight,
+      onDeleted: () async {
+        if (context.mounted) {
+          context.read<ProfileBloc>().add(RemoveProfileHighlight(highlight.id));
+          await _refreshProfileAfterMutation(context, isOwnProfile: isOwnProfile);
+        }
+      },
+      onNotFound: () => _handleHighlightNotFound(
+        context,
+        highlight.id,
+        isOwnProfile: isOwnProfile,
+      ),
+    );
+  }
+
   Widget _buildHighlightCircleItem({
     required String title,
     String? imageUrl,
     bool isAdd = false,
     required VoidCallback onTap,
   }) {
+    return _WebHighlightCircleItem(
+      title: title,
+      imageUrl: imageUrl,
+      primaryColor: primaryColor,
+      isAdd: isAdd,
+      onTap: onTap,
+    );
+  }
+}
+
+class _WebHighlightCircleItem extends StatefulWidget {
+  final String title;
+  final String? imageUrl;
+  final Color primaryColor;
+  final bool isAdd;
+  final bool isOwnProfile;
+  final VoidCallback onTap;
+  final VoidCallback? onOptionsTap;
+
+  const _WebHighlightCircleItem({
+    required this.title,
+    this.imageUrl,
+    required this.primaryColor,
+    this.isAdd = false,
+    this.isOwnProfile = false,
+    required this.onTap,
+    this.onOptionsTap,
+  });
+
+  @override
+  State<_WebHighlightCircleItem> createState() =>
+      _WebHighlightCircleItemState();
+}
+
+class _WebHighlightCircleItemState extends State<_WebHighlightCircleItem> {
+  bool _isCardHovered = false;
+  bool _isBadgeHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final showBadge =
+        !widget.isAdd && widget.isOwnProfile && widget.onOptionsTap != null;
+
     return Padding(
       padding: const EdgeInsets.only(right: 20.0),
-      child: Column(
-        children: [
-          GestureDetector(
-            onTap: onTap,
-            child: Container(
-              width: 70,
-              height: 70,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFFFD5E5), width: 2),
-                color: const Color(0xFFFFF5F8),
-              ),
-              padding: const EdgeInsets.all(3),
-              child: ClipOval(
-                child: isAdd
-                    ? Icon(Icons.add, color: primaryColor, size: 28)
-                    : (imageUrl != null
-                        ? CachedNetworkImage(
-                            imageUrl: imageUrl,
-                            fit: BoxFit.cover,
-                          )
-                        : Container(color: Colors.grey[350])),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isCardHovered = true),
+        onExit: (_) => setState(() => _isCardHovered = false),
+        child: Column(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: widget.onTap,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: widget.isAdd
+                            ? null
+                            : LinearGradient(
+                                colors: _isCardHovered
+                                    ? [
+                                        widget.primaryColor,
+                                        const Color(0xFFFF4FA3),
+                                      ]
+                                    : const [
+                                        Color(0xFFFFB8D7),
+                                        Color(0xFFFFD5E5),
+                                      ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                        border: widget.isAdd
+                            ? Border.all(
+                                color: _isCardHovered
+                                    ? widget.primaryColor
+                                    : const Color(0xFFFFD5E5),
+                                width: 2,
+                              )
+                            : null,
+                        color: widget.isAdd ? const Color(0xFFFFF5F8) : null,
+                      ),
+                      padding: const EdgeInsets.all(2.5),
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                        ),
+                        child: ClipOval(
+                          child: widget.isAdd
+                              ? Container(
+                                  color: const Color(0xFFFFF5F8),
+                                  child: Icon(
+                                    Icons.add_rounded,
+                                    color: widget.primaryColor,
+                                    size: 28,
+                                  ),
+                                )
+                              : (widget.imageUrl != null
+                                  ? CachedNetworkImage(
+                                      imageUrl: widget.imageUrl!,
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Container(
+                                      color: const Color(0xFFF3F4F6),
+                                      child: const Icon(
+                                        Icons.auto_awesome_rounded,
+                                        color: Color(0xFF9CA3AF),
+                                        size: 24,
+                                      ),
+                                    )),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (showBadge)
+                  Positioned(
+                    bottom: 0,
+                    right: -2,
+                    child: Tooltip(
+                      message: 'Manage highlight',
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        onEnter: (_) => setState(() => _isBadgeHovered = true),
+                        onExit: (_) => setState(() => _isBadgeHovered = false),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onOptionsTap,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: _isBadgeHovered
+                                  ? widget.primaryColor
+                                  : Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _isBadgeHovered
+                                    ? Colors.white
+                                    : const Color(0xFFE5E7EB),
+                                width: 1.8,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.10),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              Icons.more_horiz_rounded,
+                              size: 14,
+                              color: _isBadgeHovered
+                                  ? Colors.white
+                                  : const Color(0xFF4B5563),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 78,
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: _isCardHovered ? FontWeight.w700 : FontWeight.w500,
+                  color: _isCardHovered ? Colors.black : Colors.black87,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.black87),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

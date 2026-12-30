@@ -8,6 +8,7 @@ import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/albums/data/model/album_model.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_media_model.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
+import 'package:limlit_new/shared/widgets/web_centered_container.dart';
 
 class ProfileAlbumTab extends StatefulWidget {
   final String userId;
@@ -115,12 +116,71 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
         builder: (_) => _AlbumDetailsPage(album: album),
       ),
     );
-    if (result is AlbumModel && mounted) {
+    if (result == 'deleted' && mounted) {
+      setState(() {
+        _albums.removeWhere((a) => a.id == album.id);
+      });
+      _fetchAlbums();
+    } else if (result is AlbumModel && mounted) {
       if (result.coverUrl != null && result.coverUrl!.isNotEmpty) {
         _coverUrlCache[result.id] = result.coverUrl!;
       }
       _fetchAlbums();
     } else if (result == true && mounted) {
+      _fetchAlbums();
+    }
+  }
+
+  Future<void> _editAlbumFromList(AlbumModel album) async {
+    final result = await showDialog<dynamic>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _AlbumFormDialog(initialAlbum: album),
+    );
+    if (!mounted) return;
+    if (result == 'deleted') {
+      setState(() {
+        _albums.removeWhere((a) => a.id == album.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF059669),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          content: Text('Album "${album.title}" deleted'),
+        ),
+      );
+      _fetchAlbums();
+    } else if (result is AlbumModel) {
+      if (result.coverUrl != null && result.coverUrl!.isNotEmpty) {
+        _coverUrlCache[result.id] = result.coverUrl!;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF059669),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          content: const Text('Album updated successfully!'),
+        ),
+      );
+      _fetchAlbums();
+    }
+  }
+
+  Future<void> _confirmDeleteAlbumFromList(AlbumModel album) async {
+    final deleted = await _showDeleteAlbumConfirmDialog(context, album);
+    if (deleted == true && mounted) {
+      setState(() {
+        _albums.removeWhere((a) => a.id == album.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF059669),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          content: Text('Album "${album.title}" deleted'),
+        ),
+      );
       _fetchAlbums();
     }
   }
@@ -298,7 +358,7 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
                     _buildPlaceholder(),
                   Positioned(
                     top: 8,
-                    right: 8,
+                    left: 8,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
@@ -318,6 +378,39 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
                       ),
                     ),
                   ),
+                  if (widget.isOwnProfile)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Tooltip(
+                        message: 'Album options',
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.56),
+                          shape: CircleBorder(
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.28),
+                              width: 1,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => _showAlbumOptionsModal(
+                              album,
+                              effectiveCoverUrl,
+                            ),
+                            child: const SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: Icon(
+                                Icons.more_horiz_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -346,6 +439,231 @@ class _ProfileAlbumTabState extends State<ProfileAlbumTab> {
         ),
       ),
     );
+  }
+
+  Future<void> _showAlbumOptionsModal(
+    AlbumModel album,
+    String effectiveCoverUrl,
+  ) async {
+    final isWide = MediaQuery.of(context).size.width >= 600;
+    final visibilityLabel = album.visibility.toLowerCase() == 'private'
+        ? 'Only Me'
+        : album.visibility.toLowerCase() == 'friends'
+            ? 'Friends'
+            : 'Public';
+    final countLabel =
+        '${album.totalMediaCount} ${album.totalMediaCount == 1 ? 'item' : 'items'}';
+
+    Widget buildContent(BuildContext modalCtx, {required bool isSheet}) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(isSheet ? 24 : 22),
+          boxShadow: isSheet
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 32,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, isSheet ? 12 : 20, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isSheet) ...[
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: effectiveCoverUrl.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: effectiveCoverUrl,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) => _buildPlaceholder(),
+                            )
+                          : _buildPlaceholder(),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          album.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF111827),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF1F7),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                countLabel,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFF50083),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3F4F6),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                visibilityLabel,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF4B5563),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Material(
+                    color: const Color(0xFFF3F4F6),
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => Navigator.of(modalCtx).pop(),
+                      child: const SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: Color(0xFF4B5563),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const Divider(height: 1, color: Color(0xFFF3F4F6)),
+              const SizedBox(height: 14),
+              _AlbumOptionCardTile(
+                icon: Icons.photo_library_outlined,
+                iconColor: const Color(0xFF2563EB),
+                iconBg: const Color(0xFFDBEAFE),
+                cardBg: const Color(0xFFFAFAFC),
+                borderColor: const Color(0xFFECEEF3),
+                title: 'Open Album',
+                subtitle: 'View photos & videos in this album',
+                onTap: () {
+                  Navigator.of(modalCtx).pop();
+                  _openAlbumDetails(album);
+                },
+              ),
+              const SizedBox(height: 10),
+              _AlbumOptionCardTile(
+                icon: Icons.edit_rounded,
+                iconColor: const Color(0xFFF50083),
+                iconBg: const Color(0xFFFFE4F1),
+                cardBg: const Color(0xFFFAFAFC),
+                borderColor: const Color(0xFFECEEF3),
+                title: 'Edit Album',
+                subtitle: 'Update title, cover photo, or privacy',
+                onTap: () {
+                  Navigator.of(modalCtx).pop();
+                  _editAlbumFromList(album);
+                },
+              ),
+              const SizedBox(height: 10),
+              _AlbumOptionCardTile(
+                icon: Icons.delete_outline_rounded,
+                iconColor: const Color(0xFFDC2626),
+                iconBg: const Color(0xFFFEE2E2),
+                cardBg: const Color(0xFFFFF5F5),
+                borderColor: const Color(0xFFFECACA),
+                title: 'Delete Album',
+                titleColor: const Color(0xFFDC2626),
+                subtitle: 'Permanently remove this album',
+                onTap: () {
+                  Navigator.of(modalCtx).pop();
+                  _confirmDeleteAlbumFromList(album);
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (isWide) {
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black.withValues(alpha: 0.45),
+        builder: (dialogCtx) => Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 390),
+            child: buildContent(dialogCtx, isSheet: false),
+          ),
+        ),
+      );
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetCtx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: SingleChildScrollView(
+              child: buildContent(sheetCtx, isSheet: true),
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Widget _buildPlaceholder() {
@@ -541,12 +859,19 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
 
   Future<void> _openEditAlbumDialog() async {
     final current = _fullAlbum ?? widget.album;
-    final updated = await showDialog<AlbumModel>(
+    final result = await showDialog<dynamic>(
       context: context,
       barrierDismissible: true,
       builder: (_) => _AlbumFormDialog(initialAlbum: current),
     );
-    if (updated != null && mounted) {
+    if (!mounted) return;
+    if (result == 'deleted') {
+      _showSnack('Album "${current.title}" deleted', isSuccess: true);
+      Navigator.of(context).pop('deleted');
+      return;
+    }
+    if (result is AlbumModel) {
+      final updated = result;
       _didMutate = true;
       setState(() {
         _fullAlbum = AlbumModel(
@@ -571,6 +896,15 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
       });
       _showSnack('Album updated successfully!', isSuccess: true);
       _loadAlbumDetails();
+    }
+  }
+
+  Future<void> _confirmDeleteCurrentAlbum() async {
+    final current = _fullAlbum ?? widget.album;
+    final deleted = await _showDeleteAlbumConfirmDialog(context, current);
+    if (deleted == true && mounted) {
+      _showSnack('Album "${current.title}" deleted', isSuccess: true);
+      Navigator.of(context).pop('deleted');
     }
   }
 
@@ -1107,7 +1441,9 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
           Navigator.of(context).pop(_didMutate ? (_fullAlbum ?? true) : false);
         }
       },
-      child: Scaffold(
+      child: WebPageFrame(
+        maxWidth: 840,
+        child: Scaffold(
         backgroundColor: const Color(0xFFFAFAFC),
         appBar: AppBar(
           backgroundColor: Colors.white,
@@ -1155,6 +1491,14 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
                 ),
                 tooltip: 'Add Media',
                 onPressed: _isUploading ? null : _openAddOptionsSheet,
+              ),
+              IconButton(
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Color(0xFFDC2626),
+                ),
+                tooltip: 'Delete Album',
+                onPressed: _isUploading ? null : _confirmDeleteCurrentAlbum,
               ),
             ],
           ],
@@ -1502,9 +1846,349 @@ class _AlbumDetailsPageState extends State<_AlbumDetailsPage> {
               ),
           ],
         ),
+        ),
       ),
     );
   }
+}
+
+class _AlbumOptionCardTile extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final Color cardBg;
+  final Color borderColor;
+  final String title;
+  final Color? titleColor;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _AlbumOptionCardTile({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.cardBg,
+    required this.borderColor,
+    required this.title,
+    this.titleColor,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: cardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, color: iconColor, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: titleColor ?? const Color(0xFF111827),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: titleColor?.withValues(alpha: 0.7) ??
+                    const Color(0xFF9CA3AF),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool?> _showDeleteAlbumConfirmDialog(
+  BuildContext context,
+  AlbumModel album,
+) async {
+  bool isDeleting = false;
+  String? inlineError;
+  final hasCover = album.coverUrl != null && album.coverUrl!.isNotEmpty;
+
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.black.withValues(alpha: 0.45),
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (ctx, setDialogState) {
+        return Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 390),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: 70,
+                        height: 70,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: const Color(0xFFFECACA),
+                            width: 2,
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(13),
+                          child: hasCover
+                              ? CachedNetworkImage(
+                                  imageUrl: album.coverUrl!,
+                                  fit: BoxFit.cover,
+                                  errorWidget: (_, __, ___) => const Icon(
+                                    Icons.photo_album_outlined,
+                                    color: Color(0xFFDC2626),
+                                    size: 28,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.photo_album_outlined,
+                                  color: Color(0xFFDC2626),
+                                  size: 28,
+                                ),
+                        ),
+                      ),
+                      Positioned(
+                        right: -4,
+                        bottom: -4,
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: const Icon(
+                            Icons.delete_rounded,
+                            color: Colors.white,
+                            size: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Delete Album?',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '"${album.title}"',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF374151),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Are you sure you want to permanently delete this album? This action cannot be undone.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      color: Color(0xFF6B7280),
+                    ),
+                  ),
+                  if (inlineError != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: Text(
+                        inlineError!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFFB91C1C),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: isDeleting
+                              ? null
+                              : () => Navigator.pop(dialogCtx, false),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF374151),
+                            backgroundColor: const Color(0xFFF9FAFB),
+                            side: const BorderSide(color: Color(0xFFE5E7EB)),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                          ),
+                          child: const Text(
+                            'Cancel',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFDC2626),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                          ),
+                          onPressed: isDeleting
+                              ? null
+                              : () async {
+                                  final token =
+                                      await getIt<AuthLocalDataSource>()
+                                          .getToken();
+                                  if (token == null || token.isEmpty) {
+                                    setDialogState(
+                                      () => inlineError =
+                                          'Please sign in again.',
+                                    );
+                                    return;
+                                  }
+                                  setDialogState(() {
+                                    isDeleting = true;
+                                    inlineError = null;
+                                  });
+                                  try {
+                                    final ok = await getIt<ApiClient>()
+                                        .deleteAlbum(token, album.id);
+                                    if (!dialogCtx.mounted) return;
+                                    if (ok) {
+                                      Navigator.pop(dialogCtx, true);
+                                    } else {
+                                      setDialogState(() {
+                                        isDeleting = false;
+                                        inlineError =
+                                            'Failed to delete album. Try again.';
+                                      });
+                                    }
+                                  } catch (e) {
+                                    if (!dialogCtx.mounted) return;
+                                    setDialogState(() {
+                                      isDeleting = false;
+                                      inlineError =
+                                          'Could not delete album: $e';
+                                    });
+                                  }
+                                },
+                          icon: isDeleting
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 17,
+                                ),
+                          label: Text(
+                            isDeleting ? 'Deleting...' : 'Delete Album',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _AddAlbumMediaSheet extends StatefulWidget {
@@ -2025,9 +2709,11 @@ class _AlbumFormDialogState extends State<_AlbumFormDialog> {
       child: Dialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: SingleChildScrollView(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
           child: Form(
             key: _formKey,
@@ -2104,7 +2790,7 @@ class _AlbumFormDialogState extends State<_AlbumFormDialog> {
                 GestureDetector(
                   onTap: _isSubmitting ? null : _pickCoverPhoto,
                   child: Container(
-                    height: 126,
+                    height: 168,
                     width: double.infinity,
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFF5FA),
@@ -2406,9 +3092,44 @@ class _AlbumFormDialogState extends State<_AlbumFormDialog> {
                     ),
                   ],
                 ),
+                if (_isEditMode) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () async {
+                              final navigator = Navigator.of(context);
+                              final deleted = await _showDeleteAlbumConfirmDialog(
+                                context,
+                                widget.initialAlbum!,
+                              );
+                              if (deleted == true && mounted) {
+                                navigator.pop('deleted');
+                              }
+                            },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFDC2626),
+                        backgroundColor: const Color(0xFFFEF2F2),
+                        side: const BorderSide(color: Color(0xFFFECACA)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text(
+                        'Delete Album',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+        ),
         ),
       ),
     );

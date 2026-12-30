@@ -1,9 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
+import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
+import 'package:limlit_new/modules/auth/bloc/auth_state.dart';
+import 'package:limlit_new/modules/auth/data/google_auth_helper.dart';
 
 class WelcomePage extends StatelessWidget {
   const WelcomePage({super.key});
@@ -22,7 +29,20 @@ class WelcomePage extends StatelessWidget {
         ),
       );
     }
-    return Scaffold(
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) {
+        if (state is AuthTwoFactorRequired) {
+          context.read<AuthBloc>().add(ResetAuthStatus());
+          context.push(AppRoutes.loginTwoFactor, extra: state.challenge);
+        } else if (state is AuthSuccess) {
+          resetUserSessionState(context, loadFreshData: true);
+          Fluttertoast.showToast(msg: 'Login successful');
+          context.go(AppRoutes.home);
+        } else if (state is AuthFailure) {
+          Fluttertoast.showToast(msg: state.message);
+        }
+      },
+      child: Scaffold(
       body: Container(
         width: double.infinity,
         height: double.infinity,
@@ -126,7 +146,7 @@ class WelcomePage extends StatelessWidget {
                   ),
                   _buildButton(
                     onPressed: () {
-                      Fluttertoast.showToast(msg: "Apple Sign-in clicked");
+                      SocialAuthHelper.showAppleNotAuthorizedDialog(context);
                     },
                     label: 'Continue with Apple',
                     icon: SvgPicture.asset(
@@ -138,7 +158,7 @@ class WelcomePage extends StatelessWidget {
                   ),
                   _buildButton(
                     onPressed: () {
-                      Fluttertoast.showToast(msg: "Google Sign-in clicked");
+                      SocialAuthHelper.signInWithGoogle(context);
                     },
                     label: 'Continue with Google',
                     icon: SvgPicture.asset(
@@ -181,6 +201,7 @@ class WelcomePage extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

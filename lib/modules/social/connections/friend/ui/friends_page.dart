@@ -153,8 +153,9 @@ class FriendsPage extends StatelessWidget {
       ),
       actions: [
         IconButton(
+          tooltip: 'Search people',
           icon: const Icon(Icons.search, color: iconColor, size: 28),
-          onPressed: () => context.push(AppRoutes.suggestions),
+          onPressed: () => context.push(AppRoutes.searchPath(type: 'users')),
         ),
         const SizedBox(width: 10),
       ],

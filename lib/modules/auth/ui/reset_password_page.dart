@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -114,6 +115,7 @@ class ResetPasswordPage extends StatelessWidget {
               _showErrorDialog(context, state.message);
             }
             if (state is AuthResetPasswordSuccess) {
+              TextInput.finishAutofillContext();
               Fluttertoast.showToast(msg: "Password reset successful!");
               context.read<AuthBloc>().add(ResetAuthStatus());
               context.go('/login');
@@ -150,12 +152,13 @@ class ResetPasswordPage extends StatelessWidget {
               horizontal: 30.0,
               vertical: 10.0,
             ),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
+            child: AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
                     child: Image.asset(
                       'assets/images/Logo.png',
                       height: 60,
@@ -193,6 +196,8 @@ class ResetPasswordPage extends StatelessWidget {
                       return TextFormField(
                         controller: _passwordCtrl,
                         obscureText: isObscured,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.newPassword],
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'Password is required';
@@ -257,6 +262,8 @@ class ResetPasswordPage extends StatelessWidget {
                       return TextFormField(
                         controller: _confirmPasswordCtrl,
                         obscureText: isObscured,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.newPassword],
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'Please confirm your password';
@@ -353,6 +360,7 @@ class ResetPasswordPage extends StatelessWidget {
                   ),
                 ],
               ),
+              ),
             ),
           ),
         ),
@@ -393,12 +401,13 @@ class ResetPasswordPage extends StatelessWidget {
                 ),
               ],
             ),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Back button
+            child: AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Back button
                   Row(
                     children: [
                       IconButton(
@@ -468,6 +477,8 @@ class ResetPasswordPage extends StatelessWidget {
                       return TextFormField(
                         controller: _passwordCtrl,
                         obscureText: isObscured,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.newPassword],
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'Password is required';
@@ -510,6 +521,8 @@ class ResetPasswordPage extends StatelessWidget {
                       return TextFormField(
                         controller: _confirmPasswordCtrl,
                         obscureText: isObscured,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.newPassword],
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'Please confirm your password';
@@ -572,6 +585,7 @@ class ResetPasswordPage extends StatelessWidget {
                     },
                   ),
                 ],
+              ),
               ),
             ),
           ),

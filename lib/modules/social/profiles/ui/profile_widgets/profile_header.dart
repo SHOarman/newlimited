@@ -217,51 +217,11 @@ class ProfileHeader extends StatelessWidget {
             runSpacing: 6,
             children: [
               GestureDetector(
-                onTap: () async {
-                  await context.push(
-                    AppRoutes.followersPath(
-                      user.id,
-                      fullName: user.fullName,
-                      username: user.username,
-                      initialIndex: 0,
-                    ),
-                  );
-                  if (context.mounted) {
-                    final currentUserId = await getIt<AuthLocalDataSource>().getUserId();
-                    if (context.mounted) {
-                      final isOwn = user.id == currentUserId;
-                      if (isOwn) {
-                        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
-                      } else {
-                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id, forceRefresh: true));
-                      }
-                    }
-                  }
-                },
+                onTap: () => _handleFollowListTap(context, initialIndex: 0),
                 child: _buildRichStat(formatCompactCount(user.followerCount), ' Followers'),
               ),
               GestureDetector(
-                onTap: () async {
-                  await context.push(
-                    AppRoutes.followersPath(
-                      user.id,
-                      fullName: user.fullName,
-                      username: user.username,
-                      initialIndex: 1,
-                    ),
-                  );
-                  if (context.mounted) {
-                    final currentUserId = await getIt<AuthLocalDataSource>().getUserId();
-                    if (context.mounted) {
-                      final isOwn = user.id == currentUserId;
-                      if (isOwn) {
-                        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
-                      } else {
-                        context.read<ProfileBloc>().add(FetchProfileDataById(user.id, forceRefresh: true));
-                      }
-                    }
-                  }
-                },
+                onTap: () => _handleFollowListTap(context, initialIndex: 1),
                 child: _buildRichStat(formatCompactCount(user.followingCount), ' Following'),
               ),
               _buildRichStat(
@@ -296,6 +256,69 @@ class ProfileHeader extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _handleFollowListTap(
+    BuildContext context, {
+    required int initialIndex,
+  }) async {
+    final currentUserId =
+        getIt<AuthLocalDataSource>().getUserIdSync() ??
+        await getIt<AuthLocalDataSource>().getUserId();
+    if (!context.mounted) return;
+    final isOwnProfile =
+        currentUserId != null &&
+        currentUserId.trim().isNotEmpty &&
+        currentUserId.trim() == user.id.trim();
+    final bool isLockedForViewer =
+        user.isProfileLocked &&
+        !isOwnProfile &&
+        user.friendshipStatus.toLowerCase() != 'accepted';
+
+    if (isLockedForViewer) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF1F2937),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: const Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, color: Colors.white, size: 18),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'This profile is locked. Only friends can view this list.',
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
+
+    await context.push(
+      AppRoutes.followersPath(
+        user.id,
+        fullName: user.fullName,
+        username: user.username,
+        initialIndex: initialIndex,
+      ),
+    );
+    if (context.mounted) {
+      if (isOwnProfile) {
+        context.read<ProfileBloc>().add(FetchProfileData(forceRefresh: true));
+      } else {
+        context.read<ProfileBloc>().add(
+          FetchProfileDataById(user.id, forceRefresh: true),
+        );
+      }
+    }
   }
 
   Widget _buildRatingStars(double rating) {

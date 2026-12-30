@@ -1,6 +1,23 @@
 
+import 'package:limlit_new/modules/auth/data/models/auth_2fa_models.dart';
+
 abstract class AuthRepository {
-  Future<void> login({required String email, required String password});
+  Future<LoginResult> login({required String email, required String password});
+  Future<LoginResult> loginWithGoogle({
+    String? idToken,
+    String? code,
+    String? accessToken,
+    String? redirectUri,
+  });
+  Future<void> verifyLoginOtp({
+    required String challengeToken,
+    required String email,
+    required String otp,
+  });
+  Future<TwoFactorResendResult> resendLoginOtp({
+    required String challengeToken,
+    required String email,
+  });
   Future<void> logout();
   Future<String> registration({
     required String username,

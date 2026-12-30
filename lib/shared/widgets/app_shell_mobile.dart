@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:go_router/go_router.dart';
+import 'package:limlit_new/app/router.dart';
 import 'package:limlit_new/modules/social/feed/ui/feed_page.dart';
 import 'package:limlit_new/modules/social/feed/ui/reels_page.dart';
+import 'package:limlit_new/modules/social/notifications/ui/widgets/notification_bell_button.dart';
 import 'package:limlit_new/modules/settings/menu/ui/menue_v2_page.dart';
 
 class AppShellMobile extends StatelessWidget {
@@ -57,7 +59,9 @@ class AppShellMobile extends StatelessWidget {
                 actions: [
                   IconButton(
                     icon: Icon(Icons.search_sharp, color: iconColor, size: 26),
-                    onPressed: () {},
+                    onPressed: () {
+                      context.push(AppRoutes.search);
+                    },
                   ),
                   IconButton(
                     icon: SizedBox(
@@ -87,48 +91,10 @@ class AppShellMobile extends StatelessWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.only(right: 12.0, top: 0.0),
-                    child: Stack(
-                      alignment: Alignment.topRight,
-                      children: [
-                        IconButton(
-                          icon: SizedBox(
-                            height: 24,
-                            width: 24,
-                            child: Image(
-                              image: const AssetImage("assets/icons/notification.png"),
-                              color: iconColor,
-                            ),
-                          ),
-                          onPressed: () {
-                            Fluttertoast.showToast(
-                              msg: "Notifications will be added soon!",
-                            );
-                          },
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                        ),
-                        Container(
-                          margin: const EdgeInsets.only(top: 4, right: 4),
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: primaryColor,
-                            shape: BoxShape.circle,
-                          ),
-                          constraints: const BoxConstraints(
-                            minWidth: 18,
-                            minHeight: 18,
-                          ),
-                          child: const Text(
-                            '4',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ],
+                    child: NotificationBellButton(
+                      iconColor: iconColor,
+                      badgeColor: primaryColor,
+                      useAssetIcon: true,
                     ),
                   ),
                 ],

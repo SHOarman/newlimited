@@ -4,6 +4,7 @@ import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
 import 'package:limlit_new/modules/auth/data/auth_remote_ds.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
+import 'package:limlit_new/modules/auth/data/models/auth_2fa_models.dart';
 import 'package:limlit_new/modules/social/comments/domain/comment_repository.dart';
 import 'package:limlit_new/modules/social/feed/controllers/video_controller.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
@@ -16,8 +17,72 @@ class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl(this.remote, this.local);
 
   @override
-  Future<void> login({required String email, required String password}) async {
+  Future<LoginResult> login({
+    required String email,
+    required String password,
+  }) async {
     final response = await remote.login(email, password);
+    return _handleAuthOrTwoFactorResponse(response);
+  }
+
+  @override
+  Future<LoginResult> loginWithGoogle({
+    String? idToken,
+    String? code,
+    String? accessToken,
+    String? redirectUri,
+  }) async {
+    final response = await remote.loginWithGoogle(
+      idToken: idToken,
+      code: code,
+      accessToken: accessToken,
+      redirectUri: redirectUri,
+    );
+    return _handleAuthOrTwoFactorResponse(response);
+  }
+
+  @override
+  Future<void> verifyLoginOtp({
+    required String challengeToken,
+    required String email,
+    required String otp,
+  }) async {
+    final response = await remote.verifyLoginOtp(
+      challengeToken: challengeToken,
+      email: email,
+      otp: otp,
+    );
+    await _persistSessionFromResponse(response);
+  }
+
+  @override
+  Future<TwoFactorResendResult> resendLoginOtp({
+    required String challengeToken,
+    required String email,
+  }) async {
+    return remote.resendLoginOtp(
+      challengeToken: challengeToken,
+      email: email,
+    );
+  }
+
+  Future<LoginResult> _handleAuthOrTwoFactorResponse(
+    Map<String, dynamic> response,
+  ) async {
+    if (TwoFactorChallenge.isTwoFactorResponse(response)) {
+      final challenge = TwoFactorChallenge.fromResponse(response);
+      if (challenge.isValid) {
+        return LoginResult.requiresTwoFactor(challenge);
+      }
+      throw Exception('Invalid two-factor challenge received from server');
+    }
+    await _persistSessionFromResponse(response);
+    return const LoginResult.completed();
+  }
+
+  Future<void> _persistSessionFromResponse(
+    Map<String, dynamic> response,
+  ) async {
     final data = response['data'] as Map<String, dynamic>? ?? {};
     final tokenMap = data['token'] as Map<String, dynamic>? ?? {};
     final token = (tokenMap['access_token'] ??

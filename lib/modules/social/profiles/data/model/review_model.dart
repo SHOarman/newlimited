@@ -127,6 +127,8 @@ class ReviewResponse {
   final int totalReviewCount;
   final double overallRating;
   final bool? hasReviewed;
+  final bool? canReview;
+  final String canReviewReason;
   final int limit;
   final int nextPage;
   final int totalPages;
@@ -138,6 +140,8 @@ class ReviewResponse {
     required this.totalReviewCount,
     required this.overallRating,
     this.hasReviewed,
+    this.canReview,
+    this.canReviewReason = '',
     required this.limit,
     required this.nextPage,
     required this.totalPages,
@@ -150,6 +154,11 @@ class ReviewResponse {
     final parsedRating =
         (json['overall_rating'] ?? json['average_rating'] ?? 0.0) as num;
     final dynamic rawHasReviewed = json['has_reviewed'] ?? json['hasReviewed'];
+    final dynamic rawCanReview = json['can_review'] ?? json['canReview'];
+    final String parsedCanReviewReason =
+        (json['can_review_reason'] ?? json['canReviewReason'] ?? '')
+            .toString()
+            .trim();
 
     return ReviewResponse(
       data: (json['data'] as List?)
@@ -160,6 +169,8 @@ class ReviewResponse {
       totalReviewCount: parsedTotal.toInt(),
       overallRating: parsedRating.toDouble(),
       hasReviewed: rawHasReviewed is bool ? rawHasReviewed : null,
+      canReview: rawCanReview is bool ? rawCanReview : null,
+      canReviewReason: parsedCanReviewReason,
       limit: (json['limit'] as num?)?.toInt() ?? 10,
       nextPage: ((json['next_page'] ?? json['nextPage']) as num?)?.toInt() ?? 0,
       totalPages: ((json['total_pages'] ?? json['totalPages']) as num?)?.toInt() ?? 1,

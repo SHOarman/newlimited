@@ -6,6 +6,7 @@ class FollowerState {
   final int otherFollowersCount;
   final bool isLoadingFollowers;
   final bool isLoadingFollowings;
+  final bool isProfileLocked;
   final String? errorMessage;
 
   FollowerState({
@@ -14,6 +15,7 @@ class FollowerState {
     this.otherFollowersCount = 0,
     this.isLoadingFollowers = false,
     this.isLoadingFollowings = false,
+    this.isProfileLocked = false,
     this.errorMessage,
   });
 
@@ -23,6 +25,7 @@ class FollowerState {
     int? otherFollowersCount,
     bool? isLoadingFollowers,
     bool? isLoadingFollowings,
+    bool? isProfileLocked,
     String? errorMessage,
   }) {
     return FollowerState(
@@ -31,6 +34,7 @@ class FollowerState {
       otherFollowersCount: otherFollowersCount ?? this.otherFollowersCount,
       isLoadingFollowers: isLoadingFollowers ?? this.isLoadingFollowers,
       isLoadingFollowings: isLoadingFollowings ?? this.isLoadingFollowings,
+      isProfileLocked: isProfileLocked ?? this.isProfileLocked,
       errorMessage: errorMessage,
     );
   }
