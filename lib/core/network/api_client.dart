@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as pkg_http;
 import 'package:http_parser/http_parser.dart';
+import 'package:limlit_new/core/config/env.dart';
 import 'package:limlit_new/core/utils/image_utils.dart';
+import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/moderation/block/data/model/blocked_user.dart';
 import 'package:limlit_new/modules/social/posts/create/data/models/create_post_request.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
@@ -97,6 +99,7 @@ class ApiClient {
   final String baseUrl;
   static const String refreshTokenEndpoint = "/auth/user/refresh-token";
 
+  String? Function()? getCurrentAccessToken;
   Future<String?> Function()? getRefreshToken;
   Future<void> Function(String accessToken, String? refreshToken)?
       onTokenRefreshed;
@@ -106,7 +109,7 @@ class ApiClient {
 
   late final AuthenticatedHttpClient http = AuthenticatedHttpClient(this);
 
-  ApiClient(this.baseUrl);
+  ApiClient([this.baseUrl = Env.apiBaseUrl]);
 
   ({bool isSuspended, String reason, String? suspendedUntil})
       _parseSuspendedResponse(pkg_http.Response response) {
@@ -219,11 +222,40 @@ class ApiClient {
     return false;
   }
 
-  Future<String?> _refreshTokenSingleFlight() {
+  String? _latestValidAccessTokenIfRefreshed(String staleToken) {
+    final latest = getCurrentAccessToken?.call();
+    if (latest != null &&
+        latest.isNotEmpty &&
+        latest != staleToken &&
+        !isJwtExpired(latest)) {
+      return latest;
+    }
+    return null;
+  }
+
+  /// Proactively refreshes the stored session when [currentToken] is already
+  /// expired (e.g., on app startup after 24h) before firing parallel API calls.
+  Future<String?> refreshSessionIfExpired(String currentToken) async {
+    if (currentToken.isEmpty) return null;
+    final alreadyFresh = _latestValidAccessTokenIfRefreshed(currentToken);
+    if (alreadyFresh != null) return alreadyFresh;
+    if (!isJwtExpired(currentToken)) return currentToken;
+    return _refreshTokenSingleFlight(expiredToken: currentToken);
+  }
+
+  Future<String?> _refreshTokenSingleFlight({required String expiredToken}) {
+    // 1. If another request already refreshed this token milliseconds ago,
+    //    reuse the fresh token immediately instead of calling /refresh-token again.
+    final alreadyFresh = _latestValidAccessTokenIfRefreshed(expiredToken);
+    if (alreadyFresh != null) {
+      return Future.value(alreadyFresh);
+    }
+
+    // 2. Coalesce concurrent 401s onto a single in-flight refresh call.
     if (_ongoingRefresh != null) {
       return _ongoingRefresh!;
     }
-    final future = _performTokenRefresh();
+    final future = _performTokenRefresh(expiredToken: expiredToken);
     _ongoingRefresh = future;
     future.whenComplete(() {
       if (identical(_ongoingRefresh, future)) {
@@ -233,11 +265,19 @@ class ApiClient {
     return future;
   }
 
-  Future<String?> _performTokenRefresh() async {
+  Future<String?> _performTokenRefresh({required String expiredToken}) async {
+    final alreadyFresh = _latestValidAccessTokenIfRefreshed(expiredToken);
+    if (alreadyFresh != null) {
+      return alreadyFresh;
+    }
+
     print("⚠️ Token is expired. Attempting automated token refresh...");
     final rToken = getRefreshToken != null ? await getRefreshToken!() : null;
     if (rToken == null || rToken.isEmpty) {
-      print("❌ No refresh token found. Aborting refresh.");
+      print("❌ No refresh token found. Clearing session.");
+      if (onTokenRefreshed != null) {
+        await onTokenRefreshed!("", "");
+      }
       return null;
     }
 
@@ -290,30 +330,60 @@ class ApiClient {
         }
         return newAccessToken;
       } else {
-        print("❌ Refreshed token payload was invalid. Structure mismatch.");
-        if (onTokenRefreshed != null) {
-          await onTokenRefreshed!("", "");
-        }
+        print("❌ Refreshed token payload was invalid. Keeping session intact.");
         return null;
       }
-    } catch (e) {
-      print("❌ Failed to refresh token: $e");
-      if (onTokenRefreshed != null) {
+    } on AccountSuspendedException {
+      // Already handled by _notifyIfSuspended inside refreshAccessToken.
+      return null;
+    } on ApiException catch (e) {
+      print("❌ Refresh token API error (${e.statusCode}): ${e.message}");
+      // Only force logout when the server explicitly rejects the refresh token
+      // (400/401/403). Never wipe local tokens on 5xx / Cloud Run cold starts.
+      final isAuthRejected =
+          e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 403;
+      if (isAuthRejected && onTokenRefreshed != null) {
         await onTokenRefreshed!("", "");
       }
       return null;
+    } catch (e) {
+      // Transient network / timeout / socket error — keep user logged in!
+      print("⚠️ Transient error while refreshing token (keeping session): $e");
+      return null;
     }
   }
+
+  @visibleForTesting
+  Future<pkg_http.Response> executeWithRetryForTest(
+    Future<pkg_http.Response> Function(String token) requestBuilder,
+    String initialToken,
+  ) =>
+      _executeWithRetry(requestBuilder, initialToken);
 
   Future<pkg_http.Response> _executeWithRetry(
     Future<pkg_http.Response> Function(String token) requestBuilder,
     String initialToken,
   ) async {
-    var response = await requestBuilder(initialToken);
+    String activeToken = initialToken;
+    final alreadyFresh = _latestValidAccessTokenIfRefreshed(initialToken);
+    if (alreadyFresh != null) {
+      activeToken = alreadyFresh;
+    } else if (isJwtExpired(initialToken)) {
+      final refreshed =
+          await _refreshTokenSingleFlight(expiredToken: initialToken);
+      if (refreshed != null && refreshed.isNotEmpty) {
+        activeToken = refreshed;
+      }
+    }
+
+    var response = await requestBuilder(activeToken);
 
     if (_isTokenExpired(response)) {
-      final newAccessToken = await _refreshTokenSingleFlight();
-      if (newAccessToken != null && newAccessToken.isNotEmpty) {
+      final newAccessToken =
+          await _refreshTokenSingleFlight(expiredToken: activeToken);
+      if (newAccessToken != null &&
+          newAccessToken.isNotEmpty &&
+          newAccessToken != activeToken) {
         print("🔄 Retrying original request with new token...");
         response = await requestBuilder(newAccessToken);
       }
@@ -333,7 +403,7 @@ class ApiClient {
         'Accept': 'application/json',
       },
       body: jsonEncode({"refresh_token": refreshToken}),
-    );
+    ).timeout(const Duration(seconds: 25));
 
     print("📥 Refresh token status: ${response.statusCode}");
     await _notifyIfSuspended(response, requestUrl: uri);
@@ -758,24 +828,38 @@ class ApiClient {
 
     final response = await http.post(
       uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({"email": email}),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: jsonEncode({"email": email.trim()}),
     );
 
     Map<String, dynamic> body = {};
     try {
-      body = jsonDecode(response.body);
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
     } catch (_) {}
 
-    // SUCCESS (200â€“299)
+    // SUCCESS (200-299)
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response.statusCode;
-    } else {
+    }
+    if (response.statusCode == 404) {
+      final msg = body['message']?.toString().trim() ?? '';
       throw ApiException(
-        message: body['message'] ?? 'Forgot password request failed',
-        statusCode: response.statusCode,
+        message: msg.isNotEmpty ? msg : 'User with this email does not exist',
+        statusCode: 404,
       );
     }
+    throw ApiException(
+      message: body['message']?.toString().trim().isNotEmpty == true
+          ? body['message'].toString().trim()
+          : (body['error']?.toString().trim().isNotEmpty == true
+              ? body['error'].toString().trim()
+              : 'Forgot password request failed'),
+      statusCode: response.statusCode,
+    );
   }
 
   Future<int> resetPassword({
@@ -785,28 +869,32 @@ class ApiClient {
     required String confirmPassword,
   }) async {
     final bodyData = jsonEncode({
-      "email": email,
-      "verification_code": verificationCode,
-      "password": password,
+      "email": email.trim(),
+      "verification_code": verificationCode.trim(),
+      "new_password": password,
       "confirm_password": confirmPassword,
     });
 
-    final headers = <String, String>{'Content-Type': 'application/json'};
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
 
-    // Try /auth/user/reset-password first
-    var uri = Uri.parse("$baseUrl/auth/user/reset-password");
+    // Step 3: Call /auth/user/reset-forgot-password first (no current_password required)
+    var uri = Uri.parse("$baseUrl/auth/user/reset-forgot-password");
     var response = await http.post(uri, headers: headers, body: bodyData);
 
-    print('Reset password (/reset-password) status: ${response.statusCode}');
-    print('Reset password (/reset-password) body: ${response.body}');
+    print(
+      'Reset password (/reset-forgot-password) status: ${response.statusCode}',
+    );
+    print('Reset password (/reset-forgot-password) body: ${response.body}');
 
     if (response.statusCode == 404) {
-      // Fallback to /auth/user/reset-forgot-password
-      uri = Uri.parse("$baseUrl/auth/user/reset-forgot-password");
+      // Fallback to /auth/user/reset-password with the same OTP payload
+      uri = Uri.parse("$baseUrl/auth/user/reset-password");
       response = await http.post(uri, headers: headers, body: bodyData);
-      print(
-          'Reset password (/reset-forgot-password) status: ${response.statusCode}');
-      print('Reset password (/reset-forgot-password) body: ${response.body}');
+      print('Reset password (/reset-password) status: ${response.statusCode}');
+      print('Reset password (/reset-password) body: ${response.body}');
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -814,10 +902,14 @@ class ApiClient {
     } else {
       Map<String, dynamic> body = {};
       try {
-        body = jsonDecode(response.body);
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) body = decoded;
       } catch (_) {}
+      final msg = body['message']?.toString().trim() ??
+          body['error']?.toString().trim() ??
+          '';
       throw ApiException(
-        message: body['message'] ?? 'Reset password failed',
+        message: msg.isNotEmpty ? msg : 'Reset password failed',
         statusCode: response.statusCode,
       );
     }
@@ -829,16 +921,14 @@ class ApiClient {
   ) async {
     final uri = Uri.parse("$baseUrl/user/verification");
 
-    final response = await _executeWithRetry((t) async {
-      return http.get(
-        uri,
-        headers: {
-          "Authorization": "Bearer $t",
-          "Accept": "application/json",
-          "Content-Type": "application/json",
-        },
-      );
-    }, accessToken);
+    final response = await http.get(
+      uri,
+      headers: {
+        "Authorization": "Bearer $accessToken",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      },
+    );
 
     debugPrint('[Profile Verification API] GET $uri -> ${response.statusCode}');
     debugPrint('[Profile Verification API] Body: ${response.body}');
@@ -2629,16 +2719,14 @@ class ApiClient {
   ) async {
     final uri = Uri.parse("$baseUrl/stories/$storyId/view");
     try {
-      final response = await _executeWithRetry((t) async {
-        return http.post(
-          uri,
-          headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $t',
-          },
-        );
-      }, accessToken);
+      final response = await http.post(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+      );
       print(
         "ðŸ“– Mark story viewed [$storyId] by [$viewerId] â†’ ${response.statusCode}: ${response.body}",
       );
@@ -2743,7 +2831,7 @@ class ApiClient {
           if (phone != null) body["phone"] = phone;
 
           print("Sending Edit Profile JSON request: $body");
-          return http.put(
+          return pkg_http.put(
             uri,
             headers: {
               "Authorization": "Bearer $t",
@@ -4768,15 +4856,13 @@ class ApiClient {
     final uri = Uri.parse("$baseUrl/user/report/$reportId");
 
     try {
-      final response = await _executeWithRetry((t) async {
-        return http.delete(
-          uri,
-          headers: {
-            "Authorization": "Bearer $t",
-            "Accept": "application/json",
-          },
-        );
-      }, accessToken);
+      final response = await http.delete(
+        uri,
+        headers: {
+          "Authorization": "Bearer $accessToken",
+          "Accept": "application/json",
+        },
+      );
 
       print("Delete Report Response: ${response.body}");
 

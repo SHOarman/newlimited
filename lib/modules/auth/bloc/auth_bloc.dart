@@ -150,7 +150,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         verificationCode: event.verificationCode,
         registrationToken: event.registrationToken,
       );
-      emit(AuthSuccess());
+      emit(AuthSuccess(verificationCode: event.verificationCode));
     } catch (e) {
       print("Email verification error: $e");
       emit(AuthFailure(getCleanErrorMessage(e)));

@@ -322,18 +322,22 @@ class PostCard extends StatelessWidget {
                           SavePostById(
                             post.id,
                             isCurrentlySaved: post.isSaved,
-                            onCompleted: (isSaved) {
+                            onCompleted: (isSaved, saveCount) {
                               profileBloc?.add(
                                 SyncProfilePostSaved(
                                   postId: post.id,
                                   isSaved: isSaved,
+                                  totalSaveCount: saveCount,
                                 ),
                               );
                               savedBloc?.add(
                                 SyncSavedPostStatus(
                                   postId: post.id,
                                   isSaved: isSaved,
-                                  post: post.copyWith(isSaved: isSaved),
+                                  post: post.copyWith(
+                                    isSaved: isSaved,
+                                    totalSaveCount: saveCount,
+                                  ),
                                 ),
                               );
                             },
@@ -346,14 +350,30 @@ class PostCard extends StatelessWidget {
                           horizontal: 6,
                           vertical: 4,
                         ),
-                        child: Icon(
-                          post.isSaved
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
-                          color: post.isSaved
-                              ? const Color(0xfff50083)
-                              : Colors.black87,
-                          size: 22,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              post.isSaved
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              color: post.isSaved
+                                  ? const Color(0xfff50083)
+                                  : Colors.black87,
+                              size: 22,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              formatCompactCount(post.totalSaveCount),
+                              style: TextStyle(
+                                color: post.isSaved
+                                    ? const Color(0xfff50083)
+                                    : Colors.black,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

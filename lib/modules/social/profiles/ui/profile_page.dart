@@ -62,10 +62,17 @@ class ProfilePage extends StatelessWidget {
 
   String? get _currentUserId => getIt<AuthLocalDataSource>().getUserIdSync();
 
-  bool _isLockedForViewer(ProfileModel user) {
+  bool _isOwnProfile(ProfileModel user) {
     final currentId = _currentUserId;
-    final isOwn = userId.isEmpty ||
-        (currentId != null && currentId.isNotEmpty && currentId == user.id);
+    if (currentId != null && currentId.isNotEmpty) {
+      if (user.id.isNotEmpty) return user.id == currentId;
+      return userId.isEmpty || userId == currentId;
+    }
+    return userId.isEmpty;
+  }
+
+  bool _isLockedForViewer(ProfileModel user) {
+    final isOwn = _isOwnProfile(user);
     if (isOwn || !user.isProfileLocked) return false;
     return !user.isFriendAccepted;
   }
@@ -147,41 +154,59 @@ class ProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 8,
-      child: BlocProvider(
-        create: (context) {
-          final bloc = ProfileBloc(getIt());
-          _fetchInitialData(bloc);
-          return bloc;
-        },
-        child: Scaffold(
-          backgroundColor: pageBackgroundColor,
-          body: BlocBuilder<ProfileBloc, ProfileState>(
-            builder: (context, state) {
-              if (state is ProfileLoading) {
-                return const Center(
-                  child: CircularProgressIndicator(color: primaryColor),
-                );
-              }
-              if (state is ProfileError) {
-                return Center(child: Text(state.message));
-              }
-              if (state is ProfileLoaded) {
-                if (MediaQuery.of(context).size.width > 900) {
-                  return _buildWebBody(context, state);
-                }
-                return _buildBody(context, state);
-              }
-              return const SizedBox.shrink();
-            },
-          ),
+    return BlocProvider(
+      create: (context) {
+        final bloc = ProfileBloc(getIt());
+        _fetchInitialData(bloc);
+        return bloc;
+      },
+      child: Scaffold(
+        backgroundColor: pageBackgroundColor,
+        body: BlocBuilder<ProfileBloc, ProfileState>(
+          builder: (context, state) {
+            if (state is ProfileLoading) {
+              return const Center(
+                child: CircularProgressIndicator(color: primaryColor),
+              );
+            }
+            if (state is ProfileError) {
+              return Center(child: Text(state.message));
+            }
+            if (state is ProfileLoaded) {
+              final isOwnProfile = _isOwnProfile(state.user);
+              return DefaultTabController(
+                key: ValueKey('profile_tabs_${state.user.id}_$isOwnProfile'),
+                length: isOwnProfile ? 8 : 7,
+                child: Builder(
+                  builder: (tabContext) {
+                    if (MediaQuery.of(tabContext).size.width > 900) {
+                      return _buildWebBody(
+                        tabContext,
+                        state,
+                        isOwnProfile: isOwnProfile,
+                      );
+                    }
+                    return _buildBody(
+                      tabContext,
+                      state,
+                      isOwnProfile: isOwnProfile,
+                    );
+                  },
+                ),
+              );
+            }
+            return const SizedBox.shrink();
+          },
         ),
       ),
     );
   }
 
-  Widget _buildWebBody(BuildContext context, ProfileLoaded state) {
+  Widget _buildWebBody(
+    BuildContext context,
+    ProfileLoaded state, {
+    required bool isOwnProfile,
+  }) {
     final user = state.user;
     final isLocked = _isLockedForViewer(user);
     return Scaffold(
@@ -231,12 +256,19 @@ class ProfilePage extends StatelessWidget {
                                 primaryColor: primaryColor,
                               ),
                               const SizedBox(height: 20),
-                              _buildWebTabBar(context),
+                              _buildWebTabBar(
+                                context,
+                                isOwnProfile: isOwnProfile,
+                              ),
                               const SizedBox(height: 20),
                               AnimatedBuilder(
                                 animation: DefaultTabController.of(context),
                                 builder: (context, _) {
-                                  return _buildWebSelectedTabContent(context, state);
+                                  return _buildWebSelectedTabContent(
+                                    context,
+                                    state,
+                                    isOwnProfile: isOwnProfile,
+                                  );
                                 },
                               ),
                             ],
@@ -254,7 +286,8 @@ class ProfilePage extends StatelessWidget {
                                 state: state,
                                 primaryColor: primaryColor,
                                 onViewAll: () {
-                                  DefaultTabController.of(context).animateTo(6);
+                                  DefaultTabController.of(context)
+                                      .animateTo(isOwnProfile ? 6 : 5);
                                 },
                               ),
                             ],
@@ -269,14 +302,17 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildWebTabBar(BuildContext context) {
+  Widget _buildWebTabBar(
+    BuildContext context, {
+    required bool isOwnProfile,
+  }) {
     final List<Map<String, dynamic>> tabs = [
       {'title': 'Post', 'icon': Icons.timeline},
       {'title': 'About', 'icon': Icons.person_outline},
       {'title': 'Photo', 'icon': Icons.image_outlined},
       {'title': 'Clip', 'icon': Icons.videocam_outlined},
       {'title': 'Album', 'icon': Icons.photo_album_outlined},
-      {'title': 'Saved', 'icon': Icons.bookmark_border},
+      if (isOwnProfile) {'title': 'Saved', 'icon': Icons.bookmark_border},
       {'title': 'Connections', 'icon': Icons.people_outline},
       {'title': 'Job', 'icon': Icons.work_outline},
     ];
@@ -312,42 +348,39 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildWebSelectedTabContent(BuildContext context, ProfileLoaded state) {
+  Widget _buildWebSelectedTabContent(
+    BuildContext context,
+    ProfileLoaded state, {
+    required bool isOwnProfile,
+  }) {
     final user = state.user;
     final tabIndex = DefaultTabController.of(context).index;
 
-    Widget child;
-    switch (tabIndex) {
-      case 0:
-        child = _buildActivityTab(user, state, shrinkWrap: true);
-        break;
-      case 1:
-        child = ProfileDetailedAboutTab(user: user, physics: const NeverScrollableScrollPhysics());
-        break;
-      case 2:
-        child = _buildMediaGridTab(state, "image", shrinkWrap: true);
-        break;
-      case 3:
-        child = _buildMediaGridTab(state, "video", shrinkWrap: true);
-        break;
-      case 4:
-        child = _buildAlbumTab(user);
-        break;
-      case 5:
-        child = _buildSavedTab(user, shrinkWrap: true);
-        break;
-      case 6:
-        child = ProfileFriendsTab(user: user, state: state, physics: const NeverScrollableScrollPhysics(), shrinkWrap: true);
-        break;
-      case 7:
-        child = _buildJobsTab(context, user);
-        break;
-      default:
-        child = _buildActivityTab(user, state, shrinkWrap: true);
-    }
+    final List<Widget Function()> builders = [
+      () => _buildActivityTab(user, state, shrinkWrap: true),
+      () => ProfileDetailedAboutTab(
+            user: user,
+            physics: const NeverScrollableScrollPhysics(),
+          ),
+      () => _buildMediaGridTab(state, "image", shrinkWrap: true),
+      () => _buildMediaGridTab(state, "video", shrinkWrap: true),
+      () => _buildAlbumTab(user),
+      if (isOwnProfile) () => _buildSavedTab(user, shrinkWrap: true),
+      () => ProfileFriendsTab(
+            user: user,
+            state: state,
+            physics: const NeverScrollableScrollPhysics(),
+            shrinkWrap: true,
+          ),
+      () => _buildJobsTab(context, user),
+    ];
+
+    final safeIndex =
+        (tabIndex >= 0 && tabIndex < builders.length) ? tabIndex : 0;
+    final child = builders[safeIndex]();
 
     return Container(
-      key: ValueKey<int>(tabIndex),
+      key: ValueKey<String>('${user.id}_${isOwnProfile}_$safeIndex'),
       child: child,
     );
   }
@@ -365,7 +398,11 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildBody(BuildContext context, ProfileLoaded state) {
+  Widget _buildBody(
+    BuildContext context,
+    ProfileLoaded state, {
+    required bool isOwnProfile,
+  }) {
     final user = state.user;
     final isLocked = _isLockedForViewer(user);
     const double avatarRadius = 60.0;
@@ -593,7 +630,7 @@ class ProfilePage extends StatelessWidget {
           SliverPersistentHeader(
             pinned: true,
             delegate: _SliverAppBarDelegate(
-              child: _buildTabBar(context),
+              child: _buildTabBar(context, isOwnProfile: isOwnProfile),
             ),
           ),
         ];
@@ -607,7 +644,7 @@ class ProfilePage extends StatelessWidget {
             _buildMediaGridTab(state, "image"),
             _buildMediaGridTab(state, "video"),
             _buildAlbumTab(user),
-            _buildSavedTab(user),
+            if (isOwnProfile) _buildSavedTab(user),
             ProfileFriendsTab(user: user, state: state),
             _buildJobsTab(context, user),
           ],
@@ -616,14 +653,17 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildTabBar(BuildContext context) {
+  Widget _buildTabBar(
+    BuildContext context, {
+    required bool isOwnProfile,
+  }) {
     final List<Map<String, dynamic>> tabs = [
       {'title': 'Post', 'icon': Icons.timeline},
       {'title': 'About', 'icon': Icons.person_outline},
       {'title': 'Photo', 'icon': Icons.image_outlined},
       {'title': 'Clip', 'icon': Icons.videocam_outlined},
       {'title': 'Album', 'icon': Icons.photo_album_outlined},
-      {'title': 'Saved', 'icon': Icons.bookmark_border},
+      if (isOwnProfile) {'title': 'Saved', 'icon': Icons.bookmark_border},
       {'title': 'Connections', 'icon': Icons.people_outline},
       {'title': 'Job', 'icon': Icons.work_outline},
     ];
@@ -1466,6 +1506,7 @@ class ProfilePage extends StatelessWidget {
                         isSaved: match.isSaved,
                         totalCommentCount: match.totalCommentCount,
                         totalShareCount: match.totalShareCount,
+                        totalSaveCount: match.totalSaveCount,
                       );
                     }
                   }
@@ -1567,11 +1608,12 @@ class ProfilePage extends StatelessWidget {
                           context.read<ProfileBloc>().add(
                             ToggleProfilePostSaved(
                               effectivePost.id,
-                              onCompleted: (isSaved) {
+                              onCompleted: (isSaved, saveCount) {
                                 feedBloc?.add(
                                   SyncPostStatsInFeed(
                                     effectivePost.id,
                                     isSaved: isSaved,
+                                    totalSaveCount: saveCount,
                                   ),
                                 );
                                 savedBloc?.add(
@@ -1580,6 +1622,7 @@ class ProfilePage extends StatelessWidget {
                                     isSaved: isSaved,
                                     post: effectivePost.copyWith(
                                       isSaved: isSaved,
+                                      totalSaveCount: saveCount,
                                     ),
                                   ),
                                 );
@@ -1593,14 +1636,30 @@ class ProfilePage extends StatelessWidget {
                             horizontal: 4,
                             vertical: 4,
                           ),
-                          child: Icon(
-                            effectivePost.isSaved
-                                ? Icons.bookmark_rounded
-                                : Icons.bookmark_border_rounded,
-                            color: effectivePost.isSaved
-                                ? const Color(0xfff50083)
-                                : Colors.grey[700],
-                            size: 22,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                effectivePost.isSaved
+                                    ? Icons.bookmark_rounded
+                                    : Icons.bookmark_border_rounded,
+                                color: effectivePost.isSaved
+                                    ? const Color(0xfff50083)
+                                    : Colors.grey[700],
+                                size: 22,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                formatCompactCount(effectivePost.totalSaveCount),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                  color: effectivePost.isSaved
+                                      ? const Color(0xfff50083)
+                                      : Colors.grey[700],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -2033,9 +2092,21 @@ class _ProfileSavedTabState extends State<_ProfileSavedTab> {
     context.read<SavedPostsBloc>().add(
       UnsaveSavedPostRequested(
         post.id,
-        onCompleted: (isSaved) {
-          feedBloc?.add(SyncPostStatsInFeed(post.id, isSaved: isSaved));
-          profileBloc?.add(SyncProfilePostSaved(postId: post.id, isSaved: isSaved));
+        onCompleted: (isSaved, saveCount) {
+          feedBloc?.add(
+            SyncPostStatsInFeed(
+              post.id,
+              isSaved: isSaved,
+              totalSaveCount: saveCount,
+            ),
+          );
+          profileBloc?.add(
+            SyncProfilePostSaved(
+              postId: post.id,
+              isSaved: isSaved,
+              totalSaveCount: saveCount,
+            ),
+          );
         },
       ),
     );

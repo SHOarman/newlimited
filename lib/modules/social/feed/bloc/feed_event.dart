@@ -114,7 +114,7 @@ class FetchFriendsData extends FeedEvent {}
 class SavePostById extends FeedEvent {
   final String postId;
   final bool? isCurrentlySaved;
-  final void Function(bool isSaved)? onCompleted;
+  final void Function(bool isSaved, int saveCount)? onCompleted;
 
   SavePostById(
     this.postId, {
@@ -170,6 +170,7 @@ class SyncPostStatsInFeed extends FeedEvent {
   final Map<String, int>? reactions;
   final int? totalCommentCount;
   final int? totalShareCount;
+  final int? totalSaveCount;
 
   SyncPostStatsInFeed(
     this.postId, {
@@ -180,6 +181,7 @@ class SyncPostStatsInFeed extends FeedEvent {
     this.reactions,
     this.totalCommentCount,
     this.totalShareCount,
+    this.totalSaveCount,
   });
 }
 

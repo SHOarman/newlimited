@@ -121,14 +121,19 @@ class ResetProfileRequested extends ProfileEvent {}
 
 class ToggleProfilePostSaved extends ProfileEvent {
   final String postId;
-  final void Function(bool isSaved)? onCompleted;
+  final void Function(bool isSaved, int saveCount)? onCompleted;
   ToggleProfilePostSaved(this.postId, {this.onCompleted});
 }
 
 class SyncProfilePostSaved extends ProfileEvent {
   final String postId;
   final bool isSaved;
-  SyncProfilePostSaved({required this.postId, required this.isSaved});
+  final int? totalSaveCount;
+  SyncProfilePostSaved({
+    required this.postId,
+    required this.isSaved,
+    this.totalSaveCount,
+  });
 }
 
 class ToggleProfilePostReaction extends ProfileEvent {

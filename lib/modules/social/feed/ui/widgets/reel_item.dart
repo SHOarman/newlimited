@@ -200,7 +200,7 @@ class ReelItem extends StatelessWidget {
             color: post.isSaved ? primaryColor : Colors.white,
             size: 26,
           ),
-          label: "Save",
+          label: formatCompactCount(post.totalSaveCount),
           onTap: () {
             ProfileBloc? profileBloc;
             SavedPostsBloc? savedBloc;
@@ -214,15 +214,22 @@ class ReelItem extends StatelessWidget {
               SavePostById(
                 post.id,
                 isCurrentlySaved: post.isSaved,
-                onCompleted: (isSaved) {
+                onCompleted: (isSaved, saveCount) {
                   profileBloc?.add(
-                    SyncProfilePostSaved(postId: post.id, isSaved: isSaved),
+                    SyncProfilePostSaved(
+                      postId: post.id,
+                      isSaved: isSaved,
+                      totalSaveCount: saveCount,
+                    ),
                   );
                   savedBloc?.add(
                     SyncSavedPostStatus(
                       postId: post.id,
                       isSaved: isSaved,
-                      post: post.copyWith(isSaved: isSaved),
+                      post: post.copyWith(
+                        isSaved: isSaved,
+                        totalSaveCount: saveCount,
+                      ),
                     ),
                   );
                 },
@@ -761,7 +768,7 @@ class ReelItem extends StatelessWidget {
             color: post.isSaved ? primaryColor : Colors.white,
             size: 30,
           ),
-          label: "Save",
+          label: formatCompactCount(post.totalSaveCount),
           onTap: () {
             ProfileBloc? profileBloc;
             SavedPostsBloc? savedBloc;
@@ -775,15 +782,22 @@ class ReelItem extends StatelessWidget {
               SavePostById(
                 post.id,
                 isCurrentlySaved: post.isSaved,
-                onCompleted: (isSaved) {
+                onCompleted: (isSaved, saveCount) {
                   profileBloc?.add(
-                    SyncProfilePostSaved(postId: post.id, isSaved: isSaved),
+                    SyncProfilePostSaved(
+                      postId: post.id,
+                      isSaved: isSaved,
+                      totalSaveCount: saveCount,
+                    ),
                   );
                   savedBloc?.add(
                     SyncSavedPostStatus(
                       postId: post.id,
                       isSaved: isSaved,
-                      post: post.copyWith(isSaved: isSaved),
+                      post: post.copyWith(
+                        isSaved: isSaved,
+                        totalSaveCount: saveCount,
+                      ),
                     ),
                   );
                 },

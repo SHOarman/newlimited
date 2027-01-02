@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:limlit_new/app/di.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/core/utils/video_preloader.dart';
 import 'package:limlit_new/modules/auth/domain/auth_repository.dart';
 import 'package:limlit_new/modules/auth/data/auth_remote_ds.dart';
@@ -233,10 +234,12 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<void> forgotPassword({required String email}) async {
     try {
-      final resposne = await remote.forgotPassword(
+      final response = await remote.forgotPassword(
         email: email,
       );
-      print('Forgot password response: $resposne');
+      print('Forgot password response: $response');
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception('Forgot password failed: $e');
     }
@@ -259,6 +262,8 @@ class AuthRepositoryImpl implements AuthRepository {
       if (response != 200 && response != 201) {
         throw Exception('Reset password failed');
       }
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception('Reset password failed: $e');
     }
@@ -269,6 +274,8 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       final response = await remote.resendRegistrationOtp(email: email);
       print('Resend OTP response: $response');
+    } on ApiException {
+      rethrow;
     } catch (e) {
       throw Exception('Resend OTP failed: $e');
     }

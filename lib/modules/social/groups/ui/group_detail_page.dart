@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/router.dart';
+import 'package:limlit_new/core/config/env.dart';
 import 'package:limlit_new/core/utils/number_formatter.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
@@ -454,7 +455,7 @@ class GroupDetailPage extends StatelessWidget {
                                           await Clipboard.setData(
                                             ClipboardData(
                                               text:
-                                                  "http://localhost:8080/api/user/groups/${currentGroup.id}",
+                                                  "${Env.apiBaseUrl}/user/groups/${currentGroup.id}",
                                             ),
                                           );
                                           if (context.mounted) {
@@ -951,7 +952,7 @@ class GroupDetailPage extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () async {
                       await Clipboard.setData(
-                        ClipboardData(text: "http://localhost:8080/api/user/groups/${currentGroup.id}"),
+                        ClipboardData(text: "${Env.apiBaseUrl}/user/groups/${currentGroup.id}"),
                       );
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(

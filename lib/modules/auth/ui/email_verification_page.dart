@@ -39,9 +39,17 @@ class EmailVerificationPage extends StatelessWidget {
   }
 
   void _resendCode(BuildContext context) {
-    context.read<AuthBloc>().add(
-      ResendRegistrationOtpRequested(email: email),
-    );
+    final isForgotPassword =
+        registrationToken == null || registrationToken!.isEmpty;
+    if (isForgotPassword) {
+      context.read<AuthBloc>().add(
+        ForgotPasswordRequested(email: email),
+      );
+    } else {
+      context.read<AuthBloc>().add(
+        ResendRegistrationOtpRequested(email: email),
+      );
+    }
     _startTimer();
   }
 
@@ -147,11 +155,22 @@ class EmailVerificationPage extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
+            if (ModalRoute.of(context)?.isCurrent != true) return;
+
             if (state is AuthSuccess) {
               Fluttertoast.showToast(msg: 'Verification successful');
-              final isForgotPassword = registrationToken == null || registrationToken!.isEmpty;
+              final isForgotPassword =
+                  registrationToken == null || registrationToken!.isEmpty;
               if (isForgotPassword) {
-                final otp = _otpController.text.replaceAll(RegExp(r'\D'), '');
+                final fallbackOtp =
+                    _otpController.text.replaceAll(RegExp(r'\D'), '');
+                final otp = (state.verificationCode != null &&
+                        state.verificationCode!.trim().isNotEmpty)
+                    ? state.verificationCode!.trim()
+                    : (fallbackOtp.length >= 6
+                        ? fallbackOtp.substring(0, 6)
+                        : fallbackOtp);
+                context.read<AuthBloc>().add(ResetAuthStatus());
                 context.pushReplacement(
                   '/reset_password',
                   extra: {

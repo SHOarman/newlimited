@@ -50,9 +50,21 @@ class _SavedPostsPageState extends State<SavedPostsPage> {
     context.read<SavedPostsBloc>().add(
       UnsaveSavedPostRequested(
         postId,
-        onCompleted: (isSaved) {
-          feedBloc?.add(SyncPostStatsInFeed(postId, isSaved: isSaved));
-          profileBloc?.add(SyncProfilePostSaved(postId: postId, isSaved: isSaved));
+        onCompleted: (isSaved, saveCount) {
+          feedBloc?.add(
+            SyncPostStatsInFeed(
+              postId,
+              isSaved: isSaved,
+              totalSaveCount: saveCount,
+            ),
+          );
+          profileBloc?.add(
+            SyncProfilePostSaved(
+              postId: postId,
+              isSaved: isSaved,
+              totalSaveCount: saveCount,
+            ),
+          );
         },
       ),
     );

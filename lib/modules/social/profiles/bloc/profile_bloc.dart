@@ -853,13 +853,22 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final current = state as ProfileLoaded;
     final mapped = _mapProfilePosts(
       current,
-      (p) => p.id == event.postId ? p.copyWith(isSaved: event.isSaved) : p,
+      (p) => p.id == event.postId
+          ? p.copyWith(
+              isSaved: event.isSaved,
+              totalSaveCount: event.totalSaveCount ?? p.totalSaveCount,
+            )
+          : p,
     );
     final updatedPhotos = mapped.userPhotos?.map((photo) {
       if (photo.postId == event.postId) {
         return photo.copyWith(
           isSaved: event.isSaved,
-          parentPost: photo.parentPost?.copyWith(isSaved: event.isSaved),
+          parentPost: photo.parentPost?.copyWith(
+            isSaved: event.isSaved,
+            totalSaveCount:
+                event.totalSaveCount ?? photo.parentPost?.totalSaveCount,
+          ),
         );
       }
       return photo;
@@ -916,10 +925,15 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
     final prevSaved = target.isSaved;
     final nextSaved = !prevSaved;
+    final prevCount = target.totalSaveCount;
+    final optimisticCount =
+        nextSaved ? prevCount + 1 : (prevCount > 0 ? prevCount - 1 : 0);
 
     emit(_mapProfilePosts(
       currentState,
-      (p) => p.id == event.postId ? p.copyWith(isSaved: nextSaved) : p,
+      (p) => p.id == event.postId
+          ? p.copyWith(isSaved: nextSaved, totalSaveCount: optimisticCount)
+          : p,
     ));
 
     try {
@@ -927,29 +941,19 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       final response = prevSaved
           ? await feedRepo.unsavePostById(event.postId)
           : await feedRepo.savePostById(event.postId);
-      bool? serverIsSaved;
-      if (response is Map) {
-        final data = response['data'];
-        if (data is Map) {
-          if (data['is_saved'] is bool) {
-            serverIsSaved = data['is_saved'] as bool;
-          } else {
-            final action = data['action']?.toString().toLowerCase();
-            if (action == 'unsaved') serverIsSaved = false;
-            if (action == 'saved') serverIsSaved = true;
-          }
-        } else if (response['is_saved'] is bool) {
-          serverIsSaved = response['is_saved'] as bool;
-        }
-      }
-      final finalSaved = serverIsSaved ?? nextSaved;
+      final parsed = PostSaveResult.fromResponse(response);
+      final finalSaved = parsed.isSaved ?? nextSaved;
+      final finalCount = parsed.saveCount ?? optimisticCount;
+
       if (state is ProfileLoaded) {
         emit(_mapProfilePosts(
           state as ProfileLoaded,
-          (p) => p.id == event.postId ? p.copyWith(isSaved: finalSaved) : p,
+          (p) => p.id == event.postId
+              ? p.copyWith(isSaved: finalSaved, totalSaveCount: finalCount)
+              : p,
         ));
       }
-      event.onCompleted?.call(finalSaved);
+      event.onCompleted?.call(finalSaved, finalCount);
       Fluttertoast.showToast(
         msg: finalSaved ? "Post saved" : "Removed from saved posts",
       );
@@ -957,7 +961,9 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       if (state is ProfileLoaded) {
         emit(_mapProfilePosts(
           state as ProfileLoaded,
-          (p) => p.id == event.postId ? p.copyWith(isSaved: prevSaved) : p,
+          (p) => p.id == event.postId
+              ? p.copyWith(isSaved: prevSaved, totalSaveCount: prevCount)
+              : p,
         ));
       }
       Fluttertoast.showToast(msg: "Failed to update saved status");

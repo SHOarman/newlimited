@@ -3,8 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:limlit_new/app/di.dart';
 import 'package:limlit_new/app/router.dart';
-import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
-import 'package:limlit_new/modules/auth/bloc/auth_event.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_block.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart';
@@ -159,18 +157,26 @@ class _FeedPageState extends State<FeedPage>
             final lowerError = state.error.toLowerCase();
             final isUnauthorized = lowerError.contains("unauthorized") ||
                 lowerError.contains("401") ||
-                lowerError.contains("token") ||
-                lowerError.contains("signature is invalid") ||
-                lowerError.contains("expired");
-            if (isUnauthorized) {
+                lowerError.contains("signature is invalid");
+            final hasToken =
+                getIt<AuthLocalDataSource>().cachedToken?.isNotEmpty == true;
+            if (isUnauthorized && !hasToken) {
               resetUserSessionState(context);
-              context.read<AuthBloc>().add(LogoutRequested());
               context.go(AppRoutes.login);
             } else {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(state.error),
                   backgroundColor: Colors.red,
+                  action: SnackBarAction(
+                    label: 'Retry',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      context
+                          .read<FeedBloc>()
+                          .add(FeedRequested(forceRefresh: true));
+                    },
+                  ),
                 ),
               );
             }

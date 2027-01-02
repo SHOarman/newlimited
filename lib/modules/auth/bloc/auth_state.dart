@@ -8,8 +8,11 @@ class AuthInitial extends AuthState {}
 // this is for showing spinner
 class AuthLoading extends AuthState {}
 
-// this is for navigating to login (after verify)
-class AuthSuccess extends AuthState {}
+// this is for navigating to login / reset password (after verify)
+class AuthSuccess extends AuthState {
+  final String? verificationCode;
+  AuthSuccess({this.verificationCode});
+}
 
 // Step 1 of 2FA login completed -> navigate to 2FA OTP screen
 class AuthTwoFactorRequired extends AuthState {

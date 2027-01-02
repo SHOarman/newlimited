@@ -105,6 +105,7 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
             reactions: event.reactions ?? p.reactions,
             totalCommentCount: event.totalCommentCount ?? p.totalCommentCount,
             totalShareCount: event.totalShareCount ?? p.totalShareCount,
+            totalSaveCount: event.totalSaveCount ?? p.totalSaveCount,
           );
         }
         return p;
@@ -1182,23 +1183,6 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
     }
   }
 
-  bool? _extractIsSavedFromResponse(dynamic response) {
-    if (response is Map) {
-      final data = response['data'];
-      if (data is Map) {
-        if (data['is_saved'] is bool) return data['is_saved'] as bool;
-        final action = data['action']?.toString().toLowerCase();
-        if (action == 'unsaved') return false;
-        if (action == 'saved') return true;
-      }
-      if (response['is_saved'] is bool) return response['is_saved'] as bool;
-      final action = response['action']?.toString().toLowerCase();
-      if (action == 'unsaved') return false;
-      if (action == 'saved') return true;
-    }
-    return null;
-  }
-
   Future<void> _onSavePosById(SavePostById event, Emitter<FeedState> emit) async {
     PostModel? oldPost;
     if (state is FeedLoaded) {
@@ -1207,11 +1191,16 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
 
     final bool wasSaved = event.isCurrentlySaved ?? oldPost?.isSaved ?? false;
     final bool nextIsSaved = !wasSaved;
+    final int prevCount = oldPost?.totalSaveCount ?? 0;
+    final int optimisticCount =
+        nextIsSaved ? prevCount + 1 : (prevCount > 0 ? prevCount - 1 : 0);
 
     if (oldPost != null && state is FeedLoaded) {
       emit(_mapPostsInState(
         state as FeedLoaded,
-        (p) => p.id == event.postId ? p.copyWith(isSaved: nextIsSaved) : p,
+        (p) => p.id == event.postId
+            ? p.copyWith(isSaved: nextIsSaved, totalSaveCount: optimisticCount)
+            : p,
       ));
     }
 
@@ -1219,16 +1208,19 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       final response = wasSaved
           ? await repository.unsavePostById(event.postId)
           : await repository.savePostById(event.postId);
-      final bool finalSaved =
-          _extractIsSavedFromResponse(response) ?? nextIsSaved;
+      final parsed = PostSaveResult.fromResponse(response);
+      final bool finalSaved = parsed.isSaved ?? nextIsSaved;
+      final int finalCount = parsed.saveCount ?? optimisticCount;
 
       if (state is FeedLoaded) {
         emit(_mapPostsInState(
           state as FeedLoaded,
-          (p) => p.id == event.postId ? p.copyWith(isSaved: finalSaved) : p,
+          (p) => p.id == event.postId
+              ? p.copyWith(isSaved: finalSaved, totalSaveCount: finalCount)
+              : p,
         ));
       }
-      event.onCompleted?.call(finalSaved);
+      event.onCompleted?.call(finalSaved, finalCount);
       Fluttertoast.showToast(
         msg: finalSaved ? "Post saved" : "Removed from saved posts",
       );
@@ -1236,7 +1228,9 @@ class FeedBloc extends Bloc<FeedEvent, FeedState> {
       if (oldPost != null && state is FeedLoaded) {
         emit(_mapPostsInState(
           state as FeedLoaded,
-          (p) => p.id == event.postId ? p.copyWith(isSaved: wasSaved) : p,
+          (p) => p.id == event.postId
+              ? p.copyWith(isSaved: wasSaved, totalSaveCount: prevCount)
+              : p,
         ));
       }
       Fluttertoast.showToast(msg: "Failed to update saved status");

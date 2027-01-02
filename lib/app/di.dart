@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:limlit_new/modules/social/feed/bloc/feed_event.dart' hide FetchFriendsData;
 import 'package:limlit_new/modules/social/connections/friend/bloc/friends_event.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/core/config/env.dart';
 import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/auth/bloc/auth_bloc.dart';
 import 'package:limlit_new/modules/auth/data/auth_local_ds.dart';
@@ -119,9 +120,7 @@ String _formatSuspensionDate(String? raw) {
 }
 
 Future<void> setupDI() async {
-  const baseUrl = "http://localhost:8080/api";
-
-  getIt.registerSingleton<ApiClient>(ApiClient(baseUrl));
+  getIt.registerSingleton<ApiClient>(ApiClient(Env.apiBaseUrl));
 
   final secureStorage = const FlutterSecureStorage();
 
@@ -132,7 +131,7 @@ Future<void> setupDI() async {
   );
 
   getIt.registerLazySingleton<SplashRepository>(
-    () => SplashRepositoryImpl(getIt()),
+    () => SplashRepositoryImpl(getIt(), apiClient: getIt()),
   );
 
   getIt.registerFactory(() => SplashBloc(getIt()));
@@ -153,6 +152,7 @@ Future<void> setupDI() async {
   // Configure token refresh callbacks for ApiClient
   final apiClient = getIt<ApiClient>();
   final authLocal = getIt<AuthLocalDataSource>();
+  apiClient.getCurrentAccessToken = () => authLocal.cachedToken;
   apiClient.getRefreshToken = () => authLocal.getRefreshToken();
   apiClient.onTokenRefreshed = (accessToken, refreshToken) async {
     if (accessToken.isEmpty) {

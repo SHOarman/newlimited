@@ -208,45 +208,82 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
 
     final wasSaved = item.isSaved;
     final nextSaved = !wasSaved;
+    final prevCount = item.parentPost?.totalSaveCount ?? 0;
+    final optimisticCount =
+        nextSaved ? prevCount + 1 : (prevCount > 0 ? prevCount - 1 : 0);
 
     _updateMatchingPostItems(
       item.postId,
       (p) => p.copyWith(
         isSaved: nextSaved,
-        parentPost: p.parentPost?.copyWith(isSaved: nextSaved),
+        parentPost: p.parentPost?.copyWith(
+          isSaved: nextSaved,
+          totalSaveCount: optimisticCount,
+        ),
       ),
     );
 
     try {
       final feedRepo = getIt<FeedRepository>();
-      if (wasSaved) {
-        await feedRepo.unsavePostById(item.postId);
-      } else {
-        await feedRepo.savePostById(item.postId);
+      final response = wasSaved
+          ? await feedRepo.unsavePostById(item.postId)
+          : await feedRepo.savePostById(item.postId);
+      final parsed = PostSaveResult.fromResponse(response);
+      final finalSaved = parsed.isSaved ?? nextSaved;
+      final finalCount = parsed.saveCount ?? optimisticCount;
+
+      if (mounted) {
+        _updateMatchingPostItems(
+          item.postId,
+          (p) => p.copyWith(
+            isSaved: finalSaved,
+            parentPost: p.parentPost?.copyWith(
+              isSaved: finalSaved,
+              totalSaveCount: finalCount,
+            ),
+          ),
+        );
       }
 
       widget.profileBloc?.add(
-        SyncProfilePostSaved(postId: item.postId, isSaved: nextSaved),
+        SyncProfilePostSaved(
+          postId: item.postId,
+          isSaved: finalSaved,
+          totalSaveCount: finalCount,
+        ),
       );
       feedBloc?.add(
-        SyncPostStatsInFeed(item.postId, isSaved: nextSaved),
+        SyncPostStatsInFeed(
+          item.postId,
+          isSaved: finalSaved,
+          totalSaveCount: finalCount,
+        ),
       );
       savedBloc?.add(
         SyncSavedPostStatus(
           postId: item.postId,
-          isSaved: nextSaved,
-          post: item.parentPost?.copyWith(isSaved: nextSaved),
+          isSaved: finalSaved,
+          post: item.parentPost?.copyWith(
+            isSaved: finalSaved,
+            totalSaveCount: finalCount,
+          ),
         ),
       );
 
       Fluttertoast.showToast(
-        msg: nextSaved ? 'Post saved' : 'Removed from saved posts',
+        msg: finalSaved ? 'Post saved' : 'Removed from saved posts',
       );
     } catch (_) {
       if (!mounted) return;
       _updateMatchingPostItems(
         item.postId,
-        (p) => p.copyWith(isSaved: wasSaved),
+        (p) => p.copyWith(
+          isSaved: wasSaved,
+          parentPost: p.parentPost?.copyWith(
+            isSaved: wasSaved,
+            totalSaveCount: prevCount,
+          ),
+        ),
       );
       Fluttertoast.showToast(msg: 'Failed to update saved status');
     }
@@ -768,8 +805,17 @@ class _ProfilePhotoViewerPageState extends State<ProfilePhotoViewerPage> {
                                         icon: current.isSaved
                                             ? Icons.bookmark_rounded
                                             : Icons.bookmark_border_rounded,
-                                        label:
-                                            current.isSaved ? 'Saved' : 'Save',
+                                        label: () {
+                                          final count =
+                                              current.parentPost?.totalSaveCount ??
+                                                  0;
+                                          final base = current.isSaved
+                                              ? 'Saved'
+                                              : 'Save';
+                                          return count > 0
+                                              ? '$base (${formatCompactCount(count)})'
+                                              : base;
+                                        }(),
                                         isActive: current.isSaved,
                                         onTap: () => _toggleSave(current),
                                       ),

@@ -1,7 +1,36 @@
+import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:limlit_new/modules/social/groups/controllers/group_detail_controller.dart';
 import 'package:limlit_new/modules/social/groups/data/models/group_model.dart';
 import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+
+/// Returns `true` if [token] is a 3-part JWT whose `exp` claim is already past
+/// or within [skew] of expiring. Returns `false` for non-JWT tokens or tokens
+/// without an `exp` claim so callers can still present them to the backend.
+bool isJwtExpired(
+  String token, {
+  Duration skew = const Duration(seconds: 60),
+  DateTime? now,
+}) {
+  final parts = token.trim().split('.');
+  if (parts.length != 3) return false;
+  try {
+    final normalized = base64Url.normalize(parts[1]);
+    final payloadStr = utf8.decode(base64Url.decode(normalized));
+    final payload = jsonDecode(payloadStr);
+    if (payload is! Map) return false;
+    final exp = payload['exp'];
+    if (exp is! num) return false;
+    final expiresAt = DateTime.fromMillisecondsSinceEpoch(
+      exp.toInt() * 1000,
+      isUtc: true,
+    );
+    final reference = (now ?? DateTime.now()).toUtc().add(skew);
+    return !reference.isBefore(expiresAt);
+  } catch (_) {
+    return false;
+  }
+}
 
 class AuthLocalDataSource {
   final FlutterSecureStorage storage;
@@ -16,16 +45,18 @@ class AuthLocalDataSource {
   static const _isAdminKey = 'is_admin';
 
   String? cachedToken;
+  String? cachedRefreshToken;
   String? cachedRole;
   bool? cachedIsAdmin;
   String? cachedUserId;
 
   Future<void> initCache() async {
     cachedToken = await getToken();
+    cachedRefreshToken = await getRefreshToken();
     cachedRole = await getRole();
     cachedIsAdmin = await isAdmin();
     cachedUserId = await getUserId();
-    print("🔑 Cache initialized - Token: ${cachedToken != null}, Role: $cachedRole, IsAdmin: $cachedIsAdmin, UserId: $cachedUserId");
+    print("🔑 Cache initialized - Token: ${cachedToken != null}, RefreshToken: ${cachedRefreshToken != null}, Role: $cachedRole, IsAdmin: $cachedIsAdmin, UserId: $cachedUserId");
   }
 
   Future<void> saveToken(String token) async {
@@ -53,24 +84,31 @@ class AuthLocalDataSource {
     await storage.delete(key: _tokenKey);
   }
 
-  Future<void> saveRefreshToken(String token) {
-    return storage.write(key: _refreshTokenKey, value: token);
+  Future<void> saveRefreshToken(String token) async {
+    cachedRefreshToken = token;
+    await storage.write(key: _refreshTokenKey, value: token);
   }
 
   Future<String?> getRefreshToken() async {
+    if (cachedRefreshToken != null && cachedRefreshToken!.isNotEmpty) {
+      return cachedRefreshToken;
+    }
     try {
       final token = await storage.read(key: _refreshTokenKey);
       if (token == null || token.isEmpty) {
+        cachedRefreshToken = null;
         return null;
       }
+      cachedRefreshToken = token;
       return token;
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> clearRefreshToken() {
-    return storage.delete(key: _refreshTokenKey);
+  Future<void> clearRefreshToken() async {
+    cachedRefreshToken = null;
+    await storage.delete(key: _refreshTokenKey);
   }
 
   Future<void> saveUserId(String userId) async {
@@ -165,6 +203,7 @@ class AuthLocalDataSource {
 
   Future<void> clearAll() async {
     cachedToken = null;
+    cachedRefreshToken = null;
     cachedRole = null;
     cachedIsAdmin = null;
     cachedUserId = null;

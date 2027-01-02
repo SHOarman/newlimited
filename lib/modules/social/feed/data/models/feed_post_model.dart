@@ -107,6 +107,7 @@ class PostModel {
   final int totalCommentCount;
   final double totalViewCount;
   final int totalShareCount;
+  final int totalSaveCount;
   final UserModel? user;
   final List<MediaModel> media;
   final List<HashtagModel> hashtags;
@@ -117,6 +118,18 @@ class PostModel {
   final bool isReacted;
   final String userReaction;
   final PostModel? sharedPost;
+
+  static int _parseIntCount(dynamic raw) {
+    if (raw is num) {
+      final v = raw.toInt();
+      return v < 0 ? 0 : v;
+    }
+    if (raw is String) {
+      final v = int.tryParse(raw.trim());
+      if (v != null) return v < 0 ? 0 : v;
+    }
+    return 0;
+  }
 
   PostModel({
     this.id = '',
@@ -143,6 +156,7 @@ class PostModel {
     this.totalCommentCount = 0,
     this.totalViewCount = 0,
     this.totalShareCount = 0,
+    this.totalSaveCount = 0,
     this.user,
     this.media = const [],
     this.hashtags = const [],
@@ -172,6 +186,7 @@ class PostModel {
     int? totalCommentCount,
     double? totalViewCount,
     int? totalShareCount,
+    int? totalSaveCount,
     UserModel? user,
     List<MediaModel>? media,
     List<HashtagModel>? hashtags,
@@ -200,6 +215,7 @@ class PostModel {
       totalCommentCount: totalCommentCount ?? this.totalCommentCount,
       totalViewCount: totalViewCount ?? this.totalViewCount,
       totalShareCount: totalShareCount ?? this.totalShareCount,
+      totalSaveCount: totalSaveCount ?? this.totalSaveCount,
       user: user ?? this.user,
       media: media ?? this.media,
       hashtags: hashtags ?? this.hashtags,
@@ -459,6 +475,13 @@ class PostModel {
           json['total_share_count'] ??
           stats['shares'] ??
           0,
+      totalSaveCount: _parseIntCount(
+        stats['save_count'] ??
+            stats['total_save_count'] ??
+            stats['saves'] ??
+            json['save_count'] ??
+            json['total_save_count'],
+      ),
 
       user: parsedUser,
       media: mediaList,
@@ -763,5 +786,56 @@ class PollOptionModel {
       'vote_count': voteCount,
       'is_voted': isVoted,
     };
+  }
+}
+
+/// Parsed response from `POST /api/posts/{postId}/save` or
+/// `DELETE /api/posts/{postId}/save`.
+class PostSaveResult {
+  final bool? isSaved;
+  final int? saveCount;
+
+  const PostSaveResult({this.isSaved, this.saveCount});
+
+  factory PostSaveResult.fromResponse(dynamic response) {
+    if (response is! Map) return const PostSaveResult();
+    final data = response['data'] is Map ? response['data'] as Map : null;
+
+    bool? isSaved;
+    if (data != null && data['is_saved'] is bool) {
+      isSaved = data['is_saved'] as bool;
+    } else if (data != null) {
+      final action = data['action']?.toString().toLowerCase();
+      if (action == 'saved') isSaved = true;
+      if (action == 'unsaved') isSaved = false;
+    }
+    if (isSaved == null && response['is_saved'] is bool) {
+      isSaved = response['is_saved'] as bool;
+    } else if (isSaved == null) {
+      final action = response['action']?.toString().toLowerCase();
+      if (action == 'saved') isSaved = true;
+      if (action == 'unsaved') isSaved = false;
+    }
+
+    int? parseCount(dynamic raw) {
+      if (raw is num) {
+        final v = raw.toInt();
+        return v < 0 ? 0 : v;
+      }
+      if (raw is String) {
+        final v = int.tryParse(raw.trim());
+        if (v != null) return v < 0 ? 0 : v;
+      }
+      return null;
+    }
+
+    final int? saveCount = parseCount(
+      data?['save_count'] ??
+          data?['total_save_count'] ??
+          response['save_count'] ??
+          response['total_save_count'],
+    );
+
+    return PostSaveResult(isSaved: isSaved, saveCount: saveCount);
   }
 }

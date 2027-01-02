@@ -19,6 +19,10 @@ import 'package:limlit_new/modules/social/feed/bloc/feed_state.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_content_selector.dart';
 import 'package:limlit_new/modules/social/feed/ui/widgets/post_reaction_button.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_bloc.dart';
+import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
+import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 
 class PostDetailsPage extends StatelessWidget {
   final PostModel post;
@@ -155,74 +159,155 @@ class PostDetailsPage extends StatelessWidget {
   }
 
   Widget _buildActionRow(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // 1. LIKE FUNCTIONALITY
-          PostReactionButton(
-            post: post,
-            textColor: Colors.black87,
-            showCount: true,
-          ),
-          // 2. COMMENT FOCUS / SHEET
-          _buildActionItem(
-            imagePath: 'assets/icons/newcomment.png',
-            count: formatCompactCount(post.totalCommentCount),
-            textColor: Colors.black87,
-            onTap: () {
-              if (showCommentComposer) {
-                _focusNode.requestFocus();
-              } else {
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (_) => Padding(
-                    padding: EdgeInsets.only(
-                      bottom: MediaQuery.of(context).viewInsets.bottom,
+    return BlocBuilder<FeedBloc, FeedState>(
+      builder: (context, feedState) {
+        PostModel effectivePost = post;
+        if (feedState is FeedLoaded) {
+          final match =
+              feedState.allPosts.where((p) => p.id == post.id).firstOrNull;
+          if (match != null) {
+            effectivePost = post.copyWith(
+              totalLikeCount: match.totalLikeCount,
+              reactions: match.reactions,
+              userReaction: match.userReaction,
+              isReacted: match.isReacted,
+              isSaved: match.isSaved,
+              totalCommentCount: match.totalCommentCount,
+              totalShareCount: match.totalShareCount,
+              totalSaveCount: match.totalSaveCount,
+            );
+          }
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // 1. LIKE FUNCTIONALITY
+              PostReactionButton(
+                post: effectivePost,
+                textColor: Colors.black87,
+                showCount: true,
+              ),
+              // 2. COMMENT FOCUS / SHEET
+              _buildActionItem(
+                imagePath: 'assets/icons/newcomment.png',
+                count: formatCompactCount(effectivePost.totalCommentCount),
+                textColor: Colors.black87,
+                onTap: () {
+                  if (showCommentComposer) {
+                    _focusNode.requestFocus();
+                  } else {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => Padding(
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.of(context).viewInsets.bottom,
+                        ),
+                        child: CommentBottomSheet(
+                          postId: effectivePost.id,
+                          postOwnerId: effectivePost.userId.isNotEmpty
+                              ? effectivePost.userId
+                              : effectivePost.user?.id,
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              // 3. VIEWS
+              _buildActionItem(
+                imagePath: 'assets/icons/newview.png',
+                count: formatCompactCount(effectivePost.totalViewCount.toInt()),
+                textColor: Colors.black87,
+                onTap: () {},
+              ),
+              // 4. SHARE SHEET
+              _buildActionItem(
+                imagePath: 'assets/icons/newshear.png',
+                count: formatCompactCount(effectivePost.totalShareCount),
+                textColor: Colors.black87,
+                onTap: () {
+                  context.read<FeedBloc>().add(FetchFriendsData());
+                  _showShareSheet(context, effectivePost.id);
+                },
+              ),
+              // 5. SAVE / BOOKMARK + SAVE COUNT
+              GestureDetector(
+                onTap: () {
+                  ProfileBloc? profileBloc;
+                  SavedPostsBloc? savedBloc;
+                  try {
+                    profileBloc = context.read<ProfileBloc>();
+                  } catch (_) {}
+                  try {
+                    savedBloc = context.read<SavedPostsBloc>();
+                  } catch (_) {}
+                  context.read<FeedBloc>().add(
+                    SavePostById(
+                      effectivePost.id,
+                      isCurrentlySaved: effectivePost.isSaved,
+                      onCompleted: (isSaved, saveCount) {
+                        profileBloc?.add(
+                          SyncProfilePostSaved(
+                            postId: effectivePost.id,
+                            isSaved: isSaved,
+                            totalSaveCount: saveCount,
+                          ),
+                        );
+                        savedBloc?.add(
+                          SyncSavedPostStatus(
+                            postId: effectivePost.id,
+                            isSaved: isSaved,
+                            post: effectivePost.copyWith(
+                              isSaved: isSaved,
+                              totalSaveCount: saveCount,
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    child: CommentBottomSheet(
-                      postId: post.id,
-                      postOwnerId: post.userId.isNotEmpty
-                          ? post.userId
-                          : post.user?.id,
-                    ),
+                  );
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
                   ),
-                );
-              }
-            },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        effectivePost.isSaved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        color: effectivePost.isSaved
+                            ? const Color(0xfff50083)
+                            : Colors.black87,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        formatCompactCount(effectivePost.totalSaveCount),
+                        style: TextStyle(
+                          color: effectivePost.isSaved
+                              ? const Color(0xfff50083)
+                              : Colors.black87,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-          // 3. VIEWS
-          _buildActionItem(
-            imagePath: 'assets/icons/newview.png',
-            count: formatCompactCount(post.totalViewCount.toInt()),
-            textColor: Colors.black87,
-            onTap: () {},
-          ),
-          // 4. SHARE SHEET
-          _buildActionItem(
-            imagePath: 'assets/icons/newshear.png',
-            count: formatCompactCount(post.totalShareCount),
-            textColor: Colors.black87,
-            onTap: () {
-              context.read<FeedBloc>().add(FetchFriendsData());
-              _showShareSheet(context, post.id);
-            },
-          ),
-          IconButton(
-            icon: Icon(
-              post.isSaved ? Icons.bookmark_rounded : Icons.bookmark_border,
-              color: const Color(0xfff50083),
-              size: 24,
-            ),
-            onPressed: () {},
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 

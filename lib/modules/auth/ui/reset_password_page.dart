@@ -111,11 +111,21 @@ class ResetPasswordPage extends StatelessWidget {
         backgroundColor: Colors.white,
         body: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
+            if (ModalRoute.of(context)?.isCurrent != true) return;
+
             if (state is AuthFailure) {
               _showErrorDialog(context, state.message);
             }
             if (state is AuthResetPasswordSuccess) {
               TextInput.finishAutofillContext();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Password reset successful! Please log in with your new password.',
+                  ),
+                  backgroundColor: Colors.green,
+                ),
+              );
               Fluttertoast.showToast(msg: "Password reset successful!");
               context.read<AuthBloc>().add(ResetAuthStatus());
               context.go('/login');

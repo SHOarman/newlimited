@@ -117,13 +117,15 @@ class ForgotPasswordPage extends StatelessWidget {
         backgroundColor: Colors.white,
         body: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
+            if (ModalRoute.of(context)?.isCurrent != true) return;
+
             if (state is AuthFailure) {
               _showErrorDialog(context, state.message);
             }
 
             if (state is AuthForgotPasswordSuccess) {
               Fluttertoast.showToast(
-                msg: "Reset link sent! Please check your email.",
+                msg: "Verification code sent! Please check your email.",
               );
               context.push(
                 '/email_verification',

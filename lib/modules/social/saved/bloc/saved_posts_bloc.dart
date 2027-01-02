@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:limlit_new/core/network/api_client.dart';
 import 'package:limlit_new/modules/social/feed/data/models/feed_post_model.dart';
 import 'package:limlit_new/modules/social/saved/domain/saved_repository.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
@@ -14,6 +15,12 @@ class SavedPostsBloc extends Bloc<SavedPostsEvent, SavedPostsState> {
       try {
         final posts = await repository.fetchSavedPosts(event.userId);
         emit(SavedPostsLoaded(posts));
+      } on ApiException catch (e) {
+        if (e.statusCode == 403) {
+          emit(SavedPostsFailure('Saved posts are private'));
+        } else {
+          emit(SavedPostsFailure(e.message));
+        }
       } catch (e) {
         emit(SavedPostsFailure(e.toString()));
       }
@@ -31,24 +38,13 @@ class SavedPostsBloc extends Bloc<SavedPostsEvent, SavedPostsState> {
 
       try {
         final response = await repository.unsavePost(event.postId);
-        bool finalSaved = false;
-        if (response is Map) {
-          final data = response['data'];
-          if (data is Map) {
-            if (data['is_saved'] is bool) {
-              finalSaved = data['is_saved'] as bool;
-            } else if (data['action']?.toString().toLowerCase() == 'unsaved') {
-              finalSaved = false;
-            }
-          } else if (response['is_saved'] is bool) {
-            finalSaved = response['is_saved'] as bool;
-          }
-        }
+        final parsed = PostSaveResult.fromResponse(response);
+        final bool finalSaved = parsed.isSaved ?? false;
 
         if (finalSaved && previousPosts != null) {
           emit(SavedPostsLoaded(previousPosts));
         }
-        event.onCompleted?.call(finalSaved);
+        event.onCompleted?.call(finalSaved, parsed.saveCount);
         Fluttertoast.showToast(
           msg: finalSaved ? "Post saved" : "Removed from saved posts",
         );

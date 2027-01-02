@@ -9,7 +9,7 @@ class FetchSavedPostsRequested extends SavedPostsEvent {
 
 class UnsaveSavedPostRequested extends SavedPostsEvent {
   final String postId;
-  final void Function(bool isSaved)? onCompleted;
+  final void Function(bool isSaved, int? saveCount)? onCompleted;
   UnsaveSavedPostRequested(this.postId, {this.onCompleted});
 }
 
