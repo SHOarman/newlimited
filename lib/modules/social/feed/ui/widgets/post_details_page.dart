@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -24,18 +25,124 @@ import 'package:limlit_new/modules/social/profiles/bloc/profile_event.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_bloc.dart';
 import 'package:limlit_new/modules/social/saved/bloc/saved_posts_event.dart';
 
-class PostDetailsPage extends StatelessWidget {
+class PostDetailsPage extends StatefulWidget {
   final PostModel post;
   final bool showCommentComposer;
+  final bool openComments;
+  final String? highlightCommentId;
+  final String? parentCommentId;
 
-  final TextEditingController _commentController = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
-
-  PostDetailsPage({
+  const PostDetailsPage({
     super.key,
     required this.post,
     this.showCommentComposer = true,
+    this.openComments = false,
+    this.highlightCommentId,
+    this.parentCommentId,
   });
+
+  @override
+  State<PostDetailsPage> createState() => _PostDetailsPageState();
+}
+
+class _PostDetailsPageState extends State<PostDetailsPage> {
+  final TextEditingController _commentController = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+  final Map<String, GlobalKey> _commentKeys = {};
+
+  bool _didAutoOpenSheet = false;
+  bool _didAutoExpandParent = false;
+  bool _didScrollInline = false;
+  String? _activeHighlightId;
+  Timer? _highlightTimer;
+
+  PostModel get post => widget.post;
+  bool get showCommentComposer => widget.showCommentComposer;
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    _commentController.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  GlobalKey _keyForInlineComment(String id) {
+    return _commentKeys.putIfAbsent(id, () => GlobalKey());
+  }
+
+  void _maybeAutoOpenCommentsSheet(BuildContext context) {
+    if (_didAutoOpenSheet || !widget.openComments) return;
+    _didAutoOpenSheet = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final feedBloc = context.read<FeedBloc>();
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: CommentBottomSheet(
+            postId: post.id,
+            postOwnerId: post.userId.isNotEmpty ? post.userId : post.user?.id,
+            highlightCommentId: widget.highlightCommentId,
+            parentCommentId: widget.parentCommentId,
+            onTotalCommentsFetched: (totalCount) {
+              feedBloc.add(SetPostCommentCount(post.id, totalCount));
+            },
+          ),
+        ),
+      );
+    });
+  }
+
+  void _handleInlineDeepLinkState(BuildContext context, CommentsLoaded state) {
+    final targetCommentId = widget.highlightCommentId?.trim() ?? '';
+    final targetParentId = widget.parentCommentId?.trim() ?? '';
+    if (targetCommentId.isEmpty && targetParentId.isEmpty) return;
+
+    if (targetParentId.isNotEmpty && !_didAutoExpandParent) {
+      final parentIdx = state.comments.indexWhere((c) => c.id == targetParentId);
+      if (parentIdx != -1) {
+        final parent = state.comments[parentIdx];
+        if (!parent.isRepliesLoaded && !parent.isRepliesLoading) {
+          _didAutoExpandParent = true;
+          context.read<CommentBloc>().add(FetchReplies(parent.id));
+          return;
+        }
+        _didAutoExpandParent = true;
+      }
+    }
+
+    final focusId = targetCommentId.isNotEmpty ? targetCommentId : targetParentId;
+    if (focusId.isEmpty || _didScrollInline) return;
+
+    final exists = state.comments.any(
+      (c) => c.id == focusId || (c.isRepliesLoaded && c.replies.any((r) => r.id == focusId)),
+    );
+    if (!exists) return;
+
+    _didScrollInline = true;
+    _highlightTimer?.cancel();
+    if (mounted) setState(() => _activeHighlightId = focusId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _commentKeys[focusId]?.currentContext;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          alignment: 0.25,
+        );
+      }
+    });
+    _highlightTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted) setState(() => _activeHighlightId = null);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +163,9 @@ class PostDetailsPage extends StatelessWidget {
         ),
       ],
       child: Builder(
-        builder: (context) => Scaffold(
+        builder: (context) {
+          _maybeAutoOpenCommentsSheet(context);
+          return Scaffold(
           backgroundColor: Colors.white,
           appBar: AppBar(
             title: const Text("Post Details", style: TextStyle(color: Colors.black, fontSize: 16)),
@@ -94,7 +203,8 @@ class PostDetailsPage extends StatelessWidget {
               ],
             ],
           ),
-        ),
+        );
+        },
       ),
     );
   }
@@ -340,7 +450,12 @@ class PostDetailsPage extends StatelessWidget {
   }
 
   Widget _buildCommentsSection() {
-    return BlocBuilder<CommentBloc, CommentState>(
+    return BlocConsumer<CommentBloc, CommentState>(
+      listener: (context, state) {
+        if (state is CommentsLoaded) {
+          _handleInlineDeepLinkState(context, state);
+        }
+      },
       builder: (context, state) {
         if (state is CommentsLoading) return const Center(child: CircularProgressIndicator());
         if (state is CommentsLoaded) {
@@ -351,7 +466,7 @@ class PostDetailsPage extends StatelessWidget {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: state.comments.length,
-            itemBuilder: (context, index) => _buildCommentItem(context, state.comments[index]),
+            itemBuilder: (context, index) => _buildCommentThread(context, state.comments[index]),
           );
         }
         return const SizedBox();
@@ -359,15 +474,91 @@ class PostDetailsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildCommentItem(BuildContext context, CommentModel comment) {
-    return Padding(
+  Widget _buildCommentThread(BuildContext context, CommentModel comment) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildCommentItem(context, comment, isReply: false),
+        if (comment.isRepliesLoading)
+          const Padding(
+            padding: EdgeInsets.only(left: 56, bottom: 8),
+            child: SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xfff50083),
+              ),
+            ),
+          ),
+        if (!comment.isRepliesLoaded &&
+            !comment.isRepliesLoading &&
+            comment.replyCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 56, bottom: 8),
+            child: GestureDetector(
+              onTap: () =>
+                  context.read<CommentBloc>().add(FetchReplies(comment.id)),
+              child: Text(
+                comment.replyCount == 1
+                    ? "View 1 reply"
+                    : "View ${comment.replyCount} replies",
+                style: TextStyle(
+                  color: Colors.grey[600],
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        if (comment.isRepliesLoaded && comment.replies.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 36),
+            child: Column(
+              children: comment.replies
+                  .map(
+                    (reply) => _buildCommentItem(
+                      context,
+                      reply,
+                      isReply: true,
+                      parentId: comment.id,
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCommentItem(
+    BuildContext context,
+    CommentModel comment, {
+    bool isReply = false,
+    String? parentId,
+  }) {
+    final isHighlighted =
+        _activeHighlightId != null && _activeHighlightId == comment.id;
+    return AnimatedContainer(
+      key: _keyForInlineComment(comment.id),
+      duration: const Duration(milliseconds: 450),
+      decoration: BoxDecoration(
+        color: isHighlighted
+            ? const Color(0xFFF50083).withValues(alpha: 0.13)
+            : Colors.transparent,
+        border: isHighlighted
+            ? const Border(
+                left: BorderSide(color: Color(0xFFF50083), width: 3.5),
+              )
+            : null,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 32,
-            height: 32,
+            width: isReply ? 26 : 32,
+            height: isReply ? 26 : 32,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.grey),
             clipBehavior: Clip.antiAlias,
             child: comment.userAvatar.isNotEmpty
@@ -395,11 +586,26 @@ class PostDetailsPage extends StatelessWidget {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    const Text("2h", style: TextStyle(color: Colors.grey, fontSize: 12)),
+                    Text(
+                      timeAgo(comment.createdAt),
+                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
                     const SizedBox(width: 16),
                     GestureDetector(
                       onTap: () {
-                        context.read<CommentBloc>().add(SetReplyMode(comment));
+                        context.read<CommentBloc>().add(
+                          SetReplyMode(
+                            parentId != null
+                                ? CommentModel(
+                                    id: parentId,
+                                    userName: comment.userName,
+                                    userAvatar: '',
+                                    text: '',
+                                    createdAt: DateTime.now(),
+                                  )
+                                : comment,
+                          ),
+                        );
                         _focusNode.requestFocus();
                       },
                       child: const Text("Reply", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 12)),
@@ -410,8 +616,14 @@ class PostDetailsPage extends StatelessWidget {
             ),
           ),
           IconButton(
-            icon: Icon(comment.isLiked ? Icons.favorite : Icons.favorite_border, size: 14),
-            onPressed: () => context.read<CommentBloc>().add(ToggleCommentLike(comment.id)),
+            icon: Icon(
+              comment.isLiked ? Icons.favorite : Icons.favorite_border,
+              size: 14,
+              color: comment.isLiked ? const Color(0xfff50083) : Colors.grey[600],
+            ),
+            onPressed: () => context.read<CommentBloc>().add(
+              ToggleCommentLike(comment.id, parentId: parentId),
+            ),
           ),
         ],
       ),

@@ -88,5 +88,67 @@ void main() {
       expect(formatShortTimeAgo(now.subtract(const Duration(days: 65)), now: now), '2mo');
       expect(formatShortTimeAgo(now.subtract(const Duration(days: 400)), now: now), '1y');
     });
+
+    test('parses reaction_type, post_id, comment_id, parent_comment_id, comment_text, post_thumbnail', () {
+      final replyNotif = AppNotification.fromJson({
+        'id': 'aaaa1111-1111-1111-1111-111111111111',
+        'type': 'comment_reply',
+        'message': 'Sara replied to your comment',
+        'entity_id': 'bbbb2222-2222-2222-2222-222222222222',
+        'reference_id': 'cccc3333-3333-3333-3333-333333333333',
+        'post_id': 'bbbb2222-2222-2222-2222-222222222222',
+        'comment_id': 'cccc3333-3333-3333-3333-333333333333',
+        'parent_comment_id': 'dddd4444-4444-4444-4444-444444444444',
+        'comment_text': 'Awesome photo!',
+        'post_thumbnail': 'https://cdn.example.com/thumb.jpg',
+        'is_read': false,
+      });
+
+      expect(replyNotif.targetPostId, 'bbbb2222-2222-2222-2222-222222222222');
+      expect(replyNotif.targetCommentId, 'cccc3333-3333-3333-3333-333333333333');
+      expect(replyNotif.effectiveParentCommentId, 'dddd4444-4444-4444-4444-444444444444');
+      expect(replyNotif.effectiveCommentSnippet, 'Awesome photo!');
+      expect(replyNotif.postThumbnail, 'https://cdn.example.com/thumb.jpg');
+
+      // Fallback to entity_id / reference_id / metadata when explicit fields are omitted
+      final legacyComment = AppNotification.fromJson({
+        'id': 'eeee5555-5555-5555-5555-555555555555',
+        'type': 'post_comment',
+        'entity_id': 'post-legacy',
+        'reference_id': 'comment-legacy',
+        'metadata': 'Nice shot!',
+      });
+      expect(legacyComment.targetPostId, 'post-legacy');
+      expect(legacyComment.targetCommentId, 'comment-legacy');
+      expect(legacyComment.effectiveParentCommentId, isNull);
+      expect(legacyComment.effectiveCommentSnippet, 'Nice shot!');
+    });
+
+    test('maps all 7 post_reaction types cleanly without hardcoding love', () {
+      final wowNotif = AppNotification.fromJson({
+        'id': 'r1',
+        'type': 'post_reaction',
+        'reaction_type': 'WOW',
+        'metadata': 'love',
+      });
+      expect(wowNotif.effectiveReactionType, 'wow');
+      expect(notificationReactionAssetPath(wowNotif.effectiveReactionType), 'assets/images/Wow.webp');
+
+      expect(notificationReactionAssetPath('love'), isNull); // heart icon
+      expect(notificationReactionAssetPath('congratulations'), 'assets/images/Congratulations.webp');
+      expect(notificationReactionAssetPath('learned'), 'assets/images/Leanred.png');
+      expect(notificationReactionAssetPath('appreciate'), 'assets/images/Appreciate.webp');
+      expect(notificationReactionAssetPath('insightful'), 'assets/images/Insightful.webp');
+      expect(notificationReactionAssetPath('disagree'), 'assets/images/Disagree.webp');
+
+      // Fallback to metadata when reaction_type is absent
+      final metadataFallback = AppNotification.fromJson({
+        'id': 'r2',
+        'type': 'post_reaction',
+        'metadata': 'insightful',
+      });
+      expect(metadataFallback.effectiveReactionType, 'insightful');
+      expect(notificationReactionAssetPath(metadataFallback.effectiveReactionType), 'assets/images/Insightful.webp');
+    });
   });
 }

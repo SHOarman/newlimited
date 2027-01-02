@@ -383,14 +383,32 @@ class _NotificationsPageState extends State<NotificationsPage> {
       return;
     }
 
-    // 3. Post reaction / comment / reply / share -> Post Details page
-    if (type == 'post_reaction' ||
-        type == 'post_comment' ||
+    // 3. Post reaction / share -> fresh GET /api/posts/{id} -> Post Details
+    if (type == 'post_reaction' || type == 'post_share') {
+      final targetPostId = item.targetPostId;
+      if (targetPostId.isNotEmpty) {
+        await _openPostDetailsById(item.id, targetPostId);
+        return;
+      }
+    }
+
+    // 4. Post comment / comment reply -> Post Details + auto-open comments + scroll/highlight
+    if (type == 'post_comment' ||
         type == 'comment_reply' ||
-        type == 'post_share' ||
         item.entityType == 'post') {
-      if (item.entityId.isNotEmpty) {
-        await _openPostDetailsById(item.id, item.entityId);
+      final targetPostId = item.targetPostId;
+      if (targetPostId.isNotEmpty) {
+        final isCommentNotif =
+            type == 'post_comment' || type == 'comment_reply';
+        final targetCommentId = item.targetCommentId;
+        await _openPostDetailsById(
+          item.id,
+          targetPostId,
+          openComments: isCommentNotif,
+          highlightCommentId:
+              isCommentNotif && targetCommentId.isNotEmpty ? targetCommentId : null,
+          parentCommentId: isCommentNotif ? item.effectiveParentCommentId : null,
+        );
         return;
       }
     }
@@ -428,15 +446,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
     return null;
   }
 
-  Future<void> _openPostDetailsById(String notifId, String postId) async {
-    final cached = _findPostInMemory(postId);
-    if (cached != null) {
-      if (mounted) {
-        context.push(AppRoutes.postPath(cached.id), extra: {'post': cached});
-      }
-      return;
-    }
-
+  Future<void> _openPostDetailsById(
+    String notifId,
+    String postId, {
+    bool openComments = false,
+    String? highlightCommentId,
+    String? parentCommentId,
+  }) async {
     setState(() => _busyNavigatingIds.add(notifId));
     try {
       final token = await _getToken();
@@ -445,7 +461,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return;
       }
 
-      PostModel? resolved = await getIt<ApiClient>().getPostById(token, postId);
+      // Always fetch fresh post via GET /api/posts/{id} (or /api/post/{id}) so
+      // Post Details shows live stats & user_interaction; fall back to memory/own posts.
+      PostModel? resolved;
+      try {
+        resolved = await getIt<ApiClient>().getPostById(token, postId);
+      } catch (_) {}
+
+      resolved ??= _findPostInMemory(postId);
 
       // Fallback: check current user's own posts list (most notifications are on own posts)
       if (resolved == null && _currentUserId.isNotEmpty) {
@@ -472,7 +495,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
       if (resolved != null) {
         context.push(
           AppRoutes.postPath(resolved.id),
-          extra: {'post': resolved},
+          extra: {
+            'post': resolved,
+            'openComments': openComments,
+            if (highlightCommentId != null && highlightCommentId.isNotEmpty)
+              'highlightCommentId': highlightCommentId,
+            if (parentCommentId != null && parentCommentId.isNotEmpty)
+              'parentCommentId': parentCommentId,
+          },
         );
       } else if (_currentUserId.isNotEmpty) {
         context.push(
@@ -528,6 +558,67 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   // ================= UI HELPERS =================
+
+  Widget _buildTypeAvatarBadge(AppNotification item) {
+    if (item.normalizedType == 'post_reaction') {
+      final assetPath =
+          notificationReactionAssetPath(item.effectiveReactionType);
+      if (assetPath != null) {
+        return Container(
+          width: 23,
+          height: 23,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.14),
+                blurRadius: 4,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Image.asset(
+            assetPath,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Icon(
+              Icons.favorite_rounded,
+              color: Color(0xFFE11D48),
+              size: 13,
+            ),
+          ),
+        );
+      }
+      return Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE11D48),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 1.8),
+        ),
+        child: const Icon(
+          Icons.favorite_rounded,
+          color: Colors.white,
+          size: 11.5,
+        ),
+      );
+    }
+
+    final badge = _badgeStyleForType(item.normalizedType);
+    return Container(
+      width: 21,
+      height: 21,
+      decoration: BoxDecoration(
+        color: badge.bg,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 1.8),
+      ),
+      child: Icon(badge.icon, color: badge.fg, size: 11.5),
+    );
+  }
 
   ({IconData icon, Color bg, Color fg}) _badgeStyleForType(String type) {
     switch (type) {
@@ -898,7 +989,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final actorName = actor?.displayName ?? '';
     final avatarUrl = actor?.profilePicture ?? '';
     final isVerified = actor?.isVerified == true;
-    final badge = _badgeStyleForType(item.normalizedType);
     final isBusyAction = _busyActionIds.contains(item.id);
     final isNavigating = _busyNavigatingIds.contains(item.id);
     final timeText =
@@ -914,8 +1004,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
       bodyText = item.title;
     }
 
-    final showMetadataSnippet = item.metadata.isNotEmpty &&
-        !item.message.toLowerCase().contains(item.metadata.toLowerCase()) &&
+    final snippet = item.effectiveCommentSnippet;
+    final showMetadataSnippet = snippet.isNotEmpty &&
+        !item.message.toLowerCase().contains(snippet.toLowerCase()) &&
         (item.normalizedType == 'post_comment' ||
             item.normalizedType == 'comment_reply' ||
             item.normalizedType == 'profile_review');
@@ -966,16 +1057,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     Positioned(
                       right: -2,
                       bottom: -2,
-                      child: Container(
-                        width: 21,
-                        height: 21,
-                        decoration: BoxDecoration(
-                          color: badge.bg,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 1.8),
-                        ),
-                        child: Icon(badge.icon, color: badge.fg, size: 11.5),
-                      ),
+                      child: _buildTypeAvatarBadge(item),
                     ),
                   ],
                 ),
@@ -1041,7 +1123,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           border: Border.all(color: const Color(0xFFE5E7EB)),
                         ),
                         child: Text(
-                          item.metadata,
+                          snippet,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -1144,6 +1226,20 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   ],
                 ),
               ),
+
+              if (item.postThumbnail.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: CachedNetworkImage(
+                    imageUrl: item.postThumbnail,
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              ],
 
               // Unread dot + overflow menu (Mark Read / Delete)
               Column(

@@ -49,6 +49,31 @@ class NotificationActor {
   }
 }
 
+/// Maps a backend `reaction_type` / `metadata` value to its reaction asset path
+/// for the 6 non-love reactions (`wow`, `congratulations`, `learned`,
+/// `appreciate`, `insightful`, `disagree`), or returns `null` for `love`
+/// (which renders the red/pink heart icon badge).
+String? notificationReactionAssetPath(String? rawReactionType) {
+  switch ((rawReactionType ?? 'love').trim().toLowerCase()) {
+    case 'wow':
+      return 'assets/images/Wow.webp';
+    case 'congratulations':
+      return 'assets/images/Congratulations.webp';
+    case 'learned':
+      return 'assets/images/Leanred.png';
+    case 'appreciate':
+      return 'assets/images/Appreciate.webp';
+    case 'insightful':
+      return 'assets/images/Insightful.webp';
+    case 'disagree':
+      return 'assets/images/Disagree.webp';
+    case 'love':
+    case 'like':
+    default:
+      return null;
+  }
+}
+
 class AppNotification {
   final String id;
   final String type;
@@ -58,6 +83,12 @@ class AppNotification {
   final String entityId;
   final String referenceId;
   final String metadata;
+  final String reactionType;
+  final String postId;
+  final String commentId;
+  final String parentCommentId;
+  final String commentText;
+  final String postThumbnail;
   final NotificationActor? actor;
   final bool actorIsFollowing;
   final String friendRequestId;
@@ -75,6 +106,12 @@ class AppNotification {
     this.entityId = '',
     this.referenceId = '',
     this.metadata = '',
+    this.reactionType = '',
+    this.postId = '',
+    this.commentId = '',
+    this.parentCommentId = '',
+    this.commentText = '',
+    this.postThumbnail = '',
     this.actor,
     this.actorIsFollowing = false,
     this.friendRequestId = '',
@@ -85,6 +122,29 @@ class AppNotification {
   });
 
   String get normalizedType => type.trim().toLowerCase();
+
+  /// Effective lowercase reaction name for `post_reaction` notifications.
+  String get effectiveReactionType {
+    final raw = reactionType.isNotEmpty
+        ? reactionType
+        : (metadata.isNotEmpty ? metadata : 'love');
+    final lower = raw.trim().toLowerCase();
+    return lower.isEmpty ? 'love' : lower;
+  }
+
+  /// Target post UUID for post/comment/reply/share notifications.
+  String get targetPostId => postId.isNotEmpty ? postId : entityId;
+
+  /// Target comment/reply UUID for `post_comment` & `comment_reply`.
+  String get targetCommentId => commentId.isNotEmpty ? commentId : referenceId;
+
+  /// Parent comment UUID when this notification is a `comment_reply`.
+  String? get effectiveParentCommentId =>
+      parentCommentId.isNotEmpty ? parentCommentId : null;
+
+  /// Comment preview text (prefers explicit `comment_text`, falls back to `metadata`).
+  String get effectiveCommentSnippet =>
+      commentText.isNotEmpty ? commentText : metadata;
 
   String get normalizedFriendRequestStatus =>
       friendRequestStatus.trim().toLowerCase();
@@ -117,6 +177,17 @@ class AppNotification {
       entityId: _cleanUuid(json['entity_id'] ?? json['entityId']),
       referenceId: _cleanUuid(json['reference_id'] ?? json['referenceId']),
       metadata: _cleanText(json['metadata']),
+      reactionType:
+          _cleanText(json['reaction_type'] ?? json['reactionType']).toLowerCase(),
+      postId: _cleanUuid(json['post_id'] ?? json['postId']),
+      commentId: _cleanUuid(json['comment_id'] ?? json['commentId']),
+      parentCommentId: _cleanUuid(
+        json['parent_comment_id'] ?? json['parentCommentId'],
+      ),
+      commentText: _cleanText(json['comment_text'] ?? json['commentText']),
+      postThumbnail: _cleanText(
+        json['post_thumbnail'] ?? json['postThumbnail'],
+      ),
       actor: actorMap != null ? NotificationActor.fromJson(actorMap) : null,
       actorIsFollowing: json['actor_is_following'] == true ||
           json['is_following'] == true,
@@ -141,6 +212,12 @@ class AppNotification {
     String? entityId,
     String? referenceId,
     String? metadata,
+    String? reactionType,
+    String? postId,
+    String? commentId,
+    String? parentCommentId,
+    String? commentText,
+    String? postThumbnail,
     NotificationActor? actor,
     bool? actorIsFollowing,
     String? friendRequestId,
@@ -158,6 +235,12 @@ class AppNotification {
       entityId: entityId ?? this.entityId,
       referenceId: referenceId ?? this.referenceId,
       metadata: metadata ?? this.metadata,
+      reactionType: reactionType ?? this.reactionType,
+      postId: postId ?? this.postId,
+      commentId: commentId ?? this.commentId,
+      parentCommentId: parentCommentId ?? this.parentCommentId,
+      commentText: commentText ?? this.commentText,
+      postThumbnail: postThumbnail ?? this.postThumbnail,
       actor: actor ?? this.actor,
       actorIsFollowing: actorIsFollowing ?? this.actorIsFollowing,
       friendRequestId: friendRequestId ?? this.friendRequestId,

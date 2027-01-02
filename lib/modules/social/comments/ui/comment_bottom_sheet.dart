@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,18 +11,17 @@ import 'package:limlit_new/modules/social/comments/bloc/comment_state.dart';
 import 'package:limlit_new/modules/social/comments/data/model/comment_model.dart';
 import 'package:limlit_new/shared/widgets/verified_badge.dart';
 
-class CommentBottomSheet extends StatelessWidget {
+class CommentBottomSheet extends StatefulWidget {
   final String postId;
   final String? postOwnerId;
   final VoidCallback? onCommentAdded;
   final Function(int)? onTotalCommentsFetched;
   final VoidCallback? onCommentDeleted;
   final bool isStory;
+  final String? highlightCommentId;
+  final String? parentCommentId;
 
-  final TextEditingController _commentController = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
-
-  CommentBottomSheet({
+  const CommentBottomSheet({
     super.key,
     required this.postId,
     this.postOwnerId,
@@ -29,7 +29,140 @@ class CommentBottomSheet extends StatelessWidget {
     this.onTotalCommentsFetched,
     this.onCommentDeleted,
     this.isStory = false,
+    this.highlightCommentId,
+    this.parentCommentId,
   });
+
+  @override
+  State<CommentBottomSheet> createState() => _CommentBottomSheetState();
+}
+
+class _CommentBottomSheetState extends State<CommentBottomSheet> {
+  final TextEditingController _commentController = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _commentKeys = {};
+
+  String? _activeHighlightId;
+  Timer? _highlightTimer;
+  bool _didAutoExpandParent = false;
+  bool _didScrollToTarget = false;
+
+  String get postId => widget.postId;
+  String? get postOwnerId => widget.postOwnerId;
+  VoidCallback? get onCommentAdded => widget.onCommentAdded;
+  Function(int)? get onTotalCommentsFetched => widget.onTotalCommentsFetched;
+  VoidCallback? get onCommentDeleted => widget.onCommentDeleted;
+  bool get isStory => widget.isStory;
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    _commentController.dispose();
+    _focusNode.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  GlobalKey _keyForComment(String id) {
+    return _commentKeys.putIfAbsent(id, () => GlobalKey());
+  }
+
+  void _handleDeepLinkCommentsState(BuildContext context, CommentsLoaded state) {
+    final targetCommentId = widget.highlightCommentId?.trim() ?? '';
+    final targetParentId = widget.parentCommentId?.trim() ?? '';
+    if (targetCommentId.isEmpty && targetParentId.isEmpty) return;
+
+    // 1. Auto-expand parent comment's replies when deep-linking to a comment_reply
+    if (targetParentId.isNotEmpty && !_didAutoExpandParent) {
+      final parentIdx = state.comments.indexWhere((c) => c.id == targetParentId);
+      if (parentIdx != -1) {
+        final parent = state.comments[parentIdx];
+        if (!parent.isRepliesLoaded && !parent.isRepliesLoading) {
+          _didAutoExpandParent = true;
+          context.read<CommentBloc>().add(
+                FetchReplies(parent.id, isStory: isStory),
+              );
+          return;
+        }
+        _didAutoExpandParent = true;
+      }
+    }
+
+    // 2. Locate target comment or reply and scroll + temporarily highlight it
+    final focusId = targetCommentId.isNotEmpty ? targetCommentId : targetParentId;
+    if (focusId.isEmpty || _didScrollToTarget) return;
+
+    int? topLevelIndex;
+    bool foundTarget = false;
+    for (int i = 0; i < state.comments.length; i++) {
+      final c = state.comments[i];
+      if (c.id == focusId) {
+        topLevelIndex = i;
+        foundTarget = true;
+        break;
+      }
+      if (c.isRepliesLoaded && c.replies.any((r) => r.id == focusId)) {
+        topLevelIndex = i;
+        foundTarget = true;
+        break;
+      }
+    }
+
+    if (!foundTarget) return;
+
+    _didScrollToTarget = true;
+    _triggerHighlightAndScroll(focusId, topLevelIndex: topLevelIndex ?? 0);
+  }
+
+  void _triggerHighlightAndScroll(String targetId, {required int topLevelIndex}) {
+    _highlightTimer?.cancel();
+    if (mounted) {
+      setState(() => _activeHighlightId = targetId);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final keyCtx = _commentKeys[targetId]?.currentContext;
+      if (keyCtx != null) {
+        Scrollable.ensureVisible(
+          keyCtx,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          alignment: 0.22,
+        );
+      } else if (_scrollController.hasClients) {
+        final approxOffset = (topLevelIndex * 92.0)
+            .clamp(0.0, _scrollController.position.maxScrollExtent);
+        _scrollController
+            .animateTo(
+              approxOffset,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+            )
+            .then((_) {
+          if (!mounted) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final retryCtx = _commentKeys[targetId]?.currentContext;
+            if (retryCtx != null && mounted) {
+              Scrollable.ensureVisible(
+                retryCtx,
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                alignment: 0.22,
+              );
+            }
+          });
+        });
+      }
+    });
+
+    _highlightTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted) {
+        setState(() => _activeHighlightId = null);
+      }
+    });
+  }
 
   bool _canDeleteComment(CommentModel comment, String currentUserId) {
     if (currentUserId.isEmpty || comment.isSending) return false;
@@ -46,8 +179,9 @@ class CommentBottomSheet extends StatelessWidget {
       create: (context) => CommentBloc(getIt())..add(FetchComments(postId, isStory: isStory)),
       child: BlocConsumer<CommentBloc, CommentState>(
         listener: (context, state) {
-          if (state is CommentsLoaded && onTotalCommentsFetched != null) {
-            onTotalCommentsFetched!(state.totalCount);
+          if (state is CommentsLoaded) {
+            onTotalCommentsFetched?.call(state.totalCount);
+            _handleDeepLinkCommentsState(context, state);
           }
         },
         builder: (context, state) {
@@ -99,6 +233,7 @@ class CommentBottomSheet extends StatelessWidget {
     }
     if (state is CommentsLoaded) {
       return ListView.builder(
+        controller: _scrollController,
         itemCount: state.comments.length,
         itemBuilder: (context, index) {
           return _buildCommentThread(context, state.comments[index], state.currentUserId);
@@ -239,12 +374,27 @@ class CommentBottomSheet extends StatelessWidget {
   }) {
     final avatarSize = isReply ? 28.0 : 40.0;
     final canDelete = _canDeleteComment(comment, currentUserId);
-    
+    final isHighlighted =
+        _activeHighlightId != null && _activeHighlightId == comment.id;
+
     return GestureDetector(
+      key: _keyForComment(comment.id),
       onLongPress: canDelete
           ? () => _showDeleteOption(context, comment.id, parentId: parentId)
           : null,
-      child: Padding(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: isHighlighted
+              ? const Color(0xFFF50083).withValues(alpha: 0.13)
+              : Colors.transparent,
+          border: isHighlighted
+              ? const Border(
+                  left: BorderSide(color: Color(0xFFF50083), width: 3.5),
+                )
+              : null,
+        ),
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

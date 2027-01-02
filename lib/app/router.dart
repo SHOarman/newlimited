@@ -903,10 +903,21 @@ class AppRoutes {
           final post = extra?['post'] as PostModel? ??
               (state.extra is PostModel ? state.extra as PostModel : null);
           final showComposer = extra?['showCommentComposer'] as bool? ?? true;
+          final openComments = extra?['openComments'] as bool? ??
+              (state.uri.queryParameters['openComments'] == 'true');
+          final highlightCommentId = (extra?['highlightCommentId'] ??
+                  state.uri.queryParameters['commentId'])
+              ?.toString();
+          final parentCommentId = (extra?['parentCommentId'] ??
+                  state.uri.queryParameters['parentCommentId'])
+              ?.toString();
           if (post != null) {
             return PostDetailsPage(
               post: post,
               showCommentComposer: showComposer,
+              openComments: openComments,
+              highlightCommentId: highlightCommentId,
+              parentCommentId: parentCommentId,
             );
           }
           return const AppShell();
